@@ -36,7 +36,7 @@ def _mode() -> str:
 def _base_url() -> str:
     mode = _mode()
     if mode == "python-internal-docqa":
-        return resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+        return resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8010").rstrip("/")
     return resolve_base_url("GO_BASE_URL", resolve_base_url("ADMIN_BASE_URL", "http://127.0.0.1:8081")).rstrip("/")
 
 

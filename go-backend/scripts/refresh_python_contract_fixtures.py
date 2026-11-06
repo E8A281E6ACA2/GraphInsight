@@ -6,7 +6,7 @@ This script calls the running Python backend and writes stable JSON fixtures to:
 
 Usage example:
   python scripts/refresh_python_contract_fixtures.py \
-    --base-url http://127.0.0.1:8001 \
+    --base-url http://127.0.0.1:8010 \
     --token <admin_jwt_optional>
 """
 
@@ -110,7 +110,7 @@ def _normalize_node_not_found(resp: Any) -> Dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Refresh Python API contract fixtures")
-    parser.add_argument("--base-url", default=os.getenv("PYTHON_BACKEND_BASE_URL", "http://127.0.0.1:8001"))
+    parser.add_argument("--base-url", default=os.getenv("PYTHON_BACKEND_BASE_URL", "http://127.0.0.1:8010"))
     parser.add_argument("--token", default=os.getenv("ADMIN_BEARER_TOKEN", ""))
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument(

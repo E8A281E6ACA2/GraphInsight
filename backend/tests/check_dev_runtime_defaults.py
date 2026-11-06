@@ -69,7 +69,7 @@ def main() -> int:
     non_url_keys = sorted(key for key in runtime_env if not key.endswith("_BASE_URL"))
     _assert(not non_url_keys, f"runtime.env must only carry *_BASE_URL keys, found: {non_url_keys}")
 
-    python_base_url = resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8001")
+    python_base_url = resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8010")
     go_base_url = resolve_base_url("GO_BASE_URL", "http://127.0.0.1:8081")
     admin_base_url = resolve_base_url("ADMIN_BASE_URL", go_base_url)
 

@@ -84,7 +84,7 @@ func Load() Config {
 		),
 		Neo4jConfigResolvedSource: "env",
 
-		PythonBackendBaseURL:          envOrDefault("PYTHON_BACKEND_BASE_URL", "http://127.0.0.1:8001"),
+		PythonBackendBaseURL:          envOrDefault("PYTHON_BACKEND_BASE_URL", "http://127.0.0.1:8010"),
 		PythonBackendTimeoutSeconds:   envIntOrDefault("PYTHON_BACKEND_TIMEOUT_SECONDS", 60),
 		GraphBuildTimeoutSeconds:      envIntOrDefault("GRAPH_BUILD_TIMEOUT_SECONDS", 300),
 		PythonBackendForwardAuth:      envBoolOrDefault("PYTHON_BACKEND_FORWARD_AUTH", true),

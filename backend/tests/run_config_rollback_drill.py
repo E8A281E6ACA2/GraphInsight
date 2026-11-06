@@ -255,7 +255,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run local configuration rollback drill on isolated Go port")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=18081)
-    parser.add_argument("--python-base-url", default="http://127.0.0.1:8001")
+    parser.add_argument("--python-base-url", default="http://127.0.0.1:8010")
     parser.add_argument("--broken-python-base-url", default="http://127.0.0.1:65535")
     parser.add_argument("--admin-email", default=os.getenv("ADMIN_EMAIL", "yh@qs.al"))
     parser.add_argument("--timeout-seconds", type=float, default=60.0)

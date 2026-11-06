@@ -1,6 +1,6 @@
 param(
     [string]$BaseUrl = $(if ($env:ADMIN_BASE_URL) { $env:ADMIN_BASE_URL } else { "http://127.0.0.1:8081" }),
-    [string]$PythonBaseUrl = $(if ($env:PYTHON_BASE_URL) { $env:PYTHON_BASE_URL } else { "http://127.0.0.1:8001" }),
+    [string]$PythonBaseUrl = $(if ($env:PYTHON_BASE_URL) { $env:PYTHON_BASE_URL } else { "http://127.0.0.1:8010" }),
     [string]$AdminEmail = "yh@qs.al",
     [string]$AdminPassword = $env:ADMIN_PASSWORD,
     [string]$AdminToken = $env:ADMIN_TOKEN,

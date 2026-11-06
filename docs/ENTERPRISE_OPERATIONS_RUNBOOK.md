@@ -18,7 +18,7 @@
 当前项目按以下职责运行：
 
 1. Go `8081`：默认外部入口、控制面入口、业务编排层；若端口自动回退，以 `logs/dev/runtime.env` 中的 `GO_BASE_URL` 为准。
-2. Python `8001`：内部 AI 能力层、文档解析、建图执行、问答执行；若端口自动回退，以 `logs/dev/runtime.env` 中的 `PYTHON_BASE_URL` 为准。
+2. Python `8010`：内部 AI 能力层、文档解析、建图执行、问答执行；若端口自动回退，以 `logs/dev/runtime.env` 中的 `PYTHON_BASE_URL` 为准。
 3. Neo4j `7687/7474`：图数据库。
 4. Frontend `5173`：默认开发态页面入口；手工 QA 可使用当前验证过的 `1234` 端口。
 
@@ -49,20 +49,20 @@ scripts/dev-backend.sh up
 
 ```bash
 cat logs/dev/runtime.env
-curl http://127.0.0.1:8001/health
+curl http://127.0.0.1:8010/health
 curl http://127.0.0.1:8081/health
 ```
 
 在 Windows PowerShell 中，如果 `curl` 被映射到 `Invoke-WebRequest`，优先使用：
 
 ```powershell
-curl.exe http://127.0.0.1:8001/health
+curl.exe http://127.0.0.1:8010/health
 curl.exe http://127.0.0.1:8081/health
 ```
 
 ## 4. 服务健康判断
 
-### 4.1 Python `8001`
+### 4.1 Python `8010`
 
 最小健康标准：
 
@@ -131,7 +131,7 @@ backend/.venv/bin/python backend/tests/run_backend_smoke_suite.py --include docq
 Windows 建议检查：
 
 ```powershell
-netstat -ano | findstr :8001
+netstat -ano | findstr :8010
 netstat -ano | findstr :8081
 ```
 
@@ -159,7 +159,7 @@ netstat -ano | findstr :8081
 
 典型现象：
 
-1. `8001/health` 正常。
+1. `8010/health` 正常。
 2. `8081/health` 异常或部分接口失败。
 
 优先检查：
@@ -212,7 +212,7 @@ netstat -ano | findstr :8081
 
 当 Go 默认入口出现阻断，而 Python 能力层仍正常时，可按以下思路临时回滚联调路径：
 
-1. 保持 Python `8001` 继续运行。
+1. 保持 Python `8010` 继续运行。
 2. 将局部诊断脚本临时改为直连 Python internal capability。
 3. 记录当前失败的 Go 入口症状、时间点、`trace_id`、`job_id`。
 4. 问题修复后，恢复所有默认验证路径回到 Go。

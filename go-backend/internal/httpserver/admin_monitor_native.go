@@ -670,7 +670,7 @@ func collectAdminMilvusStatus(ctx context.Context, values map[string]string) adm
 }
 
 func collectAdminPythonBackendStatus(ctx context.Context, baseURL string) adminDependencyStatus {
-	baseURL = strings.TrimRight(firstNonEmptyString(baseURL, "http://127.0.0.1:8001"), "/")
+	baseURL = strings.TrimRight(firstNonEmptyString(baseURL, "http://127.0.0.1:8010"), "/")
 	status := adminDependencyStatus{
 		Enabled: true,
 		BaseURL: baseURL,

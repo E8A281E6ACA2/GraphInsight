@@ -53,7 +53,7 @@ case "$command_name" in
     env \
       API_HOST="${DRILL_GO_HOST:-127.0.0.1}" \
       API_PORT="$port" \
-      PYTHON_BACKEND_BASE_URL="${PYTHON_BACKEND_BASE_URL:-http://127.0.0.1:8001}" \
+      PYTHON_BACKEND_BASE_URL="${PYTHON_BACKEND_BASE_URL:-http://127.0.0.1:8010}" \
       ADMIN_DATABASE_URL="${ADMIN_DATABASE_URL:-}" \
       NEO4J_URI="${NEO4J_URI:-bolt://localhost:7687}" \
       NEO4J_USER="${NEO4J_USER:-neo4j}" \

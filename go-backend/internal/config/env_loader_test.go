@@ -17,7 +17,7 @@ func TestLoadEnvFileSkipsPythonListenerKeysForBackendFallback(t *testing.T) {
 	os.Unsetenv("PYTHON_BACKEND_BASE_URL")
 
 	envPath := filepath.Join(t.TempDir(), ".env")
-	content := "API_HOST=0.0.0.0\nAPI_PORT=8001\nNEO4J_URI=bolt://127.0.0.1:7687\nPYTHON_BACKEND_BASE_URL=http://127.0.0.1:8001\n"
+	content := "API_HOST=0.0.0.0\nAPI_PORT=8010\nNEO4J_URI=bolt://127.0.0.1:7687\nPYTHON_BACKEND_BASE_URL=http://127.0.0.1:8010\n"
 	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
 		t.Fatalf("write env file: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestLoadEnvFileSkipsPythonListenerKeysForBackendFallback(t *testing.T) {
 	if got := os.Getenv("NEO4J_URI"); got != "bolt://127.0.0.1:7687" {
 		t.Fatalf("NEO4J_URI should be inherited from backend fallback, got %q", got)
 	}
-	if got := os.Getenv("PYTHON_BACKEND_BASE_URL"); got != "http://127.0.0.1:8001" {
+	if got := os.Getenv("PYTHON_BACKEND_BASE_URL"); got != "http://127.0.0.1:8010" {
 		t.Fatalf("PYTHON_BACKEND_BASE_URL should be inherited from backend fallback, got %q", got)
 	}
 }

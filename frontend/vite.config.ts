@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
+      host: process.env.VITE_HOST || '0.0.0.0',
+      port: Number(process.env.VITE_PORT || 8011),
+      strictPort: true,
       proxy: {
         '/api': {
           target,

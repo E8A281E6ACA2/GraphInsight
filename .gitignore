@@ -75,6 +75,8 @@ go-backend/documents/
 artifacts/
 *.py8001.err
 *.py8001.out
+*.py8010.err
+*.py8010.out
 
 # Temporary files
 *.tmp

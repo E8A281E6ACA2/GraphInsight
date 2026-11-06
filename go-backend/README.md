@@ -35,7 +35,7 @@ The default port is not exclusive. If `8081` is already occupied by another non-
 
 Recommended local startup order:
 
-1. Start Python backend first on `http://127.0.0.1:8001`
+1. Start Python backend first on `http://127.0.0.1:8010`
 2. Start Go gateway on `http://127.0.0.1:8081`
 3. Point frontend and smoke checks to Go
 
@@ -214,7 +214,7 @@ Use this script to refresh Go contract fixtures from a running Python backend:
 
 ```bash
 cd go-backend
-python scripts/refresh_python_contract_fixtures.py --base-url http://127.0.0.1:8001 --token <admin_jwt_optional>
+python scripts/refresh_python_contract_fixtures.py --base-url http://127.0.0.1:8010 --token <admin_jwt_optional>
 ```
 
 Output files:

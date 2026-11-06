@@ -37,7 +37,7 @@ def _assert(condition: bool, message: str) -> None:
 
 
 def main() -> int:
-    python_base_url = resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8001")
+    python_base_url = resolve_base_url("PYTHON_BASE_URL", "http://127.0.0.1:8010")
 
     removed_get_paths = (
         "/api/docqa/health?probe_llm=false",

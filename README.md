@@ -26,8 +26,8 @@
 本地联调默认地址：
 
 1. Go 网关：`http://127.0.0.1:8081`
-2. Python 能力层：`http://127.0.0.1:8001`
-3. 前端开发服务：默认 `http://127.0.0.1:5173`
+2. Python 能力层：`http://127.0.0.1:8010`
+3. 前端开发服务：默认监听 `0.0.0.0:8011`
 
 说明：
 
@@ -37,9 +37,9 @@
 
 建议启动顺序：
 
-1. 先启动 Python `8001`
+1. 先启动 Python `8010`
 2. 再启动 Go `8081`
-3. 最后启动前端 `5173`
+3. 最后启动前端 `8011`
 
 Linux 本地开发推荐直接使用统一后端启动脚本：
 
@@ -53,7 +53,7 @@ scripts/dev-backend.sh up
 
 统一模式下，启动脚本会默认关闭 Python 公开业务入口：
 
-1. Python `8001` 继续运行，但主要作为 Go 的能力上游
+1. Python `8010` 继续运行，但主要作为 Go 的能力上游
 2. Python `/api/internal/*` 保留给 Go 编排
 3. Python 公开业务路由默认返回 `404`
 4. Python `/api/v1/admin/*` 公开管理路由默认返回 `404`
@@ -73,7 +73,7 @@ scripts/dev-backend.sh stop
 4. 本地脚本启动后，联调、烟测和排障应优先读取 `logs/dev/runtime.env` 中的 `GO_BASE_URL` / `PYTHON_BASE_URL`
 5. 可直接运行 `backend/.venv/bin/python backend/tests/check_dev_runtime_defaults.py` 校验统一启动脚本写出的默认运行态是否仍是 `Go 外部入口 / Python 内部能力层`
 6. 浏览器联调或手工页面验收时，前端建议使用 `VITE_API_BASE_URL=same-origin`，让浏览器始终通过当前页面同源地址访问 Go
-7. 当前已验证可用的浏览器 QA 入口为 `http://localhost:1234`；这属于本地手工验收端口，不替代前端默认开发端口 `5173`
+7. 当前已验证可用的浏览器 QA 入口为 `http://localhost:1234`；这属于本地手工验收端口，不替代前端默认开发端口 `8011`
 8. Playwright 或其他 Node 侧检查如果需要直连后端，应显式使用 `ADMIN_BASE_URL` 或 `E2E_API_BASE_URL`，不要把它和浏览器里的 `same-origin` 混用
 
 ## 开发环境模式

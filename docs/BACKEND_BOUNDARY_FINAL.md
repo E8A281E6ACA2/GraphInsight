@@ -130,7 +130,7 @@ scripts/dev-backend.sh up
 默认地址：
 
 1. Go：`http://127.0.0.1:8081`
-2. Python：`http://127.0.0.1:8001`
+2. Python：`http://127.0.0.1:8010`
 3. PostgreSQL：`127.0.0.1:5434/graphinsight_admin`
 4. Neo4j Bolt：`bolt://127.0.0.1:7687`
 
@@ -164,7 +164,7 @@ E2E_CHECK_UI_LOGIN=1 E2E_ADMIN_EMAIL=admin@example.com E2E_ADMIN_PASSWORD=Admin1
 
 1. 不得恢复 Python public business routes 作为正式入口。
 2. 不得恢复 Python public admin routes 作为正式入口。
-3. 不得把前端新代码指向 Python `8001`。
+3. 不得把前端新代码指向 Python `8010`。
 4. 不得绕过 Go 鉴权直接调用 Python internal capability 做业务路径。
 5. 不得把远程 PostgreSQL 写回默认开发配置。
 6. 不得新增 Windows `backend/venv` 作为 Linux 开发默认环境。

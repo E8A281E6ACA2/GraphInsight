@@ -16,7 +16,7 @@
 本地默认入口：
 
 1. Go 外部网关：`http://127.0.0.1:8081`
-2. Python 能力层：`http://127.0.0.1:8001`
+2. Python 能力层：`http://127.0.0.1:8010`
 
 说明：
 
@@ -140,7 +140,7 @@ scripts/dev-backend.sh up
 
 1. 检查并通过 `docker-compose.dev.yml` 拉起开发 PostgreSQL 与 Neo4j。
 2. 确保 `backend/.venv` 存在。
-3. 启动 Python 能力层，监听 `0.0.0.0:8001`，本机访问地址默认写为 `http://localhost:8001`。
+3. 启动 Python 能力层，监听 `0.0.0.0:8010`，本机访问地址默认写为 `http://localhost:8010`。
 4. 启动 Go 外部网关，默认监听 `0.0.0.0:8081`，本机访问地址默认写为 `http://localhost:8081`，必要时自动回退到其他端口。
 
 脚本会为 Linux 开发期写入本地容器 PostgreSQL 和 Neo4j 配置到 `logs/dev/backend.env`，并通过 `GRAPHINSIGHT_BACKEND_ENV_FILE` 传给 Python，不会覆盖你的 `backend/.env`。同时会把当前真实访问地址写入 `logs/dev/runtime.env`。
@@ -162,13 +162,13 @@ scripts/dev-backend.sh up
 
 ```bash
 cd backend
-.venv/bin/uvicorn main:app --reload --host 127.0.0.1 --port 8001
+.venv/bin/uvicorn main:app --reload --host 127.0.0.1 --port 8010
 ```
 
 服务启动后，Python 能力层可用于能力诊断：
-- API 根路径: http://127.0.0.1:8001
-- Swagger UI: http://127.0.0.1:8001/docs
-- ReDoc: http://127.0.0.1:8001/redoc
+- API 根路径: http://127.0.0.1:8010
+- Swagger UI: http://127.0.0.1:8010/docs
+- ReDoc: http://127.0.0.1:8010/redoc
 
 诊断脚本约定：
 
@@ -179,11 +179,11 @@ cd backend
 
 如果同时联调前端，建议顺序仍为：
 
-1. 启动 Python `8001`
+1. 启动 Python `8010`
 2. 启动 Go `8081`
 3. 启动前端 `5173`
 
-对外访问和前端联调应优先使用 Go `8081`。Python `8001` 主要用于 Go 上游调用和能力诊断。
+对外访问和前端联调应优先使用 Go `8081`。Python `8010` 主要用于 Go 上游调用和能力诊断。
 如果脚本因端口占用把 Go 切换到了其他端口，则以 `logs/dev/runtime.env` 里的 `GO_BASE_URL` 为准，而不是继续假设 `8081`。
 如果是浏览器联调或手工页面验收，前端建议设置 `VITE_API_BASE_URL=same-origin`，由浏览器走当前页面同源地址访问 Go；Node 侧 smoke / Playwright 预检如需直连后端，则单独使用 `ADMIN_BASE_URL` 或 `E2E_API_BASE_URL`。
 
@@ -212,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File backend/tests/run_backend_preflight.ps1
 
 脚本会自动：
 
-1. 检查 Python 能力层 `http://127.0.0.1:8001/health`
+1. 检查 Python 能力层 `http://127.0.0.1:8010/health`
 2. 检查当前 GraphInsight Go 外部网关健康状态，优先读取 `logs/dev/runtime.env` 中的真实地址
 3. 如未启动则依次拉起 Python 与 Go
 4. 先执行 `go-backend/scripts/smoke_orchestrated_routes.py`

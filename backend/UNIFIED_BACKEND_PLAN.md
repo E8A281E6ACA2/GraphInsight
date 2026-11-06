@@ -7,7 +7,7 @@ Updated: 2026-06-07
 GraphInsight keeps two backend runtimes, but exposes one backend entry:
 
 1. Go gateway is the only external API entry: `http://127.0.0.1:8081`.
-2. Python is an internal capability service: `http://127.0.0.1:8001`.
+2. Python is an internal capability service: `http://127.0.0.1:8010`.
 3. Frontend, smoke tests, and E2E should call Go by default.
 4. Python stays responsible for AI-heavy capabilities, not public control-plane ownership.
 5. Python runtime registration should make that split explicit: only `/api/internal/*` capability mounts remain.
@@ -24,7 +24,7 @@ The script:
 
 1. Starts development PostgreSQL and Neo4j with `docker-compose.dev.yml` when they are not already available.
 2. Ensures `backend/.venv` exists and has backend dependencies.
-3. Starts Python on `0.0.0.0:8001`.
+3. Starts Python on `0.0.0.0:8010`.
 4. Starts Go on `0.0.0.0:8081` by default, but automatically falls back to another free port when `8081` is occupied by a non-GraphInsight service.
 5. Writes runtime logs, resolved runtime addresses, and temporary dev env to `logs/dev/`.
 6. Defaults `ADMIN_DATABASE_URL` to the local Docker PostgreSQL container, writes it into `logs/dev/backend.env`, and injects it into both runtimes so the Python job worker uses the same admin DB as the Go control plane.
