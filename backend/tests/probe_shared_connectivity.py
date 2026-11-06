@@ -86,14 +86,24 @@ def host_tcp(port: int) -> Dict[str, Any]:
 
 def host_listener(port: int) -> Dict[str, Any]:
     """① 宿主端口监听进程（谁在宿主侧持有该端口）。"""
-    ps = (
-        f"$c = Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue; "
-        f"if (-not $c) {{ Write-Output 'NO_LISTENER' }} else {{ "
-        f"foreach ($x in $c) {{ $p = Get-Process -Id $x.OwningProcess -ErrorAction SilentlyContinue; "
-        f"Write-Output ($x.LocalAddress + ':' + $x.LocalPort + ' pid=' + $x.OwningProcess + "
-        f"' proc=' + $p.ProcessName) }} }}"
-    )
-    rc, out = run(["powershell", "-NoProfile", "-Command", ps], timeout=90)
+    if sys.platform.startswith("win"):
+        ps = (
+            f"$c = Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue; "
+            f"if (-not $c) {{ Write-Output 'NO_LISTENER' }} else {{ "
+            f"foreach ($x in $c) {{ $p = Get-Process -Id $x.OwningProcess -ErrorAction SilentlyContinue; "
+            f"Write-Output ($x.LocalAddress + ':' + $x.LocalPort + ' pid=' + $x.OwningProcess + "
+            f"' proc=' + $p.ProcessName) }} }}"
+        )
+        rc, out = run(["powershell", "-NoProfile", "-Command", ps], timeout=90)
+    else:
+        # POSIX：优先 ss（多数 Linux 自带），缺失时回退 lsof（macOS / 精简镜像常见）。
+        # ss 即使无匹配也会打印表头，必须按 LISTEN 行过滤，避免把表头误判为有监听。
+        rc, out = run(["ss", "-ltnp", f"sport = :{port}"], timeout=90)
+        lines = [ln for ln in out.splitlines() if "LISTEN" in ln]
+        if not lines:
+            rc, out = run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], timeout=90)
+            lines = [ln for ln in out.splitlines() if ln.strip()]
+        out = "\n".join(lines) if lines else "NO_LISTENER"
     detail = out.strip()[:400]
     return {"ok": bool(detail) and "NO_LISTENER" not in detail, "rc": rc, "detail": detail}
 
