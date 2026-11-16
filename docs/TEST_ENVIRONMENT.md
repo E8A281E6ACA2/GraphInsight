@@ -31,7 +31,7 @@ scripts/test-stack.sh --profile offline --repeat 2
 
 1. 从 Git 跟踪文件及未忽略的新代码建立快照，跳过所有 `.env*`；以 SHA-256 清单保留代码身份，记录 HEAD 与 dirty 标识。
 2. 验证 Python 导入、专用 KB 负向合同、Docker/Compose、nvm Node 版本和浏览器可启动性。
-3. 运行五项 M5 合同脚本：A backfill、B0 worker、dual-write、build_graph revision、Gate 0 coverage。数据库为脚本专用 SQLite，Neo4j/Milvus 使用替身；复用已有 Python socket 网络护栏并保存加载/违规记录，发现连接尝试即失败。该护栏不覆盖原生扩展网络路径。
+3. 运行五项 M5 合同脚本：A backfill、B0 worker、dual-write、build_graph revision、Gate 0 coverage。数据库为脚本专用 SQLite，Neo4j/Milvus 使用替身；复用已有 Python socket 网络护栏并保存加载/违规记录，非回环连接或命中真实服务端口拒绝表即失败。其余回环端口允许；原生扩展与子进程自带网络栈不在护栏覆盖内。
 4. 验证同名项目没有资源，启动专用三引擎；在建表前验证 PG 无业务表、Neo4j 零节点、Milvus 零 collection、三个文件目录为空。
 5. 使用现有模型建表、现有 RBAC seed 与两项 M5 迁移准备空库。重复运行 `seed_e2e_local_stack.py` 验证专用 KB 幂等；调用现有 `ensure_collection` 预建专用 v3 collection、索引及 INT64 revision 字段；不做共享旧库迁移。
 6. 编译 Go 并执行定向 Go 路由/去重合同测试（要求非零用例、零 skip）；启动模型替身、Python 与 Go；真实 HTTP 登录、自证依赖连接，验证错误 KB ID 预检必须 exit 1，正确 KB ID 必须 exit 0。
@@ -61,6 +61,6 @@ artifacts/tests/
   go-contract/<批次>/
 ```
 
-严格模式不录制可能含登录载荷的 trace/video；凭证不进入命令行，归档时脱敏凭证、JWT 与 bcrypt hash。产物本身受 `.gitignore` 忽略；提交文档只引用非敏感摘要和路径。发布到 CI 前仍须执行现有 `check_artifact_secrets.py` 门禁。
+严格模式不录制可能含登录载荷的 trace/video；凭证不进入命令行，归档时脱敏凭证、JWT 与 bcrypt hash。入口在清理后自动执行现有 `check_artifact_secrets.py` 门禁，失败使总入口非零。产物本身受 `.gitignore` 忽略；提交文档只引用非敏感摘要和路径。分发归档前仍应对待分发文件执行该门禁。
 
 共享 dev/生产未获本入口授权，禁止把已有环境 `.env` 或连接串传入该栈。若后续需操作共享环境，另提具体对象、写入范围及恢复方案。

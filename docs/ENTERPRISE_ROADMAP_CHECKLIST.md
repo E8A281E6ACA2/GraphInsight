@@ -2,6 +2,8 @@
 
 最近核实：2026-11-16。历史清单更新时间：2026-06-13。
 当前范围的代码提交、测试入口、退出码与证据统一见 [测试环境整治验收记录](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。以下早期阶段勾选是历史基线，不能直接证明本次隔离栈、当前共享环境或对标功能已经验收；业务状态待研发确认，环境事实由运维核对，测试结论由测试开发确认。
+
+本轮测试环境技术证据：`scripts/test-stack.sh --profile full --repeat 2` 在干净 HEAD `ed5de1cebdb0cbdf9146ab1f92a0dbb71f14944a`（实现 `36c8d72`）连续两轮 exit 0，各轮 E2E 8/0/0、真实 PG/Neo4j/Milvus 重索引通过且资源零残留。[批次证据](../artifacts/tests/full/20261116t035738-0d6f24-batch.json)。文档已同步；人工责任签认及生产验收仍待确认。
 执行方式：按阶段推进，阶段内项目全部打勾后再进入下一阶段。
 
 ## 阶段 0：基线冻结与规范统一
@@ -232,7 +234,7 @@
 
 - [x] CI 后端边界编译清单已同步当前真实 Python internal capability 文件，移除已退役 `documents` / `graph_build` 路由文件引用。
 - [x] Python internal `nl2cypher` 边界守卫已调整为环境无关契约测试，不再要求本机必须配置 AI API Key 才能通过统一边界守卫。
-- [x] 新增 [docs/BACKEND_BOUNDARY_FINAL.md](/home/yuanhuan/GraphInsight/docs/BACKEND_BOUNDARY_FINAL.md)，冻结当前 Go 默认外部入口、Python internal capability、退役 Python public surface、本地 Docker PG 与验收守卫。
+- [x] 新增 [docs/BACKEND_BOUNDARY_FINAL.md](BACKEND_BOUNDARY_FINAL.md)，冻结当前 Go 默认外部入口、Python internal capability、退役 Python public surface、本地 Docker PG 与验收守卫。
 - [x] 运维手册与发布前 smoke 清单已更新到当前运行口径：端口可回退，真实地址读 `logs/dev/runtime.env`，本地管理库默认 Docker PostgreSQL。
 - [x] 本轮复验通过：`backend/tests/run_unified_boundary_guards.py` 输出 `SUMMARY total=12 failed=0`；`go test ./internal/httpserver ./internal/config` 通过；`frontend npm run build` 通过；`frontend/tests/e2e/admin-core.spec.ts` 输出 `4 passed`。
 

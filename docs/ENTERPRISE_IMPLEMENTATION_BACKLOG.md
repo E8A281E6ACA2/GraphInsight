@@ -7,9 +7,11 @@
 ## P0（必须）
 
 0. `TEST-ENV-001` 独立可重复测试环境与文档同步
-状态：`in_progress`（实现与本轮测试分层见最新记录，最终连续两轮及责任确认前不标 done）
+状态：`in_progress`（实现、干净栈连续两轮与文档同步已完成；研发/运维/测试开发责任签认待确认，不代签 done）
 
 交付入口：`scripts/test-stack.sh --profile full --repeat 2`。范围为独立 PG/Neo4j/Milvus/文件/端口、专用 E2E KB、强制用例、统一产物、自证与资源回收；不操作共享 dev/生产。代码提交号、各轮退出码与数量必须引用上述验收记录。文档同步是必验收项，历史保留且只链接一个最新状态。
+
+实际证据：HEAD `ed5de1cebdb0cbdf9146ab1f92a0dbb71f14944a`（实现提交 `36c8d72`），批次 `20261116t035738-0d6f24` 总 exit 0，两轮各 E2E 8 passed / 0 failed / 0 skipped，真实三引擎重索引与清理通过。[批次摘要](../artifacts/tests/full/20261116t035738-0d6f24-batch.json)；隔离测试、真实服务和未验收边界分别见最新矩阵，不能视为生产 CLOSED。
 
 1. `AUTH-001` 角色模型落地（super_admin/project_admin/operator/viewer）
 状态：`done`
@@ -135,20 +137,20 @@
 9. `max_tokens`、`max_output_tokens`、`context_window` 已从敏感配置识别中排除，不再被误判为 API token。
 10. 已新增管理员检索诊断入口 `POST /api/v1/admin/qa/retrieval-diagnostics`，由 Go 控制面按 `qa:ask` 权限转发到 Python internal capability，可对同一问题并行对比 `keyword/vector/hybrid/graph_hybrid` 的轻量命中、orchestrator trace、skip reason、summary 与检索健康信息。
 11. 检索诊断已补充 `backend/tests/check_admin_retrieval_diagnostics_api.py` 作为 Go 外部管理入口 smoke；脚本读取 `ADMIN_TOKEN`，不写入任何凭证。
-12. 已新增 [docs/DOCUMENT_PARSER_MINERU_INTEGRATION_PLAN.md](/Volumes/HP%20P900/projects/GraphInsight/docs/DOCUMENT_PARSER_MINERU_INTEGRATION_PLAN.md)，将 PDF/Office 解析质量提升、MinerU sidecar 接入、结构化 chunk 与混合检索质量改进列为 RAG 上游增强方向。
+12. 已新增 [docs/DOCUMENT_PARSER_MINERU_INTEGRATION_PLAN.md](DOCUMENT_PARSER_MINERU_INTEGRATION_PLAN.md)，将 PDF/Office 解析质量提升、MinerU sidecar 接入、结构化 chunk 与混合检索质量改进列为 RAG 上游增强方向。
 13. 文档解析器已抽象为 `NativeDocumentParser / MinerUDocumentParser / DocumentParserManager`，默认保持 native；`document_parser` 运行期配置支持 `provider/fallback_provider/base_url/endpoint_path/parse_mode/output_format/timeout_seconds/parser_version`，MinerU 作为 HTTP sidecar 调用并支持失败回退 native。
 14. 建图任务已支持任务级 `parser_provider` 灰度参数；`POST /api/graph/build` 可直接传入，`POST /api/v1/admin/jobs/build-graph` 可放入 `payload`。Python worker 会把该参数传入建图执行层。
 15. 建图阶段已新增解析产物持久化：默认写入 `backend/parsed_documents/{doc_id}/manifest.json|content.md|blocks.json|chunks.jsonl|raw.json`，Neo4j `Document.parsed_artifact_path` 记录目录；删除单文档、清空知识库或全量 force rebuild 时同步清理对应产物。
 16. Neo4j `Document/Chunk` 与 Milvus chunk dynamic metadata 已写入解析元数据：`parser_provider/parser_version/parse_mode/block_type/heading_path/page_start/page_end/source_location`；建图已优先使用结构化 chunk，只有结构化切分为空时才回退旧字符窗口。
 17. 已新增 `backend/tests/check_document_parser_unit.py`，并扩展 job worker、retrieval orchestrator、runtime config boundary 单测，固定解析器回退、任务透传、解析产物落盘和向量元数据传递。
 18. 后台配置中心已新增 `document_parser` 配置分类和“文档解析 / MinerU”表单分区，可维护 `provider/fallback_provider/base_url/endpoint_path/file_field/parse_mode/output_format/timeout_seconds`，并可在界面触发 MinerU 连通性测试。
-19. 已新增 [docs/KNOWLEDGE_DISCOVERY_PIPELINE_DESIGN.md](/Volumes/HP%20P900/projects/GraphInsight/docs/KNOWLEDGE_DISCOVERY_PIPELINE_DESIGN.md)，将下一阶段收敛为通用结构化 chunker、文档画像识别、按文档类型 prompt、schema-aware 抽取、实体/关系归一化与 evidence 校验。
+19. 已新增 [docs/KNOWLEDGE_DISCOVERY_PIPELINE_DESIGN.md](KNOWLEDGE_DISCOVERY_PIPELINE_DESIGN.md)，将下一阶段收敛为通用结构化 chunker、文档画像识别、按文档类型 prompt、schema-aware 抽取、实体/关系归一化与 evidence 校验。
 20. 结构化 chunker 已完成基础接入：建图阶段会从 Markdown/ParsedDocument 识别标题层级、段落和 HTML table，表格独立成 `block_type=table` chunk，并保留 `caption/neighbor_before/neighbor_after/table_columns`；解析产物目录新增 `structured_chunks.jsonl`。
 21. Embedding 写入 Milvus 的批大小已在运行时限制到 10，兼容当前 OpenAI-compatible 网关对 `/embeddings` input batch 的上限；向量 collection 创建时会使用实际 embedding 返回维度，并在发现已有 collection 维度不匹配时自动重建，避免单次建图向量索引整批失败。
 22. 知识发现基础治理已接入：实体归一化会清理 LLM JSON/dict 污染并规范常见药剂名称空格差异；表格 chunk 会按行生成“首列主体 -> 指标值”和“主体 -> 表格主题”关系，并写入 `evidence/relation_type/confidence`。schema-aware LLM 关系抽取已要求输出 `source/target/label/evidence/confidence`，并由 `EvidenceValidator` 过滤无证据或证据无法覆盖 source/target 的关系；旧规则抽取已禁止把任意短语当关系类型，低置信度“同段提及”不进入默认图谱。当前 PDF 在表格 LLM 语义增强后最近复建结果为 `Chunk=14`、`Entity=141`、`RELATION=96`、脏实体 0、无 evidence 关系 0。
 23. 图谱实体/关系抽取器已改为读取配置中心 `ai_service` 运行时配置，避免继续使用启动环境变量里的旧模型名导致“模型不可用，自动切换”；同时新增自适应 `ExtractionPlanner`，基于文档类型、标题路径、block type、重要章节、信息密度和任务档位选择 LLM schema-aware 抽取 chunk，不再固定抽取前 N 个非表格 chunk。`LLM_GRAPH_EXTRACT_MAX_LLM_CHUNKS` 作为 fast 档基础预算保护，balanced/deep 会按结构覆盖动态扩展；表格 chunk 采用结构化表格关系保底，并在 balanced/deep 或 `complex_extraction=true` 时进入 LLM 语义增强。图谱实体/关系抽取已采用 bounded reasoning，`fast/balanced` 均使用 low effort，只有显式 `deep` 才提升到 medium effort。LLM 实体/关系抽取的熔断范围已收窄为 provider 级错误和累计重复 timeout，单个 chunk 超时不再暂停整轮抽取，重复 timeout 会短暂 cooldown 以保护构图时延。
 24. 配置中心模型目录主路径已从历史 `openai` 命名收敛为 `GET /api/v1/admin/config/ai-service/models`；前端和 Go 测试已切换到新路径，Go 旧 `openai` 路由别名和 Python 旧 `get_openai_config/test_openai_connection/get_available_openai_models` 兼容方法已删除，并由 runtime boundary guard 防止回退。
-25. 已新增 [docs/CONFIG_CENTER_RUNTIME_AUDIT.md](/Volumes/HP%20P900/projects/GraphInsight/docs/CONFIG_CENTER_RUNTIME_AUDIT.md)，记录配置中心运行态主模型、已清理的旧 `openai` 命名、空字符串遮蔽默认值问题和剩余兼容别名。
+25. 已新增 [docs/CONFIG_CENTER_RUNTIME_AUDIT.md](CONFIG_CENTER_RUNTIME_AUDIT.md)，记录配置中心运行态主模型、已清理的旧 `openai` 命名、空字符串遮蔽默认值问题和剩余兼容别名。
 26. 本地开发启动脚本默认 Neo4j Bolt 地址已从 `bolt://127.0.0.1:7687` 调整为 `bolt://localhost:7687`，避免 macOS 本机进程抢占 IPv4 端口时 Python/Go 误连非 Neo4j 服务；当前配置库中的 `neo4j.uri` 也已按该策略对齐。
 27. 后端根目录旧调试/演示脚本已清理：移除 `check_node.py`、`debug_node.py`、`create_video_node.py`、`init_admin_quick.py`、`check_logs_table.py` 和旧同名 schema 文件 `admin/schemas.py`，避免硬编码演示数据、默认账号和旧 schema 入口误导运行态开发；迁移清理 guard 已加入防回流检查。
 28. 本地开发启动脚本已改为优先用 `screen` 托管 Python/Go 服务，并在 `stop/restart` 时按服务端口清理残留监听进程，避免 screen session 退出但子进程继续占用 8001/8081 导致新代码未加载。
@@ -209,7 +211,7 @@
 
 验收进展：
 
-1. 已新增 [docs/ENTERPRISE_PERFORMANCE_BASELINE.md](/home/yuanhuan/GraphInsight/docs/ENTERPRISE_PERFORMANCE_BASELINE.md)，沉淀 2026-06-07 当前统一运行态的性能基线。
+1. 已新增 `docs/ENTERPRISE_PERFORMANCE_BASELINE.md`（历史引用；2026-11-16 当前仓库缺失，未取证），沉淀 2026-06-07 当前统一运行态的性能基线。
 2. 只读探针已实跑：`backend/tests/run_perf_probe.py --preset readonly --requests 20 --concurrency 4`，`error_rate=0`。
 3. 发布路径探针已实跑：`backend/tests/run_perf_probe.py --preset release --requests 5 --concurrency 2`，覆盖 `query`、`docqa-health`、`nl2cypher-status`、`docqa`、`graph-build`，`error_rate=0`。
 4. 当前文档记录的是发布级性能基线，不等同于容量上限；更高并发和 soak 压测仍可后续扩展。
@@ -223,9 +225,9 @@
 1. `.github/workflows/ci.yml` 已新增默认 `backend-unified-guards`，通过 `backend/tests/run_unified_boundary_guards.py` 持续防止 Python public surface、内部 capability header 与 Go 入口显式注册发生回退。
 2. `.github/workflows/ci.yml` 已新增手动 `backend-release-smoke`，通过 Linux 发布验收入口在准备发布时对外部 Go 网关执行默认 20-case 后端 smoke。
 3. 上述后端 Python 检查均先创建并使用 `backend/.venv`，不依赖系统 Python 作为项目运行环境。
-4. 本地 Linux 完整发布验收已通过，结果记录在 [docs/ENTERPRISE_RELEASE_DRY_RUN_2026_06_07.md](/home/yuanhuan/GraphInsight/docs/ENTERPRISE_RELEASE_DRY_RUN_2026_06_07.md)；CI 手动入口仍应在真实发布前复跑。
+4. 本地 Linux 完整发布验收已通过，结果记录在 `docs/ENTERPRISE_RELEASE_DRY_RUN_2026_06_07.md`（历史引用；2026-11-16 当前仓库缺失，未取证）；CI 手动入口仍应在真实发布前复跑。
 5. 2026-06-13 已修正 CI 后端边界编译清单，移除已退役 Python `documents` / `graph_build` 路由文件引用，补齐当前 runtime helper 与 admin retired endpoint 模块编译检查。
-6. 2026-06-13 已新增 [docs/BACKEND_BOUNDARY_FINAL.md](/home/yuanhuan/GraphInsight/docs/BACKEND_BOUNDARY_FINAL.md) 作为后续开发与验收的后端职责冻结清单。
+6. 2026-06-13 已新增 [docs/BACKEND_BOUNDARY_FINAL.md](BACKEND_BOUNDARY_FINAL.md) 作为后续开发与验收的后端职责冻结清单。
 7. 2026-06-13 本地复验通过：`run_unified_boundary_guards.py`、`go test ./internal/httpserver ./internal/config`、`frontend npm run build`、`admin-core` E2E。
 
 ## 模块映射建议
