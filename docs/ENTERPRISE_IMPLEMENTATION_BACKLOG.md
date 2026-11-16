@@ -1,9 +1,15 @@
 # GraphInsight 企业级改造 Backlog（执行看板）
 
-更新时间：2026-06-11
+最近核实：2026-11-16。历史看板更新时间：2026-06-11。
+最新代码提交、执行入口、退出码、证据和已实现/隔离测试/真实服务/待验收分层统一见 [测试环境整治验收记录](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。下文既有 done 为对应历史基线，不自动继承为本轮或共享生产通过。
 状态字段：`todo`、`in_progress`、`done`
 
 ## P0（必须）
+
+0. `TEST-ENV-001` 独立可重复测试环境与文档同步
+状态：`in_progress`（实现与本轮测试分层见最新记录，最终连续两轮及责任确认前不标 done）
+
+交付入口：`scripts/test-stack.sh --profile full --repeat 2`。范围为独立 PG/Neo4j/Milvus/文件/端口、专用 E2E KB、强制用例、统一产物、自证与资源回收；不操作共享 dev/生产。代码提交号、各轮退出码与数量必须引用上述验收记录。文档同步是必验收项，历史保留且只链接一个最新状态。
 
 1. `AUTH-001` 角色模型落地（super_admin/project_admin/operator/viewer）
 状态：`done`
@@ -242,7 +248,9 @@
 2. 每次合并必须更新本看板状态。
 3. 每个 `done` 项必须附回归结果。
 
-## M5 Chunk Revision / Reindex（2026-10-02）
+## M5 Chunk Revision / Reindex（2026-10-02 历史记录，2026-11-16 分层核实）
+
+本轮重新执行的隔离结果与真实栈结果分别见 [最新矩阵及证据](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。下列 10 月计数、共享 inventory 与清理结论只描述当日，不作为本轮取证。
 
 1. `M5-B0` Python `reindex_chunks` worker
 状态：`in_progress`
@@ -291,6 +299,6 @@
 验收标准：独立迁移方案、canary、真实读回、幂等复跑、回滚路径和 v2 不变性证据齐全；未授权前不得写共享 dev/v2。
 
 4. `M5-B1` Go 管理 API
-状态：`todo`
+状态：`in_progress`（专用重索引入口已实现，其余能力及业务完成待研发确认）
 
-验收标准：M5-B0 共享前置条件通过并取得审计授权后，才实现 job type 对账、chunk 读/PATCH/rollback、reindex-chunks、reindex-document 和 Python worker 唤醒。当前保持冻结。
+当前代码：`admin_jobs_native.go` 已有 `/api/v1/admin/jobs/reindex-chunks`，经 `adminstore/reindex_queue.go` 去重提交并唤醒 Python；Go 通用创建白名单仍仅含 build_graph/clear_kb/reindex。chunk 读/PATCH/rollback、reindex-document 不在已实现范围。本轮 Go 合同测试与专用三引擎链路各自引用最新记录中的提交号、入口、exit 和证据；共享迁移/部署仍未验收。原“全部保持冻结”为 2026-10-02 历史决策，后续实现记录见保留的 Wave 8/9 审计包。

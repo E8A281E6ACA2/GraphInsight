@@ -1,5 +1,7 @@
 # M5-B0 B0-1 Audit Rework Acceptance Record
 
+Historical acceptance evidence is preserved below. Current implementation and this run's isolated/live/unverified boundaries, commit IDs, entrypoints and exit codes are tracked in [2026-11-16 acceptance](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md); historical results are not a new-environment pass.
+
 Date: 2026-10-02
 
 ## Decision

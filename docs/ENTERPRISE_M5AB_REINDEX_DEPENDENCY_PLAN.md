@@ -1,7 +1,9 @@
 # M5-A → M5-B 依赖方案：`reindex_chunks` 消费闭环（v2）
 
 日期：2026-10-02　状态：**M5-B0 已实现；共享生产迁移未执行**　上游文档：`ENTERPRISE_M5_CHUNK_REVISION_DESIGN.md`（下称"设计书"）
-适用前提：M5-A 共享生产验收仍未通过；M5-B1 完整 Go API 保持冻结。本文记录 B0 当前实现、临时空间证据和剩余迁移门，不改动任何验收阈值。
+历史适用前提（2026-10-02）：M5-A 共享生产验收仍未通过；M5-B1 完整 Go API 保持冻结。本文当日实现、临时空间证据和剩余迁移门原样保留。
+
+2026-11-16 核实：专用 Go `/api/v1/admin/jobs/reindex-chunks` 已实现，通用 job 创建白名单仍无此类型；不能把二者混同后继续声称整个 Go API 未接入。Chunk 编辑/rollback/reindex-document 及共享生产迁移不据此完成。当前提交号、实际测试入口、exit 与分层证据统一见 [最新测试与状态记录](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。下文“今天/现状/冻结”为历史基线。
 
 ---
 

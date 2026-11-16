@@ -1,6 +1,7 @@
 # GraphInsight 企业级改造执行清单（Step-by-Step）
 
-更新时间：2026-06-13
+最近核实：2026-11-16。历史清单更新时间：2026-06-13。
+当前范围的代码提交、测试入口、退出码与证据统一见 [测试环境整治验收记录](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。以下早期阶段勾选是历史基线，不能直接证明本次隔离栈、当前共享环境或对标功能已经验收；业务状态待研发确认，环境事实由运维核对，测试结论由测试开发确认。
 执行方式：按阶段推进，阶段内项目全部打勾后再进入下一阶段。
 
 ## 阶段 0：基线冻结与规范统一
@@ -388,7 +389,9 @@
 - [x] 阶段 5 已完成：健康检查、告警、SLO、统一指标快照、日志分级统计与 error/warn 告警路由已落地。
 - [x] 阶段 6 已完成当前发布基线：后端自动化测试、运维手册、上线验收清单、前端业务 E2E、发布级 smoke、完整发布链路与发布级性能基线均已落档；容量上限与长稳 soak 测试作为后续增强。
 
-## M5 Chunk Revision 状态快照（2026-10-02）
+## M5 Chunk Revision 历史快照（2026-10-02，含后续历史补记）
+
+2026-11-16 核实：专用 `POST /api/v1/admin/jobs/reindex-chunks` 已在 Go 实现，不能再将整个 B1 描述为未开工；Chunk 读/PATCH/rollback 与 reindex-document 不据此视为实现。代码、隔离结果、真实服务与待验收项分别见 [最新 M5 矩阵](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md#状态矩阵实现隔离真实服务待验收)。以下记录保留历史事实。
 
 - [x] M5-B0 Python `reindex_chunks` worker 已实现：job 接线、四道 current 复核、Neo4j/Milvus 投影、CAS 状态回写、文档级聚合和失败分流均已落地。
 - [x] B0 SQLite 隔离矩阵通过；唯一临时 v3 collection 已完成真实 Neo4j/Milvus 读回和三类资源清理复核。
@@ -396,7 +399,7 @@
 - [ ] 共享生产 v3 collection 迁移尚未执行；共享 v2 collection 禁止修改。
 - [ ] 共享 KB 的 C3 数据治理（blocked/orphan/unrecoverable/scope 冲突）尚未逐 KB 清单化并处置。
 - [x] 2026-10-03 已生成共享 KB C3 只读 inventory（1 个 KB，五类清单均为 0）；这不是处置完成，且共享读取仍落在无 `content_revision` 的 v2 collection，生产 gate 继续 OPEN。
-- [ ] M5-B1 Go API 保持冻结，必须等待共享迁移前置条件和审计授权。
+- [ ] M5-B1 其余能力与共享部署待验收；“Go API 全部保持冻结”是 2026-10-02 历史决策，后续专用提交端点已实现（最新证据见上）。
 - [ ] 当前不宣布共享生产 `CLOSED`；验收记录见 `docs/ENTERPRISE_SPRINT_M5B0_ACCEPTANCE_2026-10-02.md`。
 - [x] M5-A/B0 dry-run contract v1 已落地并由 SQLite 验收覆盖；真实共享迁移前仍必须保持 `writes=0` 预览边界。
 - [x] 2026-10-04 Gate 0 全量覆盖证据合同已实现（`report_m5_c3_inventory.py`：六项覆盖计数、

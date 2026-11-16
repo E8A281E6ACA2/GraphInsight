@@ -1,5 +1,7 @@
 # GraphInsight 企业级后台 API 规范草案（v1）
 
+2026-11-16 状态核对：本文含设计与历史实现描述，当前范围的已实现/隔离测试/真实服务/待验收、提交号、入口、exit 和证据统一见 [测试环境与 M5 最新记录](TEST_ENVIRONMENT_ACCEPTANCE_2026-11-16.md)。专用 `/api/v1/admin/jobs/reindex-chunks` 已实现；不能由此推导 Chunk 编辑/rollback/reindex-document 已实现，也不能把下文历史冻结说明当作当前状态。本次不修改生产 API 行为。
+
 更新时间：2026-06-13
 状态：统一后端边界版（Go 默认外部入口，Python internal capability）
 
