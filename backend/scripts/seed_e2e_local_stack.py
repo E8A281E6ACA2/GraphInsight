@@ -2,7 +2,7 @@
 临时本地种子脚本（统一活栈 E2E 前置数据）：
   1. 创建/更新 admin 用户（email 登录，bcrypt 哈希）
   2. 绑定 super_admin@global（使 business guard 第一阶段与 AuthorizedKBIDs 全量放行）
-  3. 确保存在一个 active 知识库（业务面 KB 目录 / E2E resolveTestKbId 依赖）
+  3. 确保 E2E_KB_ID 指定的专用 active 知识库存在；不复用其它 active KB
   4. 播种后自证：重新读取哈希做 bcrypt.checkpw、确认 super_admin 绑定与 active KB
      仍然成立；给定 VERIFY_BASE_URL 时再走真实 HTTP 登录确认账号可用。
      自证失败一律非零退出，禁止靠人工 SQL 兜底。全程不输出密码、token 或哈希内容。
@@ -35,6 +35,7 @@ ADMIN_PASSWORD = os.getenv("SEED_ADMIN_PASSWORD", "")
 KB_NAME = os.getenv("SEED_KB_NAME", "E2E Test KB")
 KB_TENANT = os.getenv("SEED_KB_TENANT", "default")
 KB_PROJECT = os.getenv("SEED_KB_PROJECT", "default")
+KB_ID = os.getenv("E2E_KB_ID", "").strip()
 VERIFY_BASE_URL = os.getenv("SEED_VERIFY_BASE_URL", "").strip()
 
 
@@ -114,6 +115,14 @@ def _login_and_list_kbs(kb_id: str) -> bool:
 
 
 def main() -> int:
+    if not KB_ID:
+        print("! E2E_KB_ID is required; refusing to reuse an arbitrary active KB")
+        return 1
+    try:
+        uuid.UUID(KB_ID)
+    except ValueError:
+        print("! E2E_KB_ID must be a UUID")
+        return 1
     password_bytes = len(ADMIN_PASSWORD.encode("utf-8"))
     # 网关登录校验要求密码 6-100 字节，bcrypt 只在 72 字节内可靠还原；
     # 不在此拦截会播种出一个"能写库但登录返回 400 INVALID_BODY"的账号。
@@ -179,19 +188,18 @@ def main() -> int:
             print("~ super_admin@global binding already exists")
 
         # 3. active knowledge base
-        kb_count = db.execute(
-            text("SELECT COUNT(*) FROM knowledge_bases WHERE status = 'active'")
-        ).scalar()
-        if kb_count and kb_count > 0:
-            kb_id = db.execute(
-                text(
-                    "SELECT id FROM knowledge_bases WHERE status = 'active' "
-                    "ORDER BY created_at LIMIT 1"
-                )
-            ).scalar()
-            print(f"~ {kb_count} active KB already exists, reuse id={kb_id}")
+        kb_id = KB_ID
+        existing = db.execute(
+            text("SELECT tenant_id, project_id, name, status FROM knowledge_bases WHERE id = :id"),
+            {"id": kb_id},
+        ).mappings().first()
+        if existing:
+            if dict(existing) != {"tenant_id": KB_TENANT, "project_id": KB_PROJECT,
+                                  "name": KB_NAME, "status": "active"}:
+                print("! dedicated KB exists with conflicting scope/name/status; refusing mutation")
+                return 1
+            print(f"~ dedicated active KB verified: id={kb_id}")
         else:
-            kb_id = str(uuid.uuid4())
             db.execute(
                 text(
                     "INSERT INTO knowledge_bases (id, tenant_id, project_id, name, "

@@ -157,10 +157,12 @@ async function expectGoOwnedBackend(request: APIRequestContext) {
   expect(body.data?.orchestrator?.connected).toBe(true);
 }
 
-// 解析一个当前用户可访问的 active KB（业务面 GET /api/knowledge-bases）。
+// 专用测试 KB 必须显式指定，并通过业务目录确认可访问且 active。
 // M4-R1 步骤 3：业务面调用（文档列表/上传/建图/问答）都必须带 kb 作用域，
 // E2E 进入 workspace 前先确定测试 kb_id，同时用于浏览器端注入与 request 上下文头。
 async function resolveTestKbId(request: APIRequestContext, bearer: string): Promise<string> {
+  const kbId = process.env.E2E_KB_ID || '';
+  expect(kbId, 'E2E_KB_ID 必填，禁止使用首个可访问的 active KB').toBeTruthy();
   const response = await request.get(`${backendApiBaseUrl}/api/knowledge-bases`, {
     headers: { Authorization: `Bearer ${bearer}` },
   });
@@ -168,12 +170,12 @@ async function resolveTestKbId(request: APIRequestContext, bearer: string): Prom
   expect(response.headers()['x-graphinsight-route-owner']).toBe('go-native');
   const body = (await response.json()) as KnowledgeBaseCatalogResponse;
   expect(body.code).toBe(200);
-  const firstActive = (body.data?.items || []).find((item) => item.status === 'active');
+  const dedicatedKb = (body.data?.items || []).find((item) => item.kb_id === kbId && item.status === 'active');
   expect(
-    firstActive?.kb_id,
-    '业务面 KB 目录未返回可访问的 active 知识库，无法进行带作用域的 E2E 流程'
+    dedicatedKb?.kb_id,
+    '专用 E2E_KB_ID 不可访问或未处于 active 状态'
   ).toBeTruthy();
-  return firstActive!.kb_id;
+  return dedicatedKb!.kb_id;
 }
 
 function kbScopedHeaders(bearer: string, kbId: string): Record<string, string> {

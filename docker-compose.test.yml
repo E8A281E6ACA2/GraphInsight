@@ -1,0 +1,51 @@
+# Only scripts/test-stack.sh owns these resources. Never overlay docker-compose.dev.yml.
+services:
+  postgres:
+    image: cache.qs.al/library/postgres:16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e
+    environment:
+      POSTGRES_DB: gi_test
+      POSTGRES_USER: gi_test
+      POSTGRES_PASSWORD: ${GI_TEST_DB_PASSWORD:?runner required}
+    ports: ["127.0.0.1:${GI_TEST_PG_PORT:?runner required}:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gi_test -d gi_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+  neo4j:
+    image: cache.qs.al/library/neo4j:5.26.26@sha256:0b5d3ab6ec1b866890dbfb53bf4fe1cf039f9e03c96165599a403005b7e7bcc3
+    environment:
+      NEO4J_AUTH: neo4j/${GI_TEST_NEO4J_PASSWORD:?runner required}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "127.0.0.1:${GI_TEST_NEO4J_HTTP_PORT:?runner required}:7474"
+      - "127.0.0.1:${GI_TEST_NEO4J_BOLT_PORT:?runner required}:7687"
+    volumes: ["neo4j:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7474"]
+      interval: 3s
+      timeout: 5s
+      retries: 90
+  milvus:
+    image: cache.qs.al/milvusdb/milvus:v2.5.4@sha256:081e5471cb53756bd86bf2e2bfbedadec9e87cb181583c6f19410b23a711be00
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      COMMON_STORAGETYPE: local
+    ports:
+      - "127.0.0.1:${GI_TEST_MILVUS_PORT:?runner required}:19530"
+      - "127.0.0.1:${GI_TEST_MILVUS_HTTP_PORT:?runner required}:9091"
+    volumes: ["milvus:/var/lib/milvus"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9091/healthz >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 90
+volumes:
+  postgres:
+  neo4j:
+  milvus:

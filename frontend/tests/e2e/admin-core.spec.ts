@@ -41,10 +41,13 @@ async function setPreferredHome(
 }
 
 async function authenticate(page: Page) {
+  const kbId = process.env.E2E_KB_ID || '';
+  expect(kbId, 'E2E_KB_ID 必填').toBeTruthy();
   if (adminToken) {
-    await page.addInitScript((token: string) => {
-      window.localStorage.setItem('admin_token', token);
-    }, adminToken);
+    await page.addInitScript((init: { token: string; kbId: string }) => {
+      window.localStorage.setItem('admin_token', init.token);
+      window.localStorage.setItem('graph-insight-storage', JSON.stringify({ state: { activeKbId: init.kbId }, version: 0 }));
+    }, { token: adminToken, kbId });
     return;
   }
 
@@ -203,6 +206,12 @@ test.describe('Admin Console Core Flow', () => {
     await expect(page).toHaveURL(/\/admin\/jobs$/);
     await expect(page.getByRole('heading', { name: '任务中心', exact: true })).toBeVisible();
     await expectAdminShellStable(page);
+    const scopedJobs = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/v1/admin/jobs' && url.searchParams.get('kb_id') === process.env.E2E_KB_ID;
+    });
+    await page.getByLabel('知识库 ID', { exact: true }).fill(process.env.E2E_KB_ID!);
+    expect((await scopedJobs).ok()).toBeTruthy();
     await expect(page.getByRole('button', { name: '新建建图任务' })).toBeVisible();
 
     await sidebar.getByRole('button', { name: '问答追踪', exact: true }).click();
@@ -215,11 +224,9 @@ test.describe('Admin Console Core Flow', () => {
     const kbSelect = page.getByLabel('知识库');
     await expect(kbSelect).toBeVisible();
     await kbSelect.click();
-    const firstKbOption = page
-      .locator('li[role="option"]:not([aria-disabled="true"])')
-      .first();
-    await expect(firstKbOption).toBeVisible();
-    await firstKbOption.click();
+    const dedicatedKbOption = page.locator(`li[role="option"][data-value="${process.env.E2E_KB_ID}"]`);
+    await expect(dedicatedKbOption).toBeVisible();
+    await dedicatedKbOption.click();
     await expect(page.getByRole('table')).toBeVisible();
   });
 });

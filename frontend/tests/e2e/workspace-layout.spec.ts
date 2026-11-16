@@ -4,9 +4,12 @@ const adminToken = process.env.E2E_ADMIN_TOKEN || process.env.ADMIN_TOKEN || '';
 
 async function authenticate(page: Page) {
   test.skip(!adminToken, '工作区布局回归测试需要 ADMIN_TOKEN / E2E_ADMIN_TOKEN');
-  await page.addInitScript((token: string) => {
-    window.localStorage.setItem('admin_token', token);
-  }, adminToken);
+  const kbId = process.env.E2E_KB_ID || '';
+  expect(kbId, 'E2E_KB_ID 必填').toBeTruthy();
+  await page.addInitScript((init: { token: string; kbId: string }) => {
+    window.localStorage.setItem('admin_token', init.token);
+    window.localStorage.setItem('graph-insight-storage', JSON.stringify({ state: { activeKbId: init.kbId }, version: 0 }));
+  }, { token: adminToken, kbId });
 }
 
 test.describe('Workspace Layout', () => {

@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
   const lowMemBuild = process.env.VITE_LOW_MEM_BUILD === '1'
 
   return {
+    cacheDir: process.env.E2E_VITE_CACHE_DIR || 'node_modules/.vite',
     plugins: [react()],
     server: {
       host: process.env.VITE_HOST || '0.0.0.0',
