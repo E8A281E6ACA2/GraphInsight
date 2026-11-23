@@ -13,7 +13,7 @@ export interface CommandPaletteItem {
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'gi:open-command-palette';
 
-// Strictly contains live Stage 13 routes only (zero dead /chat targets).
+// Stage 14 live routes (including /chat Multi-Session AI Workbench).
 export const COMMAND_PALETTE_ITEMS: readonly CommandPaletteItem[] = [
   {
     id: 'workspace',
@@ -24,6 +24,16 @@ export const COMMAND_PALETTE_ITEMS: readonly CommandPaletteItem[] = [
     subtitleEn: '2D/3D Knowledge Graph & Hybrid QA Workspace',
     category: 'workspace',
     keywords: ['workspace', 'graph', 'neo4j', 'qa', '图谱', '工作台', '问答'],
+  },
+  {
+    id: 'chat',
+    path: '/chat',
+    titleZh: '智能对话工作台',
+    titleEn: 'AI Chat Workbench',
+    subtitleZh: '多会话持久问答、@知识库/文档引用与 2D/3D 图谱联动',
+    subtitleEn: 'Multi-session AI chat, @scope mentions & 2D/3D graph citations',
+    category: 'workspace',
+    keywords: ['chat', 'ai', 'session', 'sse', '对话', '会话', '问答'],
   },
   {
     id: 'dashboard',

@@ -323,6 +323,10 @@ func registerRoutesForServer(
 	registerNativeDocQAGenerationRoutes(genMux, logger, guard, asAdminDocQAGenerationStore(adminStore), asAdminKBStore(adminStore), asAdminLogStore(adminStore), genHub)
 	mux.Handle("/api/v1/docqa/generations", OpsWriteFreezeGuard(cfg, adminStore, logger, genMux))
 	mux.Handle("/api/v1/docqa/generations/", OpsWriteFreezeGuard(cfg, adminStore, logger, genMux))
+	chatMux := http.NewServeMux()
+	registerNativeChatSessionRoutes(chatMux, logger, guard, asChatSessionStore(adminStore), asAdminLogStore(adminStore))
+	mux.Handle("/api/v1/chat/sessions", OpsWriteFreezeGuard(cfg, adminStore, logger, chatMux))
+	mux.Handle("/api/v1/chat/sessions/", OpsWriteFreezeGuard(cfg, adminStore, logger, chatMux))
 	// M4-R1 步骤 3：业务面 KB 目录（workspace KB 选择器数据源，按 graph:read 授权集合返回 active KB）。
 	mux.HandleFunc(workspaceKnowledgeBasesRoute, buildWorkspaceKnowledgeBasesHandler(logger, guard, asWorkspaceKBStore(adminStore)))
 	registerOrchestratedBusinessRoutes(

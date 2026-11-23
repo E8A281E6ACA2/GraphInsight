@@ -6,6 +6,7 @@ import {
   FileDownload as ExportIcon,
   Help as HelpIcon,
   Language as LanguageIcon,
+  Chat as ChatIcon,
   Memory as MemoryIcon,
   Search as SearchIcon,
 } from '@mui/icons-material';
@@ -84,6 +85,21 @@ export function TopBar({ onExportClick }: TopBarProps) {
               <SearchIcon />
             </IconButton>
           </Tooltip>
+
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<ChatIcon />}
+            onClick={() => navigate('/chat')}
+            sx={{
+              display: { xs: 'none', md: 'inline-flex' },
+              borderColor: 'rgba(27, 127, 121, 0.35)',
+              color: 'text.primary',
+              bgcolor: 'background.paper',
+            }}
+          >
+            {t('nav.item.chat')}
+          </Button>
 
           <Button
             variant="outlined"

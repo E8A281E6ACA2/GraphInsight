@@ -684,3 +684,20 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 独立 QA 验收：`GI110_STAGE13_INDEPENDENT_QA.md`（SHA-256: `3d370b89d8663ece9dba181e5c3613e098ae441229d8b73517c5431cfaca3146`，结论 `PASS_STAGE13_SHELL_AND_MODELS`）。
   - 独立非作者评审：`GI110_STAGE13_INDEPENDENT_REVIEW.md`（SHA-256: `a1859d19afee55659375e8acfd6552b6f60a9baa86b060802acc7e0c95b0e910`，结论 `ACCEPT_STAGE13_SHELL_AND_MODELS`）。
   - 现网部署热更新：`10.200.37.122:8011` 前端与 `:8081` Go API 网关已成功热重载并完成端到端探活。
+
+## 阶段 14（Batch 1: 多会话 AI 问答工作台与知识库切片治理，2026-11-24）
+
+- [x] **`GI-WO-110.02` 独立多会话 AI 问答工作台（`/chat`）与 2D/3D 图谱引用联动**：
+  - 数据库层新增 `chat_sessions` 与 `chat_messages` 双方言（PG16/SQLite）表及可逆迁移脚本 `backend/admin/migrate_chat_sessions.py`，登记为回滚冒烟第 18 项用例（`18/18 PASS`）。
+  - Go 控制面落地 `chat_sessions.go` 与 `chat_sessions_native.go`，实现严格属主隔离（`callerID == owner_user_id`）、实时 `auth_version` 校验、`generation_id` 事务内属主校验（`ADV-14A-04`）、`OpsWriteFreezeGuard` 防护与 `same_tx` 审计事件。
+  - 前端在完整保留 `generationSession.ts` 与 `docQa.ts` 零修改的前提下，构建 `chatSessionService.ts`、`ScopeMentionPicker.tsx`（`@` 知识库/文档范围选择器）、`CitationGraphDrawer.tsx`（引用实体点击与 2D/3D 图谱高亮下钻）及 `ChatWorkbenchPage.tsx`（`/chat` 路由与 `Ctrl+K` 命令面板联动）。
+- [x] **`GI-WO-110.04` 增强知识库治理、切片审查与纯 Go 实时分块预览**：
+  - 保持 Python `7/7` 内部路由零膨胀，在 Go 控制面实现纯原生分块预览端点 `POST /api/v1/admin/knowledge-bases/preview-chunks`（支持 `fixed` / `paragraph` / `markdown` / `regex` 策略）及发布汇总端点 `GET /api/v1/admin/knowledge-bases/{kb_id}/publications`。
+  - 在 `documents_native.go` 与 `document_chunks.go` 落地 `GET /api/documents/{doc_id}/chunks`（受 `kb:read` + `OpenReadSnapshot`/`CloseReadSnapshot` 读快照及软删除隔离保护）。
+  - 前端升级 `KnowledgeBasePage.tsx` 为三栏治理工作台：活动文档与切片审查抽屉、分块策略配置与实时高亮预览、回收站一键恢复与清理。
+- [x] **治理与多角色审计矩阵**：
+  - 契约冻结：`GI_WO_110_02_04_STAGE14_CONTRACT_20261124.md`（SHA-256: `2027837f2d45ca3bc88829963f9feff23f3f8f46c7557cc9504d2220ff0b5881`）。
+  - 契约评审：`GI_WO_110_02_04_STAGE14_CONTRACT_REVIEW_20261124.md`（SHA-256: `2e97cd18600f801e8306717b77f5acde547f410e3bef16c087bdab653394ba71`，结论 `ACCEPT_STAGE14_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI110_STAGE14_DELIVERY.md`（SHA-256: `8698f7839dcab8c574d3cf415b9eee7854a65cbf1e9576b076e3d5f70dbdad4f`）。
+  - 独立 QA 验收：`GI110_STAGE14_INDEPENDENT_QA.md`（SHA-256: `af3d6131b73d2ed31ac9133c87bad5a3fc7ade2a531707e7958c2d7eba6690f9`，结论 `PASS_STAGE14_CHAT_AND_KB`）。
+  - 独立非作者评审：`GI110_STAGE14_INDEPENDENT_REVIEW.md`（SHA-256: `da06ca47a228cc1e45d1eb2c56332ca13dc34130dd6479f0990755f6f8bc81b3`，结论 `ACCEPT_STAGE14_CHAT_AND_KB`）。

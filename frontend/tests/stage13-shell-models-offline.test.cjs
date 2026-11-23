@@ -94,7 +94,7 @@ test('ADV-13A-01 & ADV-P2-02: CommandPalette pure filtering covers /admin/models
   assert.ok(all.length >= 12);
   assert.ok(all.some((item) => item.path === '/admin/models'));
   assert.ok(all.some((item) => item.path === '/workspace'));
-  assert.ok(!all.some((item) => item.path === '/chat'), 'Stage 13 must not navigate to /chat before Stage 14');
+  assert.ok(all.some((item) => item.path === '/chat'), 'Stage 14 activated live /chat route in CommandPalette');
 
   const byZh = utils.filterCommandItems(utils.COMMAND_PALETTE_ITEMS, '模型中心');
   assert.equal(byZh.length, 1);

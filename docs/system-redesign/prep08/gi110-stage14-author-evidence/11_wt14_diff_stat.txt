@@ -1,0 +1,13 @@
+ backend/admin/models.py                            |  55 ++
+ backend/tests/run_migration_rollback_smoke.py      |   1 +
+ frontend/src/App.tsx                               |  11 +
+ frontend/src/components/Admin/AdminLayout.tsx      |   2 +
+ frontend/src/components/Layout/TopBar.tsx          |  16 +
+ .../src/components/Layout/commandPaletteUtils.ts   |  12 +-
+ frontend/src/i18n/dictionaries.ts                  | 174 ++++
+ frontend/src/pages/Admin/KnowledgeBasePage.tsx     | 898 +++++++++++++++------
+ .../tests/stage13-shell-models-offline.test.cjs    |   2 +-
+ .../httpserver/admin_knowledge_bases_native.go     |  92 ++-
+ go-backend/internal/httpserver/documents_native.go |  42 +-
+ go-backend/internal/httpserver/handlers.go         |   4 +
+ 12 files changed, 1079 insertions(+), 230 deletions(-)

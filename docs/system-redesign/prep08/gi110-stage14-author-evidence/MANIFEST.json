@@ -1,0 +1,282 @@
+{
+  "stage": "Stage 14",
+  "work_orders": [
+    "GI-WO-110.02",
+    "GI-WO-110.04"
+  ],
+  "baseline_commit": "a5570b47b3ed605c8e2b506ece59a434b7a16bb1",
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage14-chat-kb",
+  "generated_at_utc": "2026-11-23T21:37:26Z",
+  "governing_contract": {
+    "path": "docs/system-redesign/prep08/GI_WO_110_02_04_STAGE14_CONTRACT_20261124.md",
+    "sha256": "2027837f2d45ca3bc88829963f9feff23f3f8f46c7557cc9504d2220ff0b5881"
+  },
+  "governing_contract_review": {
+    "path": "docs/system-redesign/prep08/GI_WO_110_02_04_STAGE14_CONTRACT_REVIEW_20261124.md",
+    "sha256": "2e97cd18600f801e8306717b77f5acde547f410e3bef16c087bdab653394ba71"
+  },
+  "verification_summary": {
+    "python_migration_rollback_smoke": "18/18 PASS",
+    "python_unified_boundary_guards": "30/30 PASS",
+    "python_internal_route_inventory": "7/7 routes intact (PYTHON_INTERNAL_ROUTE_INVENTORY_UNIT_OK)",
+    "frontend_offline_tests": "30/30 PASS (node --test tests/*.test.cjs)",
+    "frontend_tsc_noemit": "0 errors",
+    "frontend_vite_build": "PASS",
+    "go_offline_race": "PASS (all packages)",
+    "go_real_pg16_l2_race": "11/11 PASS (SKIP=0, FAIL=0)",
+    "pg16_container_cleanup": "0 leftover containers, 0 listeners on 55440",
+    "frozen_files_zero_drift": true
+  },
+  "frozen_files_sha256": {
+    "go-backend/internal/adminstore/config_offline_reader.go": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+    "go-backend/internal/adminstore/config_authz_facts.go": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+    "go-backend/internal/adminstore/retrieval_mode_cas.go": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+    "go-backend/internal/httpserver/retrieval_mode_input.go": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+    "go-backend/internal/adminstore/client_test.go": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+    "frontend/tests/identity-client-offline.test.cjs": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+    "go-backend/internal/httpserver/admin_identity_contract_test.go": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+    "go-backend/internal/adminstore/configs.go": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+    "go-backend/internal/adminstore/rbac_seed.go": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+    "frontend/src/services/generationSession.ts": "ecc5685ef150340a8138f17bd872285667aad56a39ee1b32c087f7c74a2710c9",
+    "frontend/src/services/docQa.ts": "8eeed51db41c14a631859d7b9939ed8ba369995ebe61c8ab88a1b6b2800c1209"
+  },
+  "changed_files": [
+    {
+      "path": "backend/admin/models.py",
+      "status": "M",
+      "size_bytes": 38508,
+      "sha256": "04940156b0ef933a03992a9562909a3d4262c98bf20f60a09323d2b26ab6c974"
+    },
+    {
+      "path": "backend/tests/run_migration_rollback_smoke.py",
+      "status": "M",
+      "size_bytes": 3538,
+      "sha256": "c5c71468b03b56460a58d75f905a92214f8e6066960c597e4fd569fb43d5e4e4"
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "status": "M",
+      "size_bytes": 10063,
+      "sha256": "ef1b4cd8d6328f625f9052f12b67a9ac892dffe0e01ff90b886c16f23a9625e6"
+    },
+    {
+      "path": "frontend/src/components/Admin/AdminLayout.tsx",
+      "status": "M",
+      "size_bytes": 12029,
+      "sha256": "bd1345f1cf278aeea0336bf85a809ebf44498aa6fec36c9bb8c7c2a8fc4bf449"
+    },
+    {
+      "path": "frontend/src/components/Layout/TopBar.tsx",
+      "status": "M",
+      "size_bytes": 5832,
+      "sha256": "ab3753eee1f846fb57f9ac50bf205dada679662192ea8fb6947342d9ac2c98c1"
+    },
+    {
+      "path": "frontend/src/components/Layout/commandPaletteUtils.ts",
+      "status": "M",
+      "size_bytes": 5907,
+      "sha256": "700d3bd4dd4266543ed4fcf4f6f5126fd3ed7236d07b7c3e462487e7a1c106ea"
+    },
+    {
+      "path": "frontend/src/i18n/dictionaries.ts",
+      "status": "M",
+      "size_bytes": 20002,
+      "sha256": "dfb86a940798b1ee23046a700151b4c07db9e705615b64e8cf4f83898076e10e"
+    },
+    {
+      "path": "frontend/src/pages/Admin/KnowledgeBasePage.tsx",
+      "status": "M",
+      "size_bytes": 39594,
+      "sha256": "a78b51513ac0d0caf173307380abf77ef77646a5fc10e930660483a55ce454e4"
+    },
+    {
+      "path": "frontend/tests/stage13-shell-models-offline.test.cjs",
+      "status": "M",
+      "size_bytes": 9737,
+      "sha256": "1cdb2688939c5e7de767260d927fe30b3193fa8e4a0d31b48f1225dcf1532b7b"
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_knowledge_bases_native.go",
+      "status": "M",
+      "size_bytes": 31620,
+      "sha256": "6204788f1e1064a864b0dd22a6fe253fc10da2ea65b1d27daccaa80a892635c9"
+    },
+    {
+      "path": "go-backend/internal/httpserver/documents_native.go",
+      "status": "M",
+      "size_bytes": 75380,
+      "sha256": "0881b503e0150cd590e73c80750c7dd28ade350fb8d71b30949bca7e5fd22c9e"
+    },
+    {
+      "path": "go-backend/internal/httpserver/handlers.go",
+      "status": "M",
+      "size_bytes": 90699,
+      "sha256": "584dac052fa3e9062daa1740e334dbccfcb6bb6f52fcc6e0dede35c17d326f84"
+    },
+    {
+      "path": "backend/admin/migrate_chat_sessions.py",
+      "status": "??",
+      "size_bytes": 10512,
+      "sha256": "b9d5bed0859f0e7927182d5a72d4835fdd1df1e4f8650bf03ff1bde21a371176"
+    },
+    {
+      "path": "backend/tests/check_migrate_chat_sessions_rollback_unit.py",
+      "status": "??",
+      "size_bytes": 8556,
+      "sha256": "21e0bdf3ac5d1fc28ccab303be20c239adf48623027192da5107cee1a26f9ce6"
+    },
+    {
+      "path": "frontend/src/components/ChatPanel/CitationGraphDrawer.tsx",
+      "status": "??",
+      "size_bytes": 10366,
+      "sha256": "9738200b4de17341fd84ee9fc02498f27e104eeab41e34fe97d15f1bf9eb7721"
+    },
+    {
+      "path": "frontend/src/components/ChatPanel/ScopeMentionPicker.tsx",
+      "status": "??",
+      "size_bytes": 3876,
+      "sha256": "aa18a7847da71ad58f6e3b3ec58f923b43c11de998d1c0206f0bdf8619672d15"
+    },
+    {
+      "path": "frontend/src/services/chatSessionService.ts",
+      "status": "??",
+      "size_bytes": 12590,
+      "sha256": "9857f4be783a29ffdb20abdf84395aaab26d92939db022639e49f61c4df8de09"
+    },
+    {
+      "path": "frontend/src/services/chatSessionUtils.ts",
+      "status": "??",
+      "size_bytes": 10045,
+      "sha256": "b2e815219fd4020fcd7218a2fe46f4d4a0ae7b9481f96c0f57a3aded07dd0a15"
+    },
+    {
+      "path": "frontend/src/services/kbGovernanceService.ts",
+      "status": "??",
+      "size_bytes": 4143,
+      "sha256": "b738e9dab76836a14cd012d03efd213acbb4c49a946664fee6c48efb830d669a"
+    },
+    {
+      "path": "frontend/src/services/kbGovernanceUtils.ts",
+      "status": "??",
+      "size_bytes": 5239,
+      "sha256": "e6f0a6701fed3c32cb9c1078ea1703983cd085e7117d089c52e97673679f9164"
+    },
+    {
+      "path": "frontend/tests/stage14-chat-kb-offline.test.cjs",
+      "status": "??",
+      "size_bytes": 6779,
+      "sha256": "6192d8e251007c0a708298d8b549f350e5e831ddd08a4f26aa9b0a0a8b836912"
+    },
+    {
+      "path": "go-backend/internal/adminstore/chat_sessions.go",
+      "status": "??",
+      "size_bytes": 26706,
+      "sha256": "fd6eb697432c850a07349b6f457a1ae9b69a68241f926a57dc591187b06dbeae"
+    },
+    {
+      "path": "go-backend/internal/adminstore/chat_sessions_test.go",
+      "status": "??",
+      "size_bytes": 9114,
+      "sha256": "831b69d9d857a1c2de9fb0780d05982c11ef52cee94e90d384a9b154b4b1f626"
+    },
+    {
+      "path": "go-backend/internal/adminstore/document_chunks.go",
+      "status": "??",
+      "size_bytes": 8911,
+      "sha256": "278fccb31e25bca9696b3936f4f36442e2c32cd54baeb20bb85177b6ac2fd8df"
+    },
+    {
+      "path": "go-backend/internal/adminstore/document_chunks_test.go",
+      "status": "??",
+      "size_bytes": 3599,
+      "sha256": "9f089b4f24edef4c57cdac34e2885272a756a2038797b518e41bfe10e289ea5e"
+    },
+    {
+      "path": "go-backend/internal/httpserver/chat_sessions_l2_realpg_test.go",
+      "status": "??",
+      "size_bytes": 18333,
+      "sha256": "126e3983c506c222846c9dd3114f8a8341f68cfc5c6c8fe8e422d34f28527734"
+    },
+    {
+      "path": "go-backend/internal/httpserver/chat_sessions_native.go",
+      "status": "??",
+      "size_bytes": 16358,
+      "sha256": "885c1285871157e55a7a27b2af828996517dd0cadff3fd9beb6652fe062a337b"
+    },
+    {
+      "path": "go-backend/internal/httpserver/chat_sessions_native_test.go",
+      "status": "??",
+      "size_bytes": 15592,
+      "sha256": "aa723fd26d56f31a8d425b67da4cee7fbf3e81c1d7d3c361dd505a08268f22c2"
+    },
+    {
+      "path": "go-backend/internal/httpserver/kb_chunk_preview.go",
+      "status": "??",
+      "size_bytes": 11266,
+      "sha256": "208e23bf580938b5770288ddb6631acaa999a24a94eae8c60fd246910f15f5f6"
+    },
+    {
+      "path": "go-backend/internal/httpserver/kb_chunk_preview_test.go",
+      "status": "??",
+      "size_bytes": 8828,
+      "sha256": "bef13f8d17e5acb6095ad2538bdefa2aca7716e8b37304034d82c2fb95057463"
+    }
+  ],
+  "evidence_logs": [
+    {
+      "file": "01_python_migration_rollback_smoke.log",
+      "size_bytes": 3555,
+      "sha256": "8a5c19c7f9074869de7314710fab2258fbc7950bce368da604b3d29ed3232056"
+    },
+    {
+      "file": "02_python_unified_boundary_guards.log",
+      "size_bytes": 74437,
+      "sha256": "d9e389b0cfc24e66638fcaaf3bf29fd48669c72612d8aea1b807bf5c33a1645d"
+    },
+    {
+      "file": "03_python_internal_route_inventory.log",
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    {
+      "file": "04_frontend_verify.log",
+      "size_bytes": 10869,
+      "sha256": "46e1ad00e81d23611cc78444fda8c2e07492edb9ecc2a0c22351a118678315b8"
+    },
+    {
+      "file": "05_frozen_files_check.log",
+      "size_bytes": 1260,
+      "sha256": "b6a7883c1af5374f53b03ae8a779364642157232f05e5d5bde22feed88caf85f"
+    },
+    {
+      "file": "06_go_offline_race.log",
+      "size_bytes": 653,
+      "sha256": "3991893b07e5cf2110fcd0a2684056405dd18d56988f8576f47d188ff1fc02e9"
+    },
+    {
+      "file": "07_pg16_migrations.log",
+      "size_bytes": 17502,
+      "sha256": "df606b779ff2f93cd2b5a8488468e97b68333928ad4f1502acaaac9f756e1c22"
+    },
+    {
+      "file": "08_go_l2_realpg_race.log",
+      "size_bytes": 1635,
+      "sha256": "459f9b1dcfd12ee1b1a5af4288cebba9f3c4df88e8f109473ae796a67f68b5f4"
+    },
+    {
+      "file": "09_pg16_cleanup.log",
+      "size_bytes": 40,
+      "sha256": "f8ae0a0eb98ddefecd041c6be5210caca12e0eafef2103613de2a22cb6789d3c"
+    },
+    {
+      "file": "10_wt14_git_status.txt",
+      "size_bytes": 1585,
+      "sha256": "4aeb843f8269f85bf0dfd6364ac97d314fa49a652a05ddc08871b92b15e07848"
+    },
+    {
+      "file": "11_wt14_diff_stat.txt",
+      "size_bytes": 805,
+      "sha256": "a59b728942f2a5e7a45494f87e95a6478a11a5170126e1b72d09f445737ed8ba"
+    }
+  ]
+}

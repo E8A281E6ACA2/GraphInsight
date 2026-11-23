@@ -44,6 +44,10 @@ var supportedDocumentExts = map[string]struct{}{
 	".pdf":      {},
 }
 
+type documentChunkReader interface {
+	ListDocumentChunks(ctx context.Context, req adminstore.DocumentChunksQuery) (adminstore.DocumentChunksResult, error)
+}
+
 type vectorCleanupClient interface {
 	DoJSONWithOptions(ctx context.Context, method, path, rawQuery string, body []byte, headers map[string]string, options orchestrator.RequestOptions) (int, []byte, error)
 }
@@ -351,6 +355,42 @@ func buildNativeDocumentReadHandler(
 			return
 		}
 
+		if mode == "chunks" {
+			chunkReader, ok := docStore.(documentChunkReader)
+			if !ok {
+				logger.Error("document chunk reader unavailable")
+				WriteJSON(w, http.StatusServiceUnavailable, "文档分块读取服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			offset := parsePositiveQueryInt(r, "offset", 0, 0, 1_000_000)
+			limit := parsePositiveQueryInt(r, "limit", 50, 1, 200)
+			opID, opAV, _, _ := resolveJobOperatorAttribution(r, guard.cfg.AuthVersionEnforce)
+			result, chunkErr := chunkReader.ListDocumentChunks(r.Context(), adminstore.DocumentChunksQuery{
+				KBID:                kb.ID,
+				DocID:               docID,
+				Offset:              offset,
+				Limit:               limit,
+				OperatorID:          opID,
+				ExpectedAuthVersion: opAV,
+			})
+			if errors.Is(chunkErr, adminstore.ErrDocumentNotFound) || errors.Is(chunkErr, adminstore.ErrDocumentTombstoned) {
+				WriteJSON(w, http.StatusNotFound, "知识库文档不存在", map[string]string{"error_code": scope.CodeKBNotFound})
+				return
+			}
+			if errors.Is(chunkErr, adminstore.ErrAuthVersionRevoked) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+				return
+			}
+			if chunkErr != nil {
+				logger.Error("list document chunks failed", "doc_id", docID, "kb_id", kb.ID, "error", chunkErr.Error())
+				WriteJSON(w, http.StatusServiceUnavailable, "查询文档分块失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			WriteJSON(w, http.StatusOK, "ok", result)
+			return
+		}
+
 		kbRoot, rootErr := kbDocumentStorageRoot(cfg, kb)
 		if rootErr != nil {
 			writeScopeError(w, rootErr)
@@ -408,7 +448,7 @@ func parseDocumentReadSubpath(rawPath string) (string, string, bool) {
 		if !isValidSingleDocID(parts[0]) {
 			return "", "", false
 		}
-		if parts[1] == "content" || parts[1] == "download" {
+		if parts[1] == "content" || parts[1] == "download" || parts[1] == "chunks" {
 			return parts[0], parts[1], true
 		}
 		return "", "", false

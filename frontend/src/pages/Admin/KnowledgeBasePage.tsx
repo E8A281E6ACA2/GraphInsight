@@ -12,29 +12,45 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  Drawer,
+  FormControl,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Slider,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
 import {
   AutoGraph,
+  Close,
   DeleteOutline,
   DeleteSweep,
   Description,
+  Preview,
   RestoreFromTrash,
+  Save,
   Shield,
+  ViewAgenda,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/Admin/AdminLayout';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
 import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
+import { useI18n } from '../../i18n';
+import { jobsApi } from '../../services/adminService';
 import {
   clearDocuments,
   deleteDocument,
@@ -45,10 +61,46 @@ import {
   type DocumentItem,
   type DocumentVerificationSnapshot,
 } from '../../services/documents';
+import {
+  getAdminKnowledgeBaseDetail,
+  getDocumentChunks,
+  getKBPublications,
+  previewChunksLive,
+  updateKBParserProfile,
+  type DocumentChunksResponse,
+  type KBPublicationSummaryItem,
+  type KBPublicationsSummary,
+} from '../../services/kbGovernanceService';
+import {
+  buildParserProfilePayload,
+  CHUNK_SIZE_MAX,
+  CHUNK_SIZE_MIN,
+  CHUNK_STRATEGIES,
+  computeRecycleRemainingLabel,
+  mapProjectionStatusBadge,
+  parseParserProfileConfig,
+  validatePreviewInput,
+  type ChunkPreviewResult,
+  type ChunkStrategy,
+} from '../../services/kbGovernanceUtils';
+import { listWorkspaceKnowledgeBases } from '../../services/kbService';
+import { useGraphStore } from '../../store/graphStore';
+import type { WorkspaceKnowledgeBase } from '../../types/api';
 import { getErrorMessage } from '../../utils/errorMessage';
-import { jobsApi } from '../../services/adminService';
 
 const CLEAR_CONFIRM_TEXT = 'CLEAR';
+
+const DEFAULT_PREVIEW_SAMPLE = `# GraphInsight 知识图谱架构概览
+
+GraphInsight 将文档分块版本（chunk_revisions）与 Neo4j 知识图谱、Milvus 向量索引进行代际发布绑定。
+
+## 分块与增量发布
+
+当用户调整切片策略（fixed / paragraph / markdown / regex）并触发重建任务后，系统生成新的不可变发布清单（publication_manifests），确保问答过程读取到版本一致的快照。
+
+## 权限与安全治理
+
+所有知识库文档、分块检查与会话消息严格遵循 tenant/project/kb RBAC 作用域与 Fail-Closed 认证校验。`;
 
 function formatFileSize(size: number) {
   if (!Number.isFinite(size) || size <= 0) return '-';
@@ -62,17 +114,6 @@ function formatDate(value?: number) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '-';
   return date.toLocaleString('zh-CN');
-}
-
-function formatRemainingTime(remainingMs?: number | null) {
-  if (!remainingMs || remainingMs <= 0) return '即将过期';
-  const totalMinutes = Math.max(1, Math.floor(remainingMs / 60000));
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-  const minutes = totalMinutes % 60;
-  if (days > 0) return `${days}天${hours}小时`;
-  if (hours > 0) return `${hours}小时${minutes}分钟`;
-  return `${minutes}分钟`;
 }
 
 function buildGraphSummary(graph?: { documents: number; chunks: number; relations: number; orphan_entities: number }) {
@@ -91,8 +132,18 @@ function buildVerificationSummary(verification?: DocumentVerificationSnapshot) {
 
 const KnowledgeBasePage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useI18n();
+  const storeKbId = useGraphStore((s) => s.activeKbId);
+  const setStoreKbId = useGraphStore((s) => s.setActiveKbId);
+
+  const [activeTab, setActiveTab] = useState(0);
+  const [knowledgeBases, setKnowledgeBases] = useState<WorkspaceKnowledgeBase[]>([]);
+  const [selectedKbId, setSelectedKbId] = useState<string>(storeKbId || '');
+
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [deletedDocuments, setDeletedDocuments] = useState<DeletedDocumentItem[]>([]);
+  const [pubSummary, setPubSummary] = useState<KBPublicationsSummary | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -109,31 +160,165 @@ const KnowledgeBasePage: React.FC = () => {
     graph?: { documents: number; chunks: number; relations: number; orphan_entities: number };
   } | null>(null);
 
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorDoc, setInspectorDoc] = useState<DocumentItem | null>(null);
+  const [inspectorData, setInspectorData] = useState<DocumentChunksResponse | null>(null);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorOffset, setInspectorOffset] = useState(0);
+
+  const [strategy, setStrategy] = useState<ChunkStrategy>('fixed');
+  const [chunkSize, setChunkSize] = useState<number>(512);
+  const [chunkOverlap, setChunkOverlap] = useState<number>(64);
+  const [regexPattern, setRegexPattern] = useState<string>('');
+  const [sampleText, setSampleText] = useState<string>(DEFAULT_PREVIEW_SAMPLE);
+  const [previewResult, setPreviewResult] = useState<ChunkPreviewResult | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
   const totalSize = useMemo(
     () => documents.reduce((sum, item) => sum + Number(item.size || 0), 0),
     [documents]
   );
 
+  const publicationByDocId = useMemo(() => {
+    const map = new Map<string, KBPublicationSummaryItem>();
+    for (const pub of pubSummary?.publications || []) {
+      map.set(pub.doc_id, pub);
+    }
+    return map;
+  }, [pubSummary]);
+
+  const loadKbCatalog = useCallback(async () => {
+    try {
+      const kbs = await listWorkspaceKnowledgeBases();
+      setKnowledgeBases(kbs);
+      if (!selectedKbId && kbs.length > 0) {
+        const nextKb = storeKbId || kbs[0].kb_id;
+        setSelectedKbId(nextKb);
+        setStoreKbId(nextKb);
+      }
+    } catch {
+      // Keep fallback if catalog fails
+    }
+  }, [selectedKbId, setStoreKbId, storeKbId]);
+
   const loadData = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     setError('');
     try {
+      if (selectedKbId && useGraphStore.getState().activeKbId !== selectedKbId) {
+        setStoreKbId(selectedKbId);
+      }
       const [activeItems, deletedItems] = await Promise.all([
         listDocuments(),
         listDeletedDocuments(),
       ]);
       setDocuments(activeItems);
       setDeletedDocuments(deletedItems);
+
+      if (selectedKbId) {
+        const [pubRes, kbDetail] = await Promise.all([
+          getKBPublications(selectedKbId).catch(() => null),
+          getAdminKnowledgeBaseDetail(selectedKbId).catch(() => null),
+        ]);
+        setPubSummary(pubRes);
+        if (kbDetail?.parser_profile) {
+          const parsedCfg = parseParserProfileConfig(kbDetail.parser_profile);
+          setStrategy(parsedCfg.strategy);
+          setChunkSize(parsedCfg.chunkSize);
+          setChunkOverlap(parsedCfg.chunkOverlap);
+          setRegexPattern(parsedCfg.regexPattern || '');
+        }
+      } else {
+        setPubSummary(null);
+      }
     } catch (err: unknown) {
-      setError(getErrorMessage(err, '知识库数据加载失败'));
+      setError(getErrorMessage(err, t('kbGov.loadFailed')));
     } finally {
       if (showSpinner) setLoading(false);
     }
-  }, []);
+  }, [selectedKbId, setStoreKbId, t]);
+
+  useEffect(() => {
+    void loadKbCatalog();
+  }, [loadKbCatalog]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const openChunkInspector = async (doc: DocumentItem, nextOffset = 0) => {
+    if (!selectedKbId) {
+      setError(t('kbGov.selectKbFirst'));
+      return;
+    }
+    setInspectorDoc(doc);
+    setInspectorOpen(true);
+    setInspectorLoading(true);
+    setInspectorOffset(nextOffset);
+    try {
+      const res = await getDocumentChunks(doc.id, selectedKbId, nextOffset, 50);
+      setInspectorData(res);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, t('kbGov.chunksLoadFailed')));
+      setInspectorData(null);
+    } finally {
+      setInspectorLoading(false);
+    }
+  };
+
+  const handleRunPreview = async () => {
+    setError('');
+    const check = validatePreviewInput(sampleText, {
+      strategy,
+      chunkSize,
+      chunkOverlap,
+      regexPattern,
+    });
+    if (!check.ok) {
+      setError(check.error || t('kbGov.invalidPreviewInput'));
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const res = await previewChunksLive({
+        text: sampleText,
+        strategy,
+        chunk_size: chunkSize,
+        chunk_overlap: chunkOverlap,
+        regex_pattern: strategy === 'regex' ? regexPattern.trim() : undefined,
+      });
+      setPreviewResult(res);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, t('kbGov.previewFailed')));
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleSaveParserProfile = async () => {
+    if (!selectedKbId) {
+      setError(t('kbGov.selectKbFirst'));
+      return;
+    }
+    setSavingProfile(true);
+    setError('');
+    setMessage('');
+    try {
+      const payload = buildParserProfilePayload({
+        strategy,
+        chunkSize,
+        chunkOverlap,
+        regexPattern,
+      });
+      await updateKBParserProfile(selectedKbId, payload);
+      setMessage(t('kbGov.profileSaved'));
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, t('kbGov.profileSaveFailed')));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleDeleteOne = async (item: DocumentItem) => {
     setDeletingId(item.id);
@@ -256,25 +441,46 @@ const KnowledgeBasePage: React.FC = () => {
   };
 
   const actionBar = (
-    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+      {knowledgeBases.length > 0 && (
+        <FormControl size="small" sx={{ minWidth: 200 }}>
+          <InputLabel id="kb-gov-selector-label">{t('kbGov.kbSelectLabel')}</InputLabel>
+          <Select
+            labelId="kb-gov-selector-label"
+            label={t('kbGov.kbSelectLabel')}
+            value={selectedKbId}
+            onChange={(e) => {
+              const next = String(e.target.value);
+              setSelectedKbId(next);
+              setStoreKbId(next);
+            }}
+          >
+            {knowledgeBases.map((kb) => (
+              <MenuItem key={kb.kb_id} value={kb.kb_id}>
+                {kb.name} ({kb.kb_id})
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
       <AdminLoadingButton
         variant="contained"
         startIcon={<AutoGraph />}
         loading={creatingBuildGraphJob}
         onClick={handleCreateBuildGraphJob}
         disabled={creatingBuildGraphJob || documents.length === 0}
-        label="新建建图任务"
+        label={t('kbGov.action.buildGraph')}
         loadingLabel="创建中..."
       />
       <Button variant="outlined" onClick={() => navigate('/admin/jobs?job_type=build_graph')}>
-        查看任务进度
+        {t('kbGov.action.viewJobs')}
       </Button>
       <AdminRefreshButton onClick={() => void loadData()} loading={loading} />
     </Stack>
   );
 
   return (
-    <AdminLayout title="知识库治理" subtitle="全局文档资产、回收站与高风险清理操作" actions={actionBar}>
+    <AdminLayout title={t('kbGov.pageTitle')} subtitle={t('kbGov.pageSubtitle')} actions={actionBar}>
       <Container maxWidth="lg" sx={{ px: 0 }}>
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
@@ -298,243 +504,485 @@ const KnowledgeBasePage: React.FC = () => {
           </Alert>
         )}
 
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Stack direction={{ xs: 'column', lg: 'row' }} spacing={2} alignItems={{ xs: 'stretch', lg: 'center' }} justifyContent="space-between">
-              <Box>
-                <Typography variant="h6">治理边界</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  工作台负责上传、问答、引用定位和轻量删除；后台负责全量列表、恢复、批量清理、任务追踪和审计。
-                </Typography>
-              </Box>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                <Chip icon={<Shield />} color="primary" variant="outlined" label="高风险操作集中管理" />
-                <Chip icon={<AutoGraph />} color="success" variant="outlined" label="恢复后需重新建图" />
-              </Stack>
-            </Stack>
-          </CardContent>
-        </Card>
-
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 3 }}>
           <Card sx={{ flex: 1 }}>
             <CardContent>
-              <Typography variant="body2" color="text.secondary">当前文档</Typography>
+              <Typography variant="body2" color="text.secondary">{t('kbGov.kpi.activeDocs')}</Typography>
               <Typography variant="h4">{documents.length}</Typography>
-              <Typography variant="caption" color="text.secondary">可参与问答和建图</Typography>
+              <Typography variant="caption" color="text.secondary">{formatFileSize(totalSize)}</Typography>
             </CardContent>
           </Card>
           <Card sx={{ flex: 1 }}>
             <CardContent>
-              <Typography variant="body2" color="text.secondary">回收站</Typography>
+              <Typography variant="body2" color="text.secondary">{t('kbGov.kpi.publishedDocs')}</Typography>
+              <Typography variant="h4">{pubSummary?.published_count ?? 0}</Typography>
+              <Typography variant="caption" color="text.secondary">{t('kbGov.kpi.publishedHint')}</Typography>
+            </CardContent>
+          </Card>
+          <Card sx={{ flex: 1 }}>
+            <CardContent>
+              <Typography variant="body2" color="text.secondary">{t('kbGov.kpi.pendingGc')}</Typography>
+              <Typography variant="h4">{pubSummary?.pending_gc_count ?? 0}</Typography>
+              <Typography variant="caption" color="text.secondary">{t('kbGov.kpi.pendingGcHint')}</Typography>
+            </CardContent>
+          </Card>
+          <Card sx={{ flex: 1 }}>
+            <CardContent>
+              <Typography variant="body2" color="text.secondary">{t('kbGov.kpi.recycleBin')}</Typography>
               <Typography variant="h4">{deletedDocuments.length}</Typography>
-              <Typography variant="caption" color="text.secondary">保留期内可恢复</Typography>
-            </CardContent>
-          </Card>
-          <Card sx={{ flex: 1 }}>
-            <CardContent>
-              <Typography variant="body2" color="text.secondary">文档体积</Typography>
-              <Typography variant="h4">{formatFileSize(totalSize)}</Typography>
-              <Typography variant="caption" color="text.secondary">当前文档总量</Typography>
+              <Typography variant="caption" color="text.secondary">{t('kbGov.kpi.recycleHint')}</Typography>
             </CardContent>
           </Card>
         </Stack>
 
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Box>
-              <Typography variant="h6">当前文档</Typography>
-              <Typography variant="body2" color="text.secondary">
-                查看所有当前文档。单个文档可软删除并进入回收站；批量清理统一走页面底部的危险操作。
-              </Typography>
-            </Box>
+        <Paper sx={{ mb: 3 }}>
+          <Tabs
+            value={activeTab}
+            onChange={(_e, val) => setActiveTab(val)}
+            variant="scrollable"
+            scrollButtons="auto"
+          >
+            <Tab label={t('kbGov.tab.activeAndChunks')} />
+            <Tab label={t('kbGov.tab.chunkingStrategy')} />
+            <Tab label={`${t('kbGov.tab.recycleBin')} (${deletedDocuments.length})`} />
+          </Tabs>
+        </Paper>
 
-            <Divider sx={{ my: 2 }} />
-
-            {loading ? (
-              <LoadingState label="正在加载知识库" minHeight={260} />
-            ) : documents.length === 0 ? (
-              <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                当前没有入库文档。
-              </Typography>
-            ) : (
-              <TableContainer>
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>文档</TableCell>
-                      <TableCell>类型</TableCell>
-                      <TableCell>大小</TableCell>
-                      <TableCell>更新时间</TableCell>
-                      <TableCell align="right">操作</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {documents.map((item) => (
-                      <TableRow key={item.id} hover>
-                        <TableCell>
-                          <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minWidth: 0 }}>
-                            <Description fontSize="small" color="primary" />
-                            <Typography variant="body2" title={item.name} noWrap sx={{ maxWidth: 420 }}>
-                              {item.name}
-                            </Typography>
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          <Chip size="small" variant="outlined" label={item.ext.replace('.', '').toUpperCase() || '-'} />
-                        </TableCell>
-                        <TableCell>{formatFileSize(item.size)}</TableCell>
-                        <TableCell>{formatDate(item.updated_at)}</TableCell>
-                        <TableCell align="right">
-                          <AdminLoadingButton
-                            size="small"
-                            color="error"
-                            variant="text"
-                            startIcon={<DeleteOutline fontSize="small" />}
-                            loading={deletingId === item.id}
-                            disabled={deletingId === item.id}
-                            onClick={() => void handleDeleteOne(item)}
-                            label="软删除"
-                            loadingLabel="删除中..."
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Typography variant="h6">回收站</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              软删除文档在保留期内可恢复。恢复后需要重新建图才能重新参与图谱问答。
-            </Typography>
-
-            {loading ? (
-              <LoadingState label="正在加载回收站" minHeight={220} />
-            ) : deletedDocuments.length === 0 ? (
-              <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                回收站为空。
-              </Typography>
-            ) : (
-              <TableContainer>
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>文档</TableCell>
-                      <TableCell>大小</TableCell>
-                      <TableCell>删除时间</TableCell>
-                      <TableCell>剩余保留期</TableCell>
-                      <TableCell align="right">操作</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {deletedDocuments.map((item) => (
-                      <TableRow key={`${item.doc_id}-${item.deleted_at}`} hover>
-                        <TableCell>
-                          <Typography variant="body2" title={item.name} noWrap sx={{ maxWidth: 480 }}>
-                            {item.name}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {item.operator || 'system'}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>{formatFileSize(item.size)}</TableCell>
-                        <TableCell>{formatDate(item.deleted_at)}</TableCell>
-                        <TableCell>{formatRemainingTime(item.remaining_ms)}</TableCell>
-                        <TableCell align="right">
-                          <AdminLoadingButton
-                            size="small"
-                            variant="outlined"
-                            startIcon={<RestoreFromTrash fontSize="small" />}
-                            loading={restoringId === item.doc_id}
-                            disabled={restoringId === item.doc_id}
-                            onClick={() => void handleRestore(item)}
-                            label="恢复"
-                            loadingLabel="恢复中..."
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ xs: 'stretch', md: 'center' }} justifyContent="space-between">
-              <Box>
-                <Typography variant="h6" color="error">危险操作</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  清空知识库会软删除当前文档并清理文档图谱。适合管理员做环境重置、测试数据清理或重大版本重建前处理。
+        {activeTab === 0 && (
+          <Card sx={{ mb: 3 }}>
+            <CardContent>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                <Box>
+                  <Typography variant="h6">{t('kbGov.tab.activeAndChunks')}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t('kbGov.activeDocsSubtitle')}
+                  </Typography>
+                </Box>
+                <Chip icon={<Shield />} color="primary" variant="outlined" label={t('kbGov.rbacBoundBadge')} />
+              </Stack>
+              <Divider sx={{ mb: 2 }} />
+              {loading ? (
+                <LoadingState label="正在加载知识库" minHeight={260} />
+              ) : documents.length === 0 ? (
+                <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                  {t('kbGov.emptyActiveDocs')}
                 </Typography>
-              </Box>
-              <AdminLoadingButton
-                color="error"
-                variant="contained"
-                startIcon={<DeleteSweep />}
-                loading={clearing}
-                disabled={documents.length === 0 || clearing}
-                onClick={openClearDialog}
-                label="清空知识库"
-                loadingLabel="处理中..."
-              />
-            </Stack>
-          </CardContent>
-        </Card>
+              ) : (
+                <TableContainer>
+                  <Table>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>{t('kbGov.col.document')}</TableCell>
+                        <TableCell>{t('kbGov.col.format')}</TableCell>
+                        <TableCell>{t('kbGov.col.size')}</TableCell>
+                        <TableCell>{t('kbGov.col.publication')}</TableCell>
+                        <TableCell>{t('kbGov.col.projections')}</TableCell>
+                        <TableCell>{t('kbGov.col.updatedAt')}</TableCell>
+                        <TableCell align="right">{t('kbGov.col.actions')}</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {documents.map((item) => {
+                        const pub = publicationByDocId.get(item.id);
+                        const graphBadge = mapProjectionStatusBadge(pub?.graph_status || 'pending');
+                        const vecBadge = mapProjectionStatusBadge(pub?.vector_status || 'pending');
+                        return (
+                          <TableRow key={item.id} hover>
+                            <TableCell>
+                              <Stack direction="row" spacing={1} alignItems="center">
+                                <Description fontSize="small" color="primary" />
+                                <Typography variant="body2" title={item.name} noWrap sx={{ maxWidth: 320 }}>
+                                  {item.name}
+                                </Typography>
+                              </Stack>
+                            </TableCell>
+                            <TableCell>
+                              <Chip size="small" variant="outlined" label={item.ext.replace('.', '').toUpperCase() || '-'} />
+                            </TableCell>
+                            <TableCell>{formatFileSize(item.size)}</TableCell>
+                            <TableCell>
+                              {pub ? (
+                                <Chip size="small" color="primary" label={`gen ${pub.current_generation}`} />
+                              ) : (
+                                <Chip size="small" variant="outlined" label={t('kbGov.unpublished')} />
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <Stack direction="row" spacing={0.5}>
+                                <Chip size="small" color={graphBadge.color} label={`G:${graphBadge.label}`} />
+                                <Chip size="small" color={vecBadge.color} label={`V:${vecBadge.label}`} />
+                              </Stack>
+                            </TableCell>
+                            <TableCell>{formatDate(item.updated_at)}</TableCell>
+                            <TableCell align="right">
+                              <Stack direction="row" spacing={0.75} justifyContent="flex-end">
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  startIcon={<ViewAgenda fontSize="small" />}
+                                  onClick={() => void openChunkInspector(item, 0)}
+                                >
+                                  {t('kbGov.action.viewChunks')}
+                                </Button>
+                                <AdminLoadingButton
+                                  size="small"
+                                  color="error"
+                                  variant="text"
+                                  startIcon={<DeleteOutline fontSize="small" />}
+                                  loading={deletingId === item.id}
+                                  disabled={deletingId === item.id}
+                                  onClick={() => void handleDeleteOne(item)}
+                                  label="软删除"
+                                  loadingLabel="删除中..."
+                                />
+                              </Stack>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {activeTab === 1 && (
+          <Stack spacing={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="h6" gutterBottom>
+                  {t('kbGov.tab.chunkingStrategy')}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                  {t('kbGov.chunkingSubtitle')}
+                </Typography>
+
+                <Stack spacing={2.5}>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                    <FormControl size="small" sx={{ minWidth: 220 }}>
+                      <InputLabel id="chunk-strategy-label">{t('kbGov.strategyLabel')}</InputLabel>
+                      <Select
+                        labelId="chunk-strategy-label"
+                        label={t('kbGov.strategyLabel')}
+                        value={strategy}
+                        onChange={(e) => setStrategy(e.target.value as ChunkStrategy)}
+                      >
+                        {CHUNK_STRATEGIES.map((s) => (
+                          <MenuItem key={s} value={s}>
+                            {s.toUpperCase()}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+
+                    {strategy === 'regex' && (
+                      <TextField
+                        size="small"
+                        fullWidth
+                        label={t('kbGov.regexLabel')}
+                        placeholder="e.g. \n---+\n"
+                        value={regexPattern}
+                        onChange={(e) => setRegexPattern(e.target.value)}
+                      />
+                    )}
+                  </Stack>
+
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={4}>
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body2" gutterBottom>
+                        {t('kbGov.chunkSizeLabel')}: <strong>{chunkSize}</strong>
+                      </Typography>
+                      <Slider
+                        value={chunkSize}
+                        min={CHUNK_SIZE_MIN}
+                        max={CHUNK_SIZE_MAX}
+                        step={32}
+                        onChange={(_e, v) => {
+                          const nextSize = Number(v);
+                          setChunkSize(nextSize);
+                          if (chunkOverlap >= nextSize) {
+                            setChunkOverlap(Math.max(0, nextSize - 32));
+                          }
+                        }}
+                      />
+                    </Box>
+
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body2" gutterBottom>
+                        {t('kbGov.chunkOverlapLabel')}: <strong>{chunkOverlap}</strong>
+                      </Typography>
+                      <Slider
+                        value={chunkOverlap}
+                        min={0}
+                        max={Math.max(0, chunkSize - 1)}
+                        step={8}
+                        onChange={(_e, v) => setChunkOverlap(Number(v))}
+                      />
+                    </Box>
+                  </Stack>
+
+                  <TextField
+                    multiline
+                    minRows={5}
+                    maxRows={12}
+                    label={t('kbGov.sampleTextLabel')}
+                    value={sampleText}
+                    onChange={(e) => setSampleText(e.target.value)}
+                  />
+
+                  <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                    <AdminLoadingButton
+                      variant="contained"
+                      startIcon={<Preview />}
+                      loading={previewLoading}
+                      onClick={() => void handleRunPreview()}
+                      label={t('kbGov.action.previewChunks')}
+                      loadingLabel={t('kbGov.action.previewing')}
+                    />
+                    <AdminLoadingButton
+                      variant="outlined"
+                      startIcon={<Save />}
+                      loading={savingProfile}
+                      disabled={!selectedKbId}
+                      onClick={() => void handleSaveParserProfile()}
+                      label={t('kbGov.action.saveProfile')}
+                      loadingLabel={t('kbGov.action.savingProfile')}
+                    />
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            {previewResult && (
+              <Card>
+                <CardContent>
+                  <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
+                    <Typography variant="h6">
+                      {t('kbGov.previewOutputTitle')} ({previewResult.total_chunks})
+                    </Typography>
+                    <Chip size="small" label={previewResult.strategy.toUpperCase()} color="primary" />
+                    <Chip size="small" label={`size ${previewResult.chunk_size}`} variant="outlined" />
+                    <Chip size="small" label={`overlap ${previewResult.chunk_overlap}`} variant="outlined" />
+                  </Stack>
+                  <Stack spacing={1.5}>
+                    {previewResult.chunks.map((chunk) => (
+                      <Paper key={chunk.index} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }} flexWrap="wrap" useFlexGap>
+                          <Chip size="small" color="primary" label={`#${chunk.index + 1}`} />
+                          <Chip size="small" variant="outlined" label={`${chunk.char_count} chars`} />
+                          <Chip size="small" variant="outlined" label={`runes ${chunk.start_rune}..${chunk.end_rune}`} />
+                          {chunk.overlap_chars > 0 && (
+                            <Chip size="small" color="secondary" label={`overlap ${chunk.overlap_chars}`} />
+                          )}
+                        </Stack>
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
+                          {chunk.text}
+                        </Typography>
+                      </Paper>
+                    ))}
+                  </Stack>
+                </CardContent>
+              </Card>
+            )}
+          </Stack>
+        )}
+
+        {activeTab === 2 && (
+          <Stack spacing={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="h6">{t('kbGov.tab.recycleBin')}</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  软删除文档在保留期内可恢复。恢复后需要重新建图才能重新参与图谱问答。
+                </Typography>
+
+                {loading ? (
+                  <LoadingState label="正在加载回收站" minHeight={220} />
+                ) : deletedDocuments.length === 0 ? (
+                  <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+                    回收站为空。
+                  </Typography>
+                ) : (
+                  <TableContainer>
+                    <Table>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>文档</TableCell>
+                          <TableCell>大小</TableCell>
+                          <TableCell>删除时间</TableCell>
+                          <TableCell>剩余保留期</TableCell>
+                          <TableCell align="right">操作</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {deletedDocuments.map((item) => (
+                          <TableRow key={`${item.doc_id}-${item.deleted_at}`} hover>
+                            <TableCell>
+                              <Typography variant="body2" title={item.name} noWrap sx={{ maxWidth: 420 }}>
+                                {item.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {item.operator || 'system'}
+                              </Typography>
+                            </TableCell>
+                            <TableCell>{formatFileSize(item.size)}</TableCell>
+                            <TableCell>{formatDate(item.deleted_at)}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                color="warning"
+                                variant="outlined"
+                                label={computeRecycleRemainingLabel(item.remaining_ms)}
+                              />
+                            </TableCell>
+                            <TableCell align="right">
+                              <AdminLoadingButton
+                                size="small"
+                                variant="outlined"
+                                startIcon={<RestoreFromTrash fontSize="small" />}
+                                loading={restoringId === item.doc_id}
+                                disabled={restoringId === item.doc_id}
+                                onClick={() => void handleRestore(item)}
+                                label="恢复"
+                                loadingLabel="恢复中..."
+                              />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent>
+                <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ xs: 'stretch', md: 'center' }} justifyContent="space-between">
+                  <Box>
+                    <Typography variant="h6" color="error">危险操作</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      清空知识库会软删除当前文档并清理文档图谱。适合管理员做环境重置、测试数据清理或重大版本重建前处理。
+                    </Typography>
+                  </Box>
+                  <AdminLoadingButton
+                    color="error"
+                    variant="contained"
+                    startIcon={<DeleteSweep />}
+                    onClick={() => void openClearDialog()}
+                    disabled={documents.length === 0}
+                    label="清空当前知识库"
+                  />
+                </Stack>
+              </CardContent>
+            </Card>
+          </Stack>
+        )}
       </Container>
 
-      <Dialog open={clearOpen} onClose={() => !clearing && setClearOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>确认清空知识库</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <Alert severity="warning">
-              该操作会软删除当前文档并清理文档图谱。文件可从回收站恢复，但图谱需要重新构建。
-            </Alert>
-            <Box>
-              <Typography variant="body2" color="text.secondary">
-                预览文档数
-              </Typography>
-              <Typography variant="h6">{clearPreview?.candidate_files ?? documents.length}</Typography>
-            </Box>
-            {clearPreview?.candidate_names_preview && clearPreview.candidate_names_preview.length > 0 && (
-              <Box>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-                  示例文档
-                </Typography>
-                <Stack spacing={0.5}>
-                  {clearPreview.candidate_names_preview.slice(0, 6).map((name) => (
-                    <Typography key={name} variant="body2" noWrap>
-                      {name}
-                    </Typography>
-                  ))}
-                </Stack>
-              </Box>
-            )}
-            <TextField
-              label={`输入 ${CLEAR_CONFIRM_TEXT} 确认`}
-              value={clearConfirmText}
-              onChange={(event) => setClearConfirmText(event.target.value)}
-              fullWidth
-              disabled={clearing}
-            />
+      <Drawer
+        anchor="right"
+        open={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        sx={{ '& .MuiDrawer-paper': { width: { xs: '100%', sm: 520 }, p: 2.5 } }}
+      >
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h6" noWrap>
+              {t('kbGov.inspectorTitle')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap>
+              {inspectorDoc?.name} ({inspectorDoc?.id})
+            </Typography>
+          </Box>
+          <IconButton onClick={() => setInspectorOpen(false)}>
+            <Close />
+          </IconButton>
+        </Stack>
+
+        {inspectorData?.publication && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Generation #{inspectorData.publication.generation} · Manifest {inspectorData.publication.manifest_id} ·
+            Graph: {inspectorData.publication.graph_status} · Vector: {inspectorData.publication.vector_status}
+          </Alert>
+        )}
+
+        {inspectorLoading ? (
+          <LoadingState label="加载文档分块..." minHeight={240} />
+        ) : !inspectorData || inspectorData.chunks.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+            {t('kbGov.noChunksFound')}
+          </Typography>
+        ) : (
+          <Stack spacing={1.5} sx={{ flex: 1, overflowY: 'auto' }}>
+            <Typography variant="caption" color="text.secondary">
+              Total: {inspectorData.total} (offset {inspectorOffset})
+            </Typography>
+            {inspectorData.chunks.map((chunk) => {
+              const gBadge = mapProjectionStatusBadge(chunk.graph_status);
+              const vBadge = mapProjectionStatusBadge(chunk.vector_status);
+              return (
+                <Paper key={chunk.chunk_id} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                  <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.75 }} flexWrap="wrap" useFlexGap>
+                    <Chip size="small" label={chunk.chunk_id} variant="outlined" />
+                    <Chip size="small" color="primary" label={`rev ${chunk.content_revision}`} />
+                    <Chip size="small" color={gBadge.color} label={`G:${gBadge.label}`} />
+                    <Chip size="small" color={vBadge.color} label={`V:${vBadge.label}`} />
+                  </Stack>
+                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                    {chunk.content}
+                  </Typography>
+                </Paper>
+              );
+            })}
+            <Stack direction="row" justifyContent="space-between" sx={{ pt: 1 }}>
+              <Button
+                size="small"
+                disabled={inspectorOffset <= 0}
+                onClick={() => inspectorDoc && void openChunkInspector(inspectorDoc, Math.max(0, inspectorOffset - 50))}
+              >
+                Prev
+              </Button>
+              <Button
+                size="small"
+                disabled={inspectorOffset + inspectorData.chunks.length >= inspectorData.total}
+                onClick={() => inspectorDoc && void openChunkInspector(inspectorDoc, inspectorOffset + 50)}
+              >
+                Next
+              </Button>
+            </Stack>
           </Stack>
+        )}
+      </Drawer>
+
+      <Dialog open={clearOpen} onClose={() => setClearOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>确认清空当前知识库？</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            所有当前文档将进入回收站并清理图谱关联数据。请输入 <strong>{CLEAR_CONFIRM_TEXT}</strong> 确认操作。
+          </Typography>
+          {clearPreview && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              预计软删除文档数：{clearPreview.candidate_files ?? documents.length}
+            </Alert>
+          )}
+          <TextField
+            fullWidth
+            size="small"
+            value={clearConfirmText}
+            onChange={(e) => setClearConfirmText(e.target.value)}
+            placeholder={CLEAR_CONFIRM_TEXT}
+          />
         </DialogContent>
         <DialogActions>
-          <Button variant="outlined" disabled={clearing} onClick={() => setClearOpen(false)}>
-            取消
-          </Button>
+          <Button onClick={() => setClearOpen(false)}>取消</Button>
           <AdminLoadingButton
-            variant="contained"
             color="error"
+            variant="contained"
+            disabled={clearConfirmText.trim() !== CLEAR_CONFIRM_TEXT || clearing}
             loading={clearing}
-            disabled={clearConfirmText !== CLEAR_CONFIRM_TEXT || clearing}
             onClick={() => void handleClearAll()}
             label="确认清空"
             loadingLabel="清空中..."

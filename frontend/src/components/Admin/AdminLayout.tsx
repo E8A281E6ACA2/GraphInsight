@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import {
   Analytics,
+  Chat,
   Dashboard,
   Description,
   FactCheck,
@@ -172,6 +173,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
         items: [
           { label: t('nav.item.dashboard'), icon: <Dashboard />, path: '/admin/dashboard' },
           { label: t('nav.item.workspace'), icon: <Hub />, path: '/workspace' },
+          { label: t('nav.item.chat'), icon: <Chat />, path: '/chat' },
         ],
       },
       {

@@ -30,6 +30,7 @@ const JobsPage = lazy(() => import('./pages/Admin/JobsPage'));
 const QATracesPage = lazy(() => import('./pages/Admin/QATracesPage'));
 const KnowledgeBasePage = lazy(() => import('./pages/Admin/KnowledgeBasePage'));
 const ModelsPage = lazy(() => import('./pages/Admin/ModelsPage'));
+const ChatWorkbenchPage = lazy(() => import('./pages/Chat/ChatWorkbenchPage'));
 
 const PanelLoading = ({ label }: { label: string }) => (
   <LoadingState label={label} minHeight="100%" size={38} sx={{ bgcolor: '#f8fafc' }} />
@@ -246,6 +247,16 @@ function App() {
         element={
           <RequireAdminAuth session={session}>
             <MainApp />
+          </RequireAdminAuth>
+        }
+      />
+      <Route
+        path="/chat"
+        element={
+          <RequireAdminAuth session={session}>
+            <LazyPage>
+              <ChatWorkbenchPage />
+            </LazyPage>
           </RequireAdminAuth>
         }
       />

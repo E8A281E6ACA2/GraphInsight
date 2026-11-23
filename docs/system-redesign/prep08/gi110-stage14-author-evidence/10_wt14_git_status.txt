@@ -1,0 +1,32 @@
+ M backend/admin/models.py
+ M backend/tests/run_migration_rollback_smoke.py
+ M frontend/src/App.tsx
+ M frontend/src/components/Admin/AdminLayout.tsx
+ M frontend/src/components/Layout/TopBar.tsx
+ M frontend/src/components/Layout/commandPaletteUtils.ts
+ M frontend/src/i18n/dictionaries.ts
+ M frontend/src/pages/Admin/KnowledgeBasePage.tsx
+ M frontend/tests/stage13-shell-models-offline.test.cjs
+ M go-backend/internal/httpserver/admin_knowledge_bases_native.go
+ M go-backend/internal/httpserver/documents_native.go
+ M go-backend/internal/httpserver/handlers.go
+?? backend/.venv
+?? backend/admin/migrate_chat_sessions.py
+?? backend/tests/check_migrate_chat_sessions_rollback_unit.py
+?? frontend/src/components/ChatPanel/CitationGraphDrawer.tsx
+?? frontend/src/components/ChatPanel/ScopeMentionPicker.tsx
+?? frontend/src/pages/Chat/
+?? frontend/src/services/chatSessionService.ts
+?? frontend/src/services/chatSessionUtils.ts
+?? frontend/src/services/kbGovernanceService.ts
+?? frontend/src/services/kbGovernanceUtils.ts
+?? frontend/tests/stage14-chat-kb-offline.test.cjs
+?? go-backend/internal/adminstore/chat_sessions.go
+?? go-backend/internal/adminstore/chat_sessions_test.go
+?? go-backend/internal/adminstore/document_chunks.go
+?? go-backend/internal/adminstore/document_chunks_test.go
+?? go-backend/internal/httpserver/chat_sessions_l2_realpg_test.go
+?? go-backend/internal/httpserver/chat_sessions_native.go
+?? go-backend/internal/httpserver/chat_sessions_native_test.go
+?? go-backend/internal/httpserver/kb_chunk_preview.go
+?? go-backend/internal/httpserver/kb_chunk_preview_test.go

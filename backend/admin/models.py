@@ -691,3 +691,58 @@ class AdminModelConfig(Base):
             sqlite_where=text("is_default = 1"),
         ),
     )
+
+
+class ChatSession(Base):
+    """Multi-session AI chat workbench session metadata (GI-WO-110.02)."""
+    __tablename__ = "chat_sessions"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    session_uid = Column(String(64), nullable=False)
+    owner_user_id = Column(Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=False)
+    title = Column(String(200), nullable=False, default="新对话", server_default=text("'新对话'"))
+    kb_id = Column(String(100), nullable=True)
+    kb_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    model_uid = Column(String(64), nullable=True)
+    pinned = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    archived = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    message_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    last_generation_id = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("session_uid", name="uq_chat_sessions_uid"),
+        CheckConstraint("message_count >= 0", name="chk_chat_sessions_msg_count_nonneg"),
+        Index("idx_chat_sessions_owner_updated", "owner_user_id", "archived", "updated_at"),
+    )
+
+
+class ChatMessage(Base):
+    """Multi-session AI chat message turn with citations & graph entity links (GI-WO-110.02)."""
+    __tablename__ = "chat_messages"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    message_uid = Column(String(64), nullable=False)
+    session_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    owner_user_id = Column(Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=False)
+    seq = Column(Integer, nullable=False)
+    role = Column(String(16), nullable=False)
+    content = Column(Text, nullable=False, default="", server_default=text("''"))
+    generation_id = Column(String(128), nullable=True)
+    citations_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    graph_entities_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    mention_doc_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("message_uid", name="uq_chat_messages_uid"),
+        UniqueConstraint("session_id", "seq", name="uq_chat_messages_session_seq"),
+        CheckConstraint("role IN ('user', 'assistant', 'system')", name="chk_chat_messages_role"),
+        CheckConstraint("seq >= 1", name="chk_chat_messages_seq_pos"),
+        Index("idx_chat_messages_generation", "generation_id"),
+    )

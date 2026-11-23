@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -22,6 +23,10 @@ type adminKBStore interface {
 	UpdateKnowledgeBase(ctx context.Context, req adminstore.KBUpdateRequest) (adminstore.KnowledgeBaseItem, error)
 	ArchiveKnowledgeBase(ctx context.Context, req adminstore.KBArchiveRequest) (adminstore.KnowledgeBaseItem, error)
 	DeleteKnowledgeBase(ctx context.Context, req adminstore.KBDeleteRequest) (adminstore.KnowledgeBaseItem, error)
+}
+
+type adminKBPublicationsStore interface {
+	GetKBPublicationsSummary(ctx context.Context, kbID string) (adminstore.KBPublicationsSummary, error)
 }
 
 func asAdminKBStore(store interface{}) adminKBStore {
@@ -66,9 +71,11 @@ func buildAdminKnowledgeBasesHandler(
 ) http.HandlerFunc {
 	listHandler := buildAdminKBListNativeHandler(logger, guard, kbStore)
 	createHandler := buildAdminKBCreateNativeHandler(logger, guard, kbStore, logStore)
+	previewChunksHandler := buildAdminKBPreviewChunksNativeHandler(logger, guard)
 	detailHandler := buildAdminKBDetailNativeHandler(logger, guard, kbStore, logStore)
 	patchHandler := buildAdminKBPatchNativeHandler(logger, guard, kbStore, logStore)
 	archiveHandler := buildAdminKBArchiveNativeHandler(logger, guard, kbStore, logStore)
+	publicationsHandler := buildAdminKBPublicationsNativeHandler(logger, guard, kbStore, logStore)
 	deleteHandler := buildAdminKBDeleteNativeHandler(logger, guard, kbStore, logStore)
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -81,10 +88,16 @@ func buildAdminKnowledgeBasesHandler(
 			default:
 				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
 			}
+		case r.URL.Path == adminKnowledgeBasesRoute+"/preview-chunks":
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+				return
+			}
+			previewChunksHandler(w, r)
 		case strings.HasPrefix(r.URL.Path, adminKnowledgeBasesRoute+"/"):
 			rest := strings.TrimPrefix(r.URL.Path, adminKnowledgeBasesRoute+"/")
 			rest = strings.TrimSuffix(rest, "/")
-			if rest == "" {
+			if rest == "" || rest == "preview-chunks" {
 				WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 				return
 			}
@@ -94,6 +107,14 @@ func buildAdminKnowledgeBasesHandler(
 					return
 				}
 				archiveHandler(w, r)
+				return
+			}
+			if strings.HasSuffix(rest, "/publications") {
+				if r.Method != http.MethodGet {
+					WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+					return
+				}
+				publicationsHandler(w, r)
 				return
 			}
 			if strings.Contains(rest, "/") {
@@ -535,7 +556,8 @@ func parseKBResourceID(path string) string {
 	rest := strings.TrimPrefix(path, adminKnowledgeBasesRoute+"/")
 	rest = strings.TrimSuffix(rest, "/")
 	rest = strings.TrimSuffix(rest, "/archive")
-	if rest == "" || strings.Contains(rest, "/") {
+	rest = strings.TrimSuffix(rest, "/publications")
+	if rest == "" || rest == "preview-chunks" || strings.Contains(rest, "/") {
 		return ""
 	}
 	return rest
@@ -742,4 +764,70 @@ func kbUpdatedFields(payload adminKBPatchPayload) []string {
 		fields = append(fields, "retrieval_profile")
 	}
 	return fields
+}
+
+
+func buildAdminKBPreviewChunksNativeHandler(
+	logger *slog.Logger,
+	guard businessPermissionGuard,
+) http.HandlerFunc {
+	return withRouteOwner("go-native", guard.wrap("kb:read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil {
+			WriteJSON(w, http.StatusBadRequest, "请求体不能为空", map[string]string{"error_code": "INVALID_BODY"})
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, chunkPreviewMaxBodyBytes+1))
+		if err != nil {
+			logger.Warn("read preview-chunks body failed", "error", err.Error())
+			WriteJSON(w, http.StatusBadRequest, "读取请求体失败", map[string]string{"error_code": "INVALID_BODY"})
+			return
+		}
+		if len(raw) > chunkPreviewMaxBodyBytes {
+			WriteJSON(w, http.StatusBadRequest, "请求体大小不能超过 256 KB", map[string]string{"error_code": "INVALID_BODY"})
+			return
+		}
+		var req ChunkPreviewRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			WriteJSON(w, http.StatusBadRequest, "请求体 JSON 无效", map[string]string{"error_code": "INVALID_BODY"})
+			return
+		}
+		resp, splitErr := BuildPreviewChunks(req)
+		if splitErr != nil {
+			WriteJSON(w, http.StatusBadRequest, splitErr.Error(), map[string]string{"error_code": "INVALID_BODY"})
+			return
+		}
+		WriteJSON(w, http.StatusOK, "预览成功", resp)
+	}))
+}
+
+func buildAdminKBPublicationsNativeHandler(
+	logger *slog.Logger,
+	guard businessPermissionGuard,
+	kbStore adminKBStore,
+	logStore adminLogStore,
+) http.HandlerFunc {
+	return withRouteOwner("go-native", guard.wrap("kb:read", func(w http.ResponseWriter, r *http.Request) {
+		if kbStore == nil {
+			logger.Error("admin knowledge base store unavailable")
+			WriteJSON(w, http.StatusServiceUnavailable, "知识库数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+		kb, ok := loadAuthorizedKnowledgeBase(w, r, logger, guard, kbStore, logStore, "kb:read")
+		if !ok {
+			return
+		}
+		pubStore, ok := kbStore.(adminKBPublicationsStore)
+		if !ok {
+			logger.Error("knowledge base publications store unsupported")
+			WriteJSON(w, http.StatusServiceUnavailable, "发布摘要服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+		summary, err := pubStore.GetKBPublicationsSummary(r.Context(), kb.ID)
+		if err != nil {
+			logger.Error("get kb publications summary failed", "kb_id", kb.ID, "error", err.Error())
+			WriteJSON(w, http.StatusServiceUnavailable, "查询知识库发布状态失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+		WriteJSON(w, http.StatusOK, "获取成功", summary)
+	}))
 }
