@@ -644,3 +644,50 @@ class AdminOpsProtocolState(Base):
             name="ck_ops_protocol_state_switchover_state",
         ),
     )
+class AdminModelConfig(Base):
+    """Multi-model registry with AEAD encrypted credentials (GI-WO-110.03)."""
+    __tablename__ = "admin_model_configs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    model_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    category = Column(String(16), nullable=False)
+    provider = Column(String(64), nullable=False)
+    base_url = Column(String(512), nullable=False, default="", server_default=text("''"))
+    model_name = Column(String(256), nullable=False)
+    api_key_encrypted = Column(Text, nullable=False, default="", server_default=text("''"))
+    api_key_masked = Column(String(64), nullable=False, default="", server_default=text("''"))
+    is_default = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    extra_config_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    last_test_status = Column(String(32), nullable=True)
+    last_test_latency_ms = Column(Integer, nullable=True)
+    last_tested_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("model_uid", name="uq_admin_model_configs_uid"),
+        CheckConstraint(
+            "category IN ('llm', 'embedding', 'rerank', 'vlm', 'asr')",
+            name="ck_admin_model_configs_category",
+        ),
+        CheckConstraint(
+            "last_test_status IS NULL OR last_test_status IN ('success', 'failed', 'timeout', 'unreachable')",
+            name="ck_admin_model_configs_test_status",
+        ),
+        CheckConstraint(
+            "last_test_latency_ms IS NULL OR last_test_latency_ms >= 0",
+            name="ck_admin_model_configs_latency_nonneg",
+        ),
+        Index("ix_admin_model_configs_category_enabled", "category", "is_enabled"),
+        Index(
+            "uq_admin_model_configs_default_category",
+            "category",
+            unique=True,
+            postgresql_where=text("is_default IS TRUE"),
+            sqlite_where=text("is_default = 1"),
+        ),
+    )

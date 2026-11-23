@@ -1,5 +1,16 @@
 # GraphInsight 企业级改造执行清单（Step-by-Step）
 
+## 2026-11-24 B09–B11 对标 WeKnora 0.9.0 与图谱原生优势三批次总任务拆解规划（Stage 13–22 / 13 张工单已审校定稿，待用户拍板启动）
+
+- 规划与独立审校产物（基于整合基线 `HEAD ff5f5ef`，`0` 源码修改、`0` 线上环境扰动）：
+  - **三批次架构与研发总纲**：[B09_B11_WEKNORA_PARITY_ROADMAP_20261124.md](system-redesign/prep08/B09_B11_WEKNORA_PARITY_ROADMAP_20261124.md)（`488` 行、`51192` B，SHA-256 `f36946b178b81678b0ca83b854cf0d39145fdb119de97a72819d0393dadc367f`）
+  - **结构化工单台账与有向无环图（DAG）**：[B09_B11_WORK_ORDERS_20261124.json](system-redesign/prep08/B09_B11_WORK_ORDERS_20261124.json)（`686` 行、`46232` B，`13` 张工单、`24` 条依赖边、Stage 13–22 无环拓扑，SHA-256 `461654dcb991d166d1ed56a3028a640e8765a11eabe89c5e26bdbc89a8dfb67a`）
+  - **非作者独立审校通过（`ACCEPT_ROADMAP_FOR_USER_APPROVAL`）**：[B09_B11_WEKNORA_PARITY_ROADMAP_REVIEW_20261124.md](system-redesign/prep08/B09_B11_WEKNORA_PARITY_ROADMAP_REVIEW_20261124.md)（`83` 行、`14025` B，SHA-256 `3277aead3f7504b2a79cbd30d402a2fb3fba4ef4563cdb1ba5c3f992d4524a0a`），确认覆盖全部 `B09–B11` 延后项与 WeKnora `0.9.0` 能力、Markdown 与 JSON `100%` 一致（0 失配）、保留全部 `9/9` Stage 2–4 冻结文件、Python `7` 内部路由扩展机制及 `30/30` 门禁守卫，并锁定 7 条前置合同硬条件（`ADV-P2-01..07`）。
+- 三批次 13 张工单排期摘要：
+  - **第一批（Stage 13–15，`GI-WO-110.01..05`）**：统一工作台壳/双栏品牌登录/本地零外链字体与 `icon.png`/`Ctrl+K`、独立多会话 `/chat` 工作台（接通 Stage 10 Go 持久化 SSE 流 + `@` 范围 + **2D/3D 图谱引用联动高亮**）、多模型管理中心（LLM/Embedding/Rerank/VLM/ASR + 加密密钥 + 一键测通）、知识库治理升级（分块预览/切片明细/版本状态/回收站恢复）、审计台账与 `write_freeze` 运维控制台。
+  - **第二批（Stage 16–18，`GI-WO-120.01..04`）**：自定义 Agent 与 10 工具 ReAct 多步推理引擎（`ReadSnapshot` 逐跳绑定）、MCP 客户端接入与工具级权限治理（SSRF/超时/审计）、可插拔联网检索与多解析器/父子分块管道（吸收 `B09`/`B11`）、第二批前端 Studio（Agent 11 节编辑器 + MCP 工具箱 + ReAct 推理轨迹）。
+  - **第三批（Stage 19–22，`GI-WO-130.01..04`）**：作用域 API Key/REST Playground/CSP 网页嵌入（吸收 `B10`）、对外 MCP Server + CLI + 签名 IM Webhook 适配（企微/飞书/钉钉/Slack）、Wiki 知识库模式 + Artifacts 产物中心 + HITL 定时自动化、跨空间邀请共享（扩展 `ReadSnapshot` ACL）与跨会话长期记忆中心。
+
 ## 2026-11-23 GI-WO-090.01..03 & GI-WO-100.01..03 Stage 12 受控切换、分预算优雅排空、失败对账监管、跨阶段全链路验收与 B01–B08 分层交付总结（隔离 worktree + 一次性 PG16 + 编译态 `-race` 网关 V2 闭环通过，待 §7.3/真机外连/签收证明）
 
 - 隔离工作树与基线保护：新建独立分离 worktree `.claude/worktrees/antigravity-gi090-100-ops-e2e`（`$WT12`，detached `HEAD 5291ecd81c22c1c639e126c4aee85dd0a83551aa` + 复制 `$WT11` 160 项 overlay + Stage 12 净增/改动 `38` 个文件），`$WT12` 共 `174` 项状态；保持 `$WT3`（38）、`$WT4`（52）、`$WT5`（88）、`$WT6`（98）、`$WT7`（107）、`$WT8`（117）、`$WT9`（130）、`$WT10`（142）、`$WT11`（160）、主仓源码目录、`9` 个 Stage 2–4 冻结文件、`config_global_authz.go`、Python 7 条内部路由清单、`doc_qa.py` 零 `admin.*` 导入及 3 个 §1.2b 只读基线文件（合计 `17/17` 校验项）SHA-256 零漂移。
@@ -650,3 +661,26 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   静默折 0 的 `_count_rows()`；复核 grep 门禁从宽泛词排除收紧为结构性规则（删除线
   引用/自免疫提述两种合法形式，见验收记录 §5.1）。隔离验收 14/14 全绿；
   共享生产 Gate 0 仍 OPEN，合并暂缓、dual-write 冻结不变。
+
+## 阶段 13（Batch 1: 产品外壳、零 CDN 认证门户、命令面板与多模型管理中枢，2026-11-24）
+
+- [x] **`GI-WO-110.01` 统一工作区导航外壳、品牌化登录门户与本地静态资源整洁化**：
+  - 彻底移除 `fonts.googleapis.com` 与 `fonts.gstatic.com` 外网 CDN 字体依赖，清除 `Work Sans` 与 `Space Grotesk` 离线阻塞隐患。
+  - 新增本地品牌矢量图标 `/favicon.svg` 与位图图标 `/icon.png`，根治浏览器 `icon.png` 404 错误。
+  - 落地双栏自适应响应式登录/注册门户（`AdminAuthLayout.tsx`、`LoginPage.tsx`、`RegisterPage.tsx`），展现 GraphInsight 图谱与混合 RAG 原生能力。
+  - 实现纯 TypeScript 无 UI 依赖轻量中英双语国际化机制（`localeUtils.ts` + `index.ts`），经 headless Node 测试用例覆盖。
+  - 实现 `Ctrl+K` 全局极速命令面板（`commandPaletteUtils.ts` + `CommandPalette.tsx`），打通全部已上线模块导航与 `/admin/models` 路由。
+- [x] **`GI-WO-110.03` 企业级多模型管理中枢（LLM / Embedding / Rerank / VLM）**：
+  - 新增 `admin_model_configs` 数据库表，PG16/SQLite 双方言支持，登记为回滚冒烟测试第 17 项用例。
+  - 落地基于 AES-256-GCM 的模型凭据对称封套加密（`enc:v1:`）与密钥安全派生机制。
+  - 解决 `BLOCKER-13A-01`：在 `audit_redact.go` 中新增 `CloneWithSecrets` 与 `NewRequestRedactor` 请求级局部脱敏器，杜绝全局并发竞争。
+  - 解决 `BLOCKER-13A-02`：模型控制面直接遵循 `retrieval_mode_http.go` 原生规范，前置校验 401，严控 3 Header / 3 Query 全局作用域，前台 `modelService.ts` 保持纯净未加域。
+  - 解决 `BLOCKER-13A-03`：`POST /api/v1/admin/models/{model_uid}/test` 拆分为三阶段非阻塞执行，第二阶段 HTTP 探活全程零锁库、零占事务，严格受控 10 秒超时与 IP 固定。
+  - 前端落地 Material UI 模型配置台（`ModelsPage.tsx`），支持分类筛选、脱敏掩码显示、默认模型一键设定与连通性探活。
+- [x] **治理与多角色审计矩阵**：
+  - 契约冻结：`GI_WO_110_01_03_STAGE13_CONTRACT_V2_20261124.md`（SHA-256: `30e69d054ac03f5dfc0a014dc9264ef6f2978a7a78dba7bfbea3a739046e8481`）。
+  - 契约评审：`GI_WO_110_01_03_STAGE13_CONTRACT_REVIEW_V2_20261124.md`（SHA-256: `3691fd6c42f5182a52e48318920c1effa214a0dc2ecaca27885df395d89733e4`，结论 `ACCEPT_STAGE13_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI110_STAGE13_DELIVERY.md`（SHA-256: `1ab0f2178b1a2dbf9e2cd653fffb3777e39c9494769b172590787dc2b69e6c07`）。
+  - 独立 QA 验收：`GI110_STAGE13_INDEPENDENT_QA.md`（SHA-256: `3d370b89d8663ece9dba181e5c3613e098ae441229d8b73517c5431cfaca3146`，结论 `PASS_STAGE13_SHELL_AND_MODELS`）。
+  - 独立非作者评审：`GI110_STAGE13_INDEPENDENT_REVIEW.md`（SHA-256: `a1859d19afee55659375e8acfd6552b6f60a9baa86b060802acc7e0c95b0e910`，结论 `ACCEPT_STAGE13_SHELL_AND_MODELS`）。
+  - 现网部署热更新：`10.200.37.122:8011` 前端与 `:8081` Go API 网关已成功热重载并完成端到端探活。

@@ -1,0 +1,984 @@
+package httpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"syscall"
+	"time"
+
+	"graphinsight/go-backend/internal/adminstore"
+	"graphinsight/go-backend/internal/config"
+)
+
+const (
+	modelsCanonicalPath = "/api/v1/admin/models"
+	modelsRoutePrefix   = "/api/v1/admin/models/"
+	modelProbeTimeout   = 10 * time.Second
+	modelProbeBodyLimit = 1 << 20 // 1 MiB
+	modelJSONBodyLimit  = 64 * 1024
+)
+
+type modelConfigAuthzStore interface {
+	AuthorizeGlobalConfig(ctx context.Context, subject string, perm string, scopeValid func() bool) adminstore.ConfigGlobalAuthzResult
+	AuthorizeGlobalConfigWithAuthVersion(ctx context.Context, subject string, perm string, scopeValid func() bool, check adminstore.AuthVersionCheck) adminstore.ConfigGlobalAuthzResult
+}
+
+type modelPrincipalAuthClassifier interface {
+	ClassifyGlobalAuthzIdentityRejection(ctx context.Context, subject string, check adminstore.AuthVersionCheck) string
+}
+
+type modelRegistryStore interface {
+	ListModelConfigs(ctx context.Context, category string) ([]adminstore.ModelConfigItem, error)
+	GetModelConfig(ctx context.Context, modelUID string) (adminstore.ModelConfigItem, error)
+	GetModelConfigProbeTarget(ctx context.Context, modelUID string) (adminstore.ModelConfigProbeTarget, error)
+	CreateModelConfigWithAudit(ctx context.Context, req adminstore.ModelConfigCreateRequest, meta adminstore.ModelAuditContext) (adminstore.ModelConfigItem, error)
+	UpdateModelConfigWithAudit(ctx context.Context, modelUID string, req adminstore.ModelConfigUpdateRequest, meta adminstore.ModelAuditContext) (adminstore.ModelConfigItem, error)
+	DeleteModelConfigWithAudit(ctx context.Context, modelUID string, meta adminstore.ModelAuditContext) error
+	RecordModelConfigTestWithAudit(ctx context.Context, modelUID string, update adminstore.ModelTestResultUpdate, meta adminstore.ModelAuditContext) (adminstore.ModelConfigItem, error)
+}
+
+type modelRequestRedactorProvider interface {
+	NewRequestRedactor(secrets ...string) *adminstore.AuditRedactor
+}
+
+var _ modelConfigAuthzStore = (*adminstore.Client)(nil)
+var _ modelPrincipalAuthClassifier = (*adminstore.Client)(nil)
+var _ modelRegistryStore = (*adminstore.Client)(nil)
+var _ modelRequestRedactorProvider = (*adminstore.Client)(nil)
+
+type ModelProbeResultDTO struct {
+	ModelUID     string    `json:"model_uid"`
+	TestStatus   string    `json:"test_status"`
+	LatencyMS    int       `json:"latency_ms"`
+	HTTPStatus   *int      `json:"http_status"`
+	ModelMatched bool      `json:"model_matched"`
+	Message      string    `json:"message"`
+	TestedAt     time.Time `json:"tested_at"`
+}
+
+type modelAuthContext struct {
+	Claims      adminJWTClaims
+	Check       adminstore.AuthVersionCheck
+	UserID      int
+	AuditMeta   adminstore.ModelAuditContext
+	ScopeParams bool
+}
+
+var (
+	cidrAlwaysBlockedCGNAT = netip.MustParsePrefix("100.64.0.0/10")
+	cidrAlwaysBlockedIMDS6 = netip.MustParsePrefix("fd00:ec2::254/128")
+	cidrAlwaysBlockedZero4 = netip.MustParsePrefix("0.0.0.0/8")
+)
+
+func asModelConfigAuthzStore(store interface{}) modelConfigAuthzStore {
+	if store == nil {
+		return nil
+	}
+	if c, ok := store.(*adminstore.Client); ok && c == nil {
+		return nil
+	}
+	typed, _ := store.(modelConfigAuthzStore)
+	return typed
+}
+
+func asModelRegistryStore(store interface{}) modelRegistryStore {
+	if store == nil {
+		return nil
+	}
+	if c, ok := store.(*adminstore.Client); ok && c == nil {
+		return nil
+	}
+	typed, _ := store.(modelRegistryStore)
+	return typed
+}
+
+func resolveModelsRejectionSink(cfg config.Config, logger *slog.Logger, rawStore interface{}, stores ...interface{}) (auditRejectionLedgerWriter, *adminstore.StandaloneRejectionSink) {
+	if w, ok := rawStore.(auditRejectionLedgerWriter); ok && w != nil {
+		if c, isClient := rawStore.(*adminstore.Client); !isClient || c != nil {
+			return w, nil
+		}
+	}
+	for _, st := range stores {
+		if st == nil {
+			continue
+		}
+		if w, ok := st.(auditRejectionLedgerWriter); ok && w != nil {
+			if c, isClient := st.(*adminstore.Client); !isClient || c != nil {
+				return w, nil
+			}
+		}
+	}
+	return nil, adminstore.NewStandaloneRejectionSink(cfg, logger)
+}
+
+func emitModelRejectionAudit(
+	r *http.Request,
+	w http.ResponseWriter,
+	cfg config.Config,
+	logger *slog.Logger,
+	rawStore interface{},
+	authzStore modelConfigAuthzStore,
+	modelStore modelRegistryStore,
+	action string,
+	resourceID string,
+	errorCode string,
+	reason string,
+	actorID *int,
+	actorSubject string,
+	actorAV *int64,
+) {
+	writer, sink := resolveModelsRejectionSink(cfg, logger, rawStore, authzStore, modelStore)
+	if writer == nil && sink == nil {
+		return
+	}
+	var resPtr *string
+	if strings.TrimSpace(resourceID) != "" {
+		rv := strings.TrimSpace(resourceID)
+		resPtr = &rv
+	} else if r != nil && r.URL != nil && strings.TrimSpace(r.URL.Path) != "" {
+		pv := r.URL.Path
+		resPtr = &pv
+	}
+	ec := errorCode
+	emitAuditRejection(r.Context(), writer, sink, adminstore.AuditEventRequest{
+		TraceID:          requestTraceID(w, r),
+		ActorID:          actorID,
+		ActorSubject:     scopeStringPtr(actorSubject),
+		ActorAuthVersion: actorAV,
+		ScopeType:        "global",
+		TenantID:         scopeStringPtr(r.Header.Get("x-tenant-id")),
+		ProjectID:        scopeStringPtr(r.Header.Get("x-project-id")),
+		KBID:             scopeStringPtr(r.Header.Get("x-kb-id")),
+		Action:           action,
+		Resource:         "model_config",
+		ResourceID:       resPtr,
+		Outcome:          "rejected",
+		ErrorCode:        &ec,
+		SourcePlane:      "go_control",
+		DeliveryMode:     "independent_tx",
+		Details: map[string]interface{}{
+			"method": r.Method,
+			"path":   r.URL.Path,
+			"reason": reason,
+		},
+	})
+}
+
+func writeModelErrorJSON(w http.ResponseWriter, status int, message string, errCode string, bearerChallenge bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	markRouteOwner(w, "go-native")
+	if bearerChallenge {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	WriteJSON(w, status, message, map[string]string{"error_code": errCode})
+}
+
+func authorizeModelConfigRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg config.Config,
+	logger *slog.Logger,
+	authzStore modelConfigAuthzStore,
+	modelStore modelRegistryStore,
+	rawStore interface{},
+	perm string,
+	actionOnReject string,
+	resourceID string,
+) (modelAuthContext, bool) {
+	if !strings.EqualFold(strings.TrimSpace(cfg.RBACAuthzMode), "go_db") ||
+		!cfg.RBACEnforceBusinessAPI ||
+		strings.TrimSpace(cfg.AdminSecretKey) == "" ||
+		authzStore == nil {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "AUTHZ_POLICY_UNAVAILABLE", "authz_policy_unavailable", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "授权策略不可用", "AUTHZ_POLICY_UNAVAILABLE", false)
+		return modelAuthContext{}, false
+	}
+
+	authValues := r.Header.Values("Authorization")
+	if len(authValues) == 0 {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "UNAUTHORIZED", "missing_or_invalid_auth", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "缺少认证凭证", "UNAUTHORIZED", true)
+		return modelAuthContext{}, false
+	}
+	if len(authValues) >= 2 {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "INVALID_TOKEN", "multiple_auth_headers", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已过期或无效", "INVALID_TOKEN", true)
+		return modelAuthContext{}, false
+	}
+	rawAuth := authValues[0]
+	if strings.TrimSpace(rawAuth) == "" {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "UNAUTHORIZED", "blank_auth_header", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "缺少认证凭证", "UNAUTHORIZED", true)
+		return modelAuthContext{}, false
+	}
+	if strings.Contains(rawAuth, ",") {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "INVALID_TOKEN", "comma_separated_auth", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已过期或无效", "INVALID_TOKEN", true)
+		return modelAuthContext{}, false
+	}
+	token, ok := extractBearerToken(rawAuth)
+	if !ok {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "UNAUTHORIZED", "non_bearer_auth", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "缺少认证凭证", "UNAUTHORIZED", true)
+		return modelAuthContext{}, false
+	}
+
+	claims, err := newAdminJWTVerifier(cfg.AdminSecretKey).verify(token)
+	if err != nil {
+		if errors.Is(err, errAdminJWTExpired) {
+			emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "TOKEN_EXPIRED", "token_expired", nil, "", nil)
+			writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已过期或无效", "TOKEN_EXPIRED", true)
+			return modelAuthContext{}, false
+		}
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "INVALID_TOKEN", "jwt_invalid", nil, "", nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已过期或无效", "INVALID_TOKEN", true)
+		return modelAuthContext{}, false
+	}
+
+	var claimUID *int
+	if claims.HasUID && claims.UID > 0 {
+		u := int(claims.UID)
+		claimUID = &u
+	}
+	var claimAV *int64
+	if claims.HasAuthVersion {
+		av := claims.AuthVersion
+		claimAV = &av
+	}
+	if cfg.AuthVersionEnforce && !claims.HasAuthVersion {
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "TOKEN_REVOKED", "missing_auth_version", claimUID, claims.Subject, nil)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", "TOKEN_REVOKED", true)
+		return modelAuthContext{}, false
+	}
+
+	check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+	var authRes adminstore.ConfigGlobalAuthzResult
+	scopeValid := func() bool { return !hasGlobalConfigScopeParams(r) }
+	if check.Active() {
+		authRes = authzStore.AuthorizeGlobalConfigWithAuthVersion(r.Context(), claims.Subject, perm, scopeValid, check)
+	} else {
+		authRes = authzStore.AuthorizeGlobalConfig(r.Context(), claims.Subject, perm, scopeValid)
+	}
+
+	switch authRes.Outcome {
+	case adminstore.ConfigGlobalAuthzIdentityRejected:
+		errCode := "INVALID_TOKEN"
+		reason := "identity_rejected"
+		errMsg := "Token 已过期或无效"
+		if check.Active() {
+			if classifier, ok := authzStore.(modelPrincipalAuthClassifier); ok {
+				errCode = classifier.ClassifyGlobalAuthzIdentityRejection(r.Context(), claims.Subject, check)
+			} else {
+				errCode = "TOKEN_REVOKED"
+			}
+			if errCode == "TOKEN_REVOKED" {
+				reason = "auth_version_revoked"
+				errMsg = "Token 已失效，请重新登录"
+			}
+		}
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, errCode, reason, claimUID, claims.Subject, claimAV)
+		writeModelErrorJSON(w, http.StatusUnauthorized, errMsg, errCode, true)
+		return modelAuthContext{}, false
+	case adminstore.ConfigGlobalAuthzInvalidScope:
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "INVALID_SCOPE", "global_endpoint_rejects_scope", claimUID, claims.Subject, claimAV)
+		writeModelErrorJSON(w, http.StatusBadRequest, "全局模型管理接口不支持作用域参数", "INVALID_SCOPE", false)
+		return modelAuthContext{}, false
+	case adminstore.ConfigGlobalAuthzDenied:
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "PERMISSION_DENIED", "permission_denied", claimUID, claims.Subject, claimAV)
+		writeModelErrorJSON(w, http.StatusForbidden, "权限不足", "PERMISSION_DENIED", false)
+		return modelAuthContext{}, false
+	case adminstore.ConfigGlobalAuthzAllowed:
+		if authRes.UserID < 1 {
+			emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "AUTHZ_POLICY_UNAVAILABLE", "authz_user_id_missing", claimUID, claims.Subject, claimAV)
+			writeModelErrorJSON(w, http.StatusServiceUnavailable, "授权策略不可用", "AUTHZ_POLICY_UNAVAILABLE", false)
+			return modelAuthContext{}, false
+		}
+	default:
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "AUTHZ_POLICY_UNAVAILABLE", "authz_unavailable", claimUID, claims.Subject, claimAV)
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "授权策略不可用", "AUTHZ_POLICY_UNAVAILABLE", false)
+		return modelAuthContext{}, false
+	}
+
+	if modelStore == nil {
+		uid := int(authRes.UserID)
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, actionOnReject, resourceID, "ADMIN_STORE_UNAVAILABLE", "model_store_nil", &uid, claims.Subject, claimAV)
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型数据服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+		return modelAuthContext{}, false
+	}
+
+	uid := int(authRes.UserID)
+	subj := claims.Subject
+	return modelAuthContext{
+		Claims: claims,
+		Check:  check,
+		UserID: uid,
+		AuditMeta: adminstore.ModelAuditContext{
+			TraceID:          requestTraceID(w, r),
+			ActorID:          &uid,
+			Subject:          &subj,
+			AuthVersion:      claimAV,
+			AuthVersionCheck: check,
+			IPAddress:        optionalString(firstRemoteAddr(r)),
+			UserAgent:        optionalString(r.UserAgent()),
+		},
+	}, true
+}
+
+func checkModelWriteFreezeHTTP(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg config.Config,
+	logger *slog.Logger,
+	authzStore modelConfigAuthzStore,
+	modelStore modelRegistryStore,
+	rawStore interface{},
+	actor modelAuthContext,
+	resourceID string,
+) bool {
+	if !cfg.OpsWriteFreezeCheckEnabled {
+		return true
+	}
+	checker := asOpsWriteFreezeStore(rawStore)
+	if checker == nil {
+		checker = asOpsWriteFreezeStore(modelStore)
+	}
+	if checker == nil {
+		checker = asOpsWriteFreezeStore(authzStore)
+	}
+	var freezeErr error
+	if checker == nil {
+		freezeErr = adminstore.ErrOpsWriteFreezeUnavailable
+	} else {
+		freezeErr = checker.CheckOpsWriteAllowed(r.Context())
+	}
+	if freezeErr == nil {
+		return true
+	}
+	errCode := "WRITE_FREEZE_UNAVAILABLE"
+	errMsg := "写冻结状态不可用"
+	if errors.Is(freezeErr, adminstore.ErrOpsWriteFrozen) {
+		errCode = "WRITE_FROZEN"
+		errMsg = "系统写冻结中，暂不支持写入"
+	}
+	emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "ops_write_freeze_rejected", resourceID, errCode, "ops_write_freeze_active", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+	writeModelErrorJSON(w, http.StatusServiceUnavailable, errMsg, errCode, false)
+	return false
+}
+
+func decodeModelJSONBody(r *http.Request, dst interface{}) error {
+	if r == nil || r.Body == nil {
+		return errors.New("request body is required")
+	}
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if ct != "" && !strings.HasPrefix(ct, "application/json") {
+		return errors.New("content-type must be application/json")
+	}
+	limited := io.LimitReader(r.Body, modelJSONBodyLimit+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return fmt.Errorf("read request body: %w", err)
+	}
+	if len(raw) > modelJSONBodyLimit {
+		return errors.New("request body exceeds 64KB limit")
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return errors.New("request body is empty")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("invalid JSON body: %w", err)
+	}
+	if dec.More() {
+		return errors.New("trailing data after JSON body")
+	}
+	return nil
+}
+
+func writeModelStoreMutationError(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg config.Config,
+	logger *slog.Logger,
+	authzStore modelConfigAuthzStore,
+	modelStore modelRegistryStore,
+	rawStore interface{},
+	actor modelAuthContext,
+	resourceID string,
+	action string,
+	err error,
+) {
+	var valErr *adminstore.ModelValidationError
+	switch {
+	case errors.As(err, &valErr) && valErr != nil:
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, action, resourceID, valErr.Code, "validation_error", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+		writeModelErrorJSON(w, http.StatusBadRequest, valErr.Message, valErr.Code, false)
+	case errors.Is(err, adminstore.ErrModelNotFound):
+		writeModelErrorJSON(w, http.StatusNotFound, "模型配置不存在", "MODEL_NOT_FOUND", false)
+	case errors.Is(err, adminstore.ErrModelConflict):
+		writeModelErrorJSON(w, http.StatusConflict, "模型标识或默认配置冲突", "MODEL_CONFLICT", false)
+	case errors.Is(err, adminstore.ErrAuthVersionRevoked):
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, action, resourceID, "TOKEN_REVOKED", "auth_version_revoked_in_tx", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+		writeModelErrorJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", "TOKEN_REVOKED", true)
+	case errors.Is(err, adminstore.ErrOpsWriteFrozen):
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "ops_write_freeze_rejected", resourceID, "WRITE_FROZEN", "ops_write_freeze_active", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "系统写冻结中，暂不支持写入", "WRITE_FROZEN", false)
+	case errors.Is(err, adminstore.ErrOpsWriteFreezeUnavailable):
+		emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "ops_write_freeze_rejected", resourceID, "WRITE_FREEZE_UNAVAILABLE", "ops_write_freeze_unavailable", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "写冻结状态不可用", "WRITE_FREEZE_UNAVAILABLE", false)
+	case errors.Is(err, adminstore.ErrModelCryptoUnavailable), errors.Is(err, adminstore.ErrModelDecryptFailed):
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型凭据加密服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+	default:
+		writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型数据服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+	}
+}
+
+func isBlockedSSRFIP(ip net.IP, allowPrivate bool) (bool, string) {
+	if ip == nil {
+		return true, "empty_ip"
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+	}
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return true, "invalid_ip"
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() || (addr.Is4() && cidrAlwaysBlockedZero4.Contains(addr)) {
+		return true, "unspecified_ip"
+	}
+	if addr.IsMulticast() {
+		return true, "multicast_ip"
+	}
+	if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() {
+		return true, "link_local_metadata_ip"
+	}
+	if cidrAlwaysBlockedIMDS6.Contains(addr) {
+		return true, "imds_ipv6_blocked"
+	}
+	if cidrAlwaysBlockedCGNAT.Contains(addr) {
+		return true, "cgnat_ip"
+	}
+	if !allowPrivate && (addr.IsLoopback() || addr.IsPrivate()) {
+		return true, "private_or_loopback_ip"
+	}
+	return false, ""
+}
+
+func sanitizedTargetURLString(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	cloned := *u
+	cloned.User = nil
+	cloned.RawQuery = ""
+	cloned.ForceQuery = false
+	cloned.Fragment = ""
+	cloned.RawFragment = ""
+	return strings.TrimRight(cloned.String(), "/")
+}
+
+func sanitizeProbeErrorMessage(err error, redactor *adminstore.AuditRedactor, fallback string) string {
+	if err == nil {
+		return fallback
+	}
+	var urlErr *url.Error
+	msg := err.Error()
+	if errors.As(err, &urlErr) && urlErr != nil {
+		safeURL := ""
+		if parsed, pErr := url.Parse(urlErr.URL); pErr == nil {
+			safeURL = sanitizedTargetURLString(parsed)
+		}
+		inner := ""
+		if urlErr.Err != nil {
+			inner = urlErr.Err.Error()
+		}
+		if safeURL != "" {
+			msg = fmt.Sprintf("%s %s: %s", urlErr.Op, safeURL, inner)
+		} else {
+			msg = fmt.Sprintf("%s: %s", urlErr.Op, inner)
+		}
+	}
+	if redactor != nil {
+		msg = redactor.RedactText(msg, false)
+	}
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	return msg
+}
+
+func validateModelProbeURL(ctx context.Context, rawBaseURL string, allowPrivate bool) (*url.URL, string, error) {
+	cleaned, err := adminstore.ValidateModelBaseURL(rawBaseURL, true)
+	if err != nil {
+		return nil, "INVALID_MODEL_BASE_URL", err
+	}
+	parsed, err := url.Parse(cleaned)
+	if err != nil {
+		return nil, "INVALID_MODEL_BASE_URL", errors.New("invalid probe base_url")
+	}
+	if parsed.RawQuery != "" {
+		return nil, "INVALID_MODEL_BASE_URL", errors.New("probe base_url must not contain query parameters")
+	}
+	host := parsed.Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		if blocked, reason := isBlockedSSRFIP(ip, allowPrivate); blocked {
+			return nil, "SSRF_BLOCKED", fmt.Errorf("probe target rejected by SSRF policy (%s)", reason)
+		}
+		return parsed, "", nil
+	}
+
+	resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(resolveCtx, host)
+	if err != nil || len(addrs) == 0 {
+		return nil, "SSRF_BLOCKED", errors.New("failed to resolve probe target host")
+	}
+	for _, a := range addrs {
+		if blocked, reason := isBlockedSSRFIP(a.IP, allowPrivate); blocked {
+			return nil, "SSRF_BLOCKED", fmt.Errorf("probe host resolved to blocked IP (%s)", reason)
+		}
+	}
+	return parsed, "", nil
+}
+
+func newSSRFGuardedProbeClient(allowPrivate bool) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 0,
+		Control: func(network, address string, c syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return errors.New("ssrf dial guard rejected invalid address")
+			}
+			ip := net.ParseIP(host)
+			if blocked, reason := isBlockedSSRFIP(ip, allowPrivate); blocked {
+				return fmt.Errorf("ssrf dial guard blocked %s", reason)
+			}
+			return nil
+		},
+	}
+	transport := &http.Transport{
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: modelProbeTimeout,
+		DisableKeepAlives:     true,
+		Proxy:                 nil, // Never bypass SSRF checks via ambient HTTP_PROXY env.
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   modelProbeTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+type probeOutcome struct {
+	TestStatus string
+	LatencyMS  int
+	HTTPStatus *int
+	Matched    bool
+	Message    string
+	TestedAt   time.Time
+}
+
+func buildProbeEndpoints(parsedBase *url.URL, target adminstore.ModelConfigProbeTarget) []struct {
+	Method string
+	URL    string
+	Body   string
+} {
+	base := sanitizedTargetURLString(parsedBase)
+	trimmedPath := strings.TrimRight(parsedBase.Path, "/")
+	modelsPath := base + "/v1/models"
+	if strings.HasSuffix(trimmedPath, "/v1") || strings.HasSuffix(trimmedPath, "/models") {
+		if strings.HasSuffix(trimmedPath, "/models") {
+			modelsPath = base
+		} else {
+			modelsPath = base + "/models"
+		}
+	}
+
+	candidates := []struct {
+		Method string
+		URL    string
+		Body   string
+	}{
+		{Method: http.MethodGet, URL: modelsPath},
+	}
+	if strings.EqualFold(target.Provider, "ollama") {
+		candidates = append(candidates, struct {
+			Method string
+			URL    string
+			Body   string
+		}{Method: http.MethodGet, URL: base + "/api/tags"})
+	}
+	switch target.Category {
+	case "embedding":
+		embURL := base + "/v1/embeddings"
+		if strings.HasSuffix(trimmedPath, "/v1") {
+			embURL = base + "/embeddings"
+		}
+		candidates = append(candidates, struct {
+			Method string
+			URL    string
+			Body   string
+		}{Method: http.MethodPost, URL: embURL, Body: fmt.Sprintf(`{"model":%q,"input":"ping"}`, target.ModelName)})
+	case "rerank":
+		rrURL := base + "/v1/rerank"
+		if strings.HasSuffix(trimmedPath, "/v1") {
+			rrURL = base + "/rerank"
+		}
+		candidates = append(candidates, struct {
+			Method string
+			URL    string
+			Body   string
+		}{Method: http.MethodPost, URL: rrURL, Body: fmt.Sprintf(`{"model":%q,"query":"ping","documents":["ping"]}`, target.ModelName)})
+	}
+	return candidates
+}
+
+func catalogContainsModelID(body []byte, modelName string) bool {
+	if len(body) == 0 || strings.TrimSpace(modelName) == "" {
+		return false
+	}
+	var payload struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		Models []struct {
+			Name  string `json:"name"`
+			Model string `json:"model"`
+			ID    string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	for _, d := range payload.Data {
+		if strings.EqualFold(strings.TrimSpace(d.ID), strings.TrimSpace(modelName)) {
+			return true
+		}
+	}
+	for _, m := range payload.Models {
+		if strings.EqualFold(strings.TrimSpace(m.ID), strings.TrimSpace(modelName)) ||
+			strings.EqualFold(strings.TrimSpace(m.Name), strings.TrimSpace(modelName)) ||
+			strings.EqualFold(strings.TrimSpace(m.Model), strings.TrimSpace(modelName)) {
+			return true
+		}
+	}
+	return false
+}
+
+// executeModelProbePhase2 runs strictly with ZERO open DB connections/transactions.
+func executeModelProbePhase2(
+	ctx context.Context,
+	client *http.Client,
+	parsedBase *url.URL,
+	target adminstore.ModelConfigProbeTarget,
+	redactor *adminstore.AuditRedactor,
+) probeOutcome {
+	probeCtx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
+	defer cancel()
+
+	candidates := buildProbeEndpoints(parsedBase, target)
+	started := time.Now()
+	var lastOutcome probeOutcome
+
+	for idx, cand := range candidates {
+		var bodyReader io.Reader
+		if cand.Body != "" {
+			bodyReader = strings.NewReader(cand.Body)
+		}
+		req, err := http.NewRequestWithContext(probeCtx, cand.Method, cand.URL, bodyReader)
+		if err != nil {
+			return probeOutcome{
+				TestStatus: "failed",
+				LatencyMS:  int(time.Since(started).Milliseconds()),
+				Message:    redactor.RedactText("invalid probe request target", false),
+				TestedAt:   time.Now().UTC(),
+			}
+		}
+		req.Header.Set("Accept", "application/json")
+		if cand.Body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if target.PlainAPIKey != "" {
+			if strings.EqualFold(target.Provider, "anthropic") && target.Category == "llm" {
+				req.Header.Set("x-api-key", target.PlainAPIKey)
+				req.Header.Set("anthropic-version", "2023-06-01")
+			} else {
+				req.Header.Set("Authorization", "Bearer "+target.PlainAPIKey)
+			}
+		}
+
+		resp, err := client.Do(req)
+		latencyMS := int(time.Since(started).Milliseconds())
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
+				return probeOutcome{
+					TestStatus: "timeout",
+					LatencyMS:  latencyMS,
+					Message:    "probe timed out after 10s",
+					TestedAt:   time.Now().UTC(),
+				}
+			}
+			sanitized := sanitizeProbeErrorMessage(err, redactor, "upstream probe unreachable")
+			return probeOutcome{
+				TestStatus: "unreachable",
+				LatencyMS:  latencyMS,
+				Message:    fmt.Sprintf("upstream unreachable: %s", sanitized),
+				TestedAt:   time.Now().UTC(),
+			}
+		}
+
+		limitedBody, _ := io.ReadAll(io.LimitReader(resp.Body, modelProbeBodyLimit))
+		_ = resp.Body.Close()
+
+		statusCode := resp.StatusCode
+		matched := catalogContainsModelID(limitedBody, target.ModelName)
+		if statusCode >= 200 && statusCode < 300 {
+			msg := fmt.Sprintf("probe succeeded (HTTP %d)", statusCode)
+			if matched {
+				msg = fmt.Sprintf("probe succeeded and matched model %s (HTTP %d)", redactor.RedactText(target.ModelName, true), statusCode)
+			}
+			return probeOutcome{
+				TestStatus: "success",
+				LatencyMS:  latencyMS,
+				HTTPStatus: &statusCode,
+				Matched:    matched,
+				Message:    msg,
+				TestedAt:   time.Now().UTC(),
+			}
+		}
+
+		// Canonical normalized failure message — NEVER echo raw upstream HTTP body or headers.
+		lastOutcome = probeOutcome{
+			TestStatus: "failed",
+			LatencyMS:  latencyMS,
+			HTTPStatus: &statusCode,
+			Matched:    false,
+			Message:    fmt.Sprintf("upstream returned HTTP %d", statusCode),
+			TestedAt:   time.Now().UTC(),
+		}
+		if (statusCode == http.StatusNotFound || statusCode == http.StatusMethodNotAllowed) && idx+1 < len(candidates) {
+			continue
+		}
+		return lastOutcome
+	}
+
+	return lastOutcome
+}
+
+func buildAdminModelsHandler(
+	cfg config.Config,
+	logger *slog.Logger,
+	authzStore modelConfigAuthzStore,
+	modelStore modelRegistryStore,
+	rawStore interface{},
+) http.HandlerFunc {
+	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		reqPath := r.URL.Path
+		if r.URL.RawPath != "" || strings.Contains(reqPath, "..") {
+			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
+			return
+		}
+
+		// Exact root /api/v1/admin/models
+		if reqPath == modelsCanonicalPath {
+			switch r.Method {
+			case http.MethodGet:
+				if _, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:read", "model_config_read_rejected", ""); !ok {
+					return
+				}
+				cat := strings.TrimSpace(r.URL.Query().Get("category"))
+				items, err := modelStore.ListModelConfigs(r.Context(), cat)
+				if err != nil {
+					var valErr *adminstore.ModelValidationError
+					if errors.As(err, &valErr) && valErr != nil {
+						writeModelErrorJSON(w, http.StatusBadRequest, valErr.Message, valErr.Code, false)
+						return
+					}
+					writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型数据服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+					return
+				}
+				WriteJSON(w, http.StatusOK, "获取成功", map[string]interface{}{
+					"items": items,
+					"total": len(items),
+				})
+			case http.MethodPost:
+				actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_write_rejected", "")
+				if !ok {
+					return
+				}
+				if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, "") {
+					return
+				}
+				var req adminstore.ModelConfigCreateRequest
+				if err := decodeModelJSONBody(r, &req); err != nil {
+					writeModelErrorJSON(w, http.StatusBadRequest, "请求参数不合法", "INVALID_BODY", false)
+					return
+				}
+				item, err := modelStore.CreateModelConfigWithAudit(r.Context(), req, actor.AuditMeta)
+				if err != nil {
+					writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, req.ModelUID, "model_config_create_rejected", err)
+					return
+				}
+				WriteJSON(w, http.StatusCreated, "创建成功", item)
+			default:
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+			}
+			return
+		}
+
+		// Subroutes under /api/v1/admin/models/{model_uid}[/test]
+		if !strings.HasPrefix(reqPath, modelsRoutePrefix) {
+			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
+			return
+		}
+		rest := strings.TrimPrefix(reqPath, modelsRoutePrefix)
+		parts := strings.Split(rest, "/")
+		if len(parts) == 0 || strings.TrimSpace(parts[0]) == "" {
+			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
+			return
+		}
+		modelUID := strings.TrimSpace(parts[0])
+
+		// POST /api/v1/admin/models/{model_uid}/test (3-Phase Non-Blocking Probe)
+		if len(parts) == 2 && parts[1] == "test" {
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+				return
+			}
+			// Phase 1: Auth + Freeze Precheck + Short Non-Locking Read + Decrypt + SSRF Pre-Validation
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_probe_rejected", modelUID)
+			if !ok {
+				return
+			}
+			if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID) {
+				return
+			}
+			target, err := modelStore.GetModelConfigProbeTarget(r.Context(), modelUID)
+			if err != nil {
+				writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID, "model_config_probe_rejected", err)
+				return
+			}
+			var redactor *adminstore.AuditRedactor
+			if rp, ok := modelStore.(modelRequestRedactorProvider); ok && rp != nil {
+				redactor = rp.NewRequestRedactor(target.PlainAPIKey)
+			} else {
+				redactor = (&adminstore.AuditRedactor{}).CloneWithSecrets(target.PlainAPIKey)
+			}
+			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), target.BaseURL, cfg.ModelProbeAllowPrivateHosts)
+			if ssrfErr != nil {
+				if ssrfErrCode == "" {
+					ssrfErrCode = "INVALID_MODEL_BASE_URL"
+				}
+				emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "model_config_probe_rejected", modelUID, ssrfErrCode, "ssrf_or_url_validation_failed", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+				writeModelErrorJSON(w, http.StatusBadRequest, redactor.RedactText(ssrfErr.Error(), false), ssrfErrCode, false)
+				return
+			}
+
+			// Phase 2: Bounded Outbound HTTP Probe (ZERO Open DB Transactions / ZERO Row Locks)
+			probeClient := newSSRFGuardedProbeClient(cfg.ModelProbeAllowPrivateHosts)
+			outcome := executeModelProbePhase2(r.Context(), probeClient, parsedBase, target, redactor)
+
+			// Phase 3: Re-Check Write Freeze + Short Write TX (admin_users -> admin_model_configs FOR UPDATE -> admin_logs -> same_tx ledger)
+			if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID) {
+				return
+			}
+			if _, err := modelStore.RecordModelConfigTestWithAudit(r.Context(), modelUID, adminstore.ModelTestResultUpdate{
+				TestStatus: outcome.TestStatus,
+				LatencyMS:  outcome.LatencyMS,
+				TestedAt:   outcome.TestedAt,
+				HTTPStatus: outcome.HTTPStatus,
+				Matched:    outcome.Matched,
+				Summary:    outcome.Message,
+			}, actor.AuditMeta); err != nil {
+				writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID, "model_config_probe_rejected", err)
+				return
+			}
+
+			WriteJSON(w, http.StatusOK, "连通性探测完成", ModelProbeResultDTO{
+				ModelUID:     target.ModelUID,
+				TestStatus:   outcome.TestStatus,
+				LatencyMS:    outcome.LatencyMS,
+				HTTPStatus:   outcome.HTTPStatus,
+				ModelMatched: outcome.Matched,
+				Message:      redactor.RedactText(outcome.Message, false),
+				TestedAt:     outcome.TestedAt,
+			})
+			return
+		}
+
+		if len(parts) != 1 {
+			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
+			return
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			if _, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:read", "model_config_read_rejected", modelUID); !ok {
+				return
+			}
+			item, err := modelStore.GetModelConfig(r.Context(), modelUID)
+			if err != nil {
+				if errors.Is(err, adminstore.ErrModelNotFound) {
+					writeModelErrorJSON(w, http.StatusNotFound, "模型配置不存在", "MODEL_NOT_FOUND", false)
+					return
+				}
+				writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型数据服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+				return
+			}
+			WriteJSON(w, http.StatusOK, "获取成功", item)
+		case http.MethodPut:
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_write_rejected", modelUID)
+			if !ok {
+				return
+			}
+			if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID) {
+				return
+			}
+			var req adminstore.ModelConfigUpdateRequest
+			if err := decodeModelJSONBody(r, &req); err != nil {
+				writeModelErrorJSON(w, http.StatusBadRequest, "请求参数不合法", "INVALID_BODY", false)
+				return
+			}
+			item, err := modelStore.UpdateModelConfigWithAudit(r.Context(), modelUID, req, actor.AuditMeta)
+			if err != nil {
+				writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID, "model_config_update_rejected", err)
+				return
+			}
+			WriteJSON(w, http.StatusOK, "更新成功", item)
+		case http.MethodDelete:
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_write_rejected", modelUID)
+			if !ok {
+				return
+			}
+			if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID) {
+				return
+			}
+			if err := modelStore.DeleteModelConfigWithAudit(r.Context(), modelUID, actor.AuditMeta); err != nil {
+				writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, modelUID, "model_config_delete_rejected", err)
+				return
+			}
+			WriteJSON(w, http.StatusOK, "删除成功", map[string]interface{}{
+				"model_uid": modelUID,
+				"deleted":   true,
+			})
+		default:
+			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+		}
+	})
+}

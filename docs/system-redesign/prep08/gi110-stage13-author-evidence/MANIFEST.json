@@ -1,0 +1,55 @@
+{
+  "stage": 13,
+  "work_orders": [
+    "GI-WO-110.01",
+    "GI-WO-110.03"
+  ],
+  "created_at_utc": "2026-11-23T17:46:00Z",
+  "git_head": "ff5f5efd997ecab25bc1189c4f426d5ccb869eb9",
+  "files": {
+    "frontend_build.log": {
+      "size_bytes": 3176,
+      "sha256": "bc8765f10491028d39688f6fd7e617a0f779ad909cafc2fc376bd18616184094"
+    },
+    "frontend_node_tests.log": {
+      "size_bytes": 6687,
+      "sha256": "7a8912ba9d091ae64e12e40f76ee2c5c4ede7cfdccd0a9c8ba146d582eda31c5"
+    },
+    "frontend_tsc.log": {
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "go_l2_realpg_all.log": {
+      "size_bytes": 4587,
+      "sha256": "a580c7babafdad6572a2c6dc3a0423f51d14014766890295028cd706cab21f12"
+    },
+    "go_race_offline.log": {
+      "size_bytes": 653,
+      "sha256": "3784c8ddc3e589f236eae235c25c2a6de69a2dcfb6591f35f5b390211b391467"
+    },
+    "live_race_cmd_api_probe.log": {
+      "size_bytes": 533,
+      "sha256": "996ef2f382fdd16f43c8ca0d940d5056fffc07da9217a4488ca7a23114b3e5ca"
+    },
+    "python_internal_routes.log": {
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    "python_rollback_smoke.log": {
+      "size_bytes": 3374,
+      "sha256": "af6498084828d478d102fffa6876fbbe30625cb09fee3eac576071c5f6ae1bcd"
+    },
+    "python_unified_guards.log": {
+      "size_bytes": 74461,
+      "sha256": "538a5735a005f1104f47da5611ca38f4198321206dacbe3e1fe8f102d5d20952"
+    },
+    "worktree_diff_stat.log": {
+      "size_bytes": 1418,
+      "sha256": "d32bbc49e2d3c15716a1638cb41a6d7abf83fb305a4447875a21cda3d8009fe8"
+    },
+    "worktree_git_status.log": {
+      "size_bytes": 1722,
+      "sha256": "a8a19af4886af7649fd16b7dcf721aea98b02b1a8e17f8d4ec3a11520d3a7970"
+    }
+  }
+}

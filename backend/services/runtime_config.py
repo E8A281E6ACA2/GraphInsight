@@ -263,3 +263,86 @@ def get_neo4j_runtime_config() -> Dict[str, str]:
         "password": _first_non_empty(loaded.get("password"), settings.neo4j_password),
         "database": _first_non_empty(loaded.get("database"), getattr(settings, "neo4j_database", "neo4j")),
     }
+def _decrypt_model_registry_api_key(encrypted_value: str, admin_secret_key: str) -> Optional[str]:
+    """Fail-closed AEAD AES-256-GCM decryption matching Go adminstore/model_crypto.go."""
+    token = str(encrypted_value or "").strip()
+    if not token:
+        return ""
+    secret = str(admin_secret_key or "").strip()
+    if not secret or not token.startswith("enc:v1:"):
+        return None
+    payload_b64 = token[len("enc:v1:"):]
+    if not payload_b64:
+        return None
+    try:
+        import base64
+        import hashlib
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        padded = payload_b64 + ("=" * (-len(payload_b64) % 4))
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        if len(raw) < 13:
+            return None
+        nonce, ciphertext = raw[:12], raw[12:]
+        key = hashlib.sha256(
+            f"graphinsight:model-registry:aead:v1:{secret}".encode("utf-8")
+        ).digest()
+        plain = AESGCM(key).decrypt(nonce, ciphertext, None)
+        return plain.decode("utf-8")
+    except Exception:
+        return None
+
+
+def get_registered_default_model(category: str) -> Optional[Dict[str, Any]]:
+    """Return enabled default registered model config for category; fail-closed if encrypted key cannot decrypt."""
+    normalized = str(category or "").strip().lower()
+    if normalized not in {"llm", "embedding", "rerank", "vlm", "asr"}:
+        return None
+    try:
+        import json
+        from sqlalchemy import text
+        from services.runtime_db import get_runtime_db
+
+        db = next(get_runtime_db())
+        try:
+            row = db.execute(
+                text(
+                    """
+                    SELECT model_uid, name, category, provider, base_url, model_name,
+                           api_key_encrypted, extra_config_json
+                    FROM admin_model_configs
+                    WHERE category = :category AND is_default = TRUE AND is_enabled = TRUE
+                    LIMIT 1
+                    """
+                ),
+                {"category": normalized},
+            ).mappings().first()
+            if not row:
+                return None
+            enc_key = str(row.get("api_key_encrypted") or "").strip()
+            secret = str(os.getenv("ADMIN_SECRET_KEY", "") or "").strip()
+            api_key = _decrypt_model_registry_api_key(enc_key, secret)
+            if api_key is None:
+                return None
+            extra: Dict[str, Any] = {}
+            raw_extra = str(row.get("extra_config_json") or "{}").strip() or "{}"
+            try:
+                parsed = json.loads(raw_extra)
+                if isinstance(parsed, dict):
+                    extra = parsed
+            except Exception:
+                extra = {}
+            return {
+                "model_uid": str(row.get("model_uid") or ""),
+                "name": str(row.get("name") or ""),
+                "category": normalized,
+                "provider": str(row.get("provider") or ""),
+                "base_url": str(row.get("base_url") or ""),
+                "model_name": str(row.get("model_name") or ""),
+                "api_key": api_key,
+                "extra_config": extra,
+            }
+        finally:
+            db.close()
+    except Exception:
+        return None

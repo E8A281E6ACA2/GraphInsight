@@ -892,6 +892,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/config", buildAdminConfigHandler(cfg, logger, graphSvc, graphInitErr, guard, asAdminConfigStore(adminStore), modelConnectionSnapshots))
 	mux.HandleFunc("/api/v1/admin/config/", buildAdminConfigHandler(cfg, logger, graphSvc, graphInitErr, guard, asAdminConfigStore(adminStore), modelConnectionSnapshots))
 
+	modelsHandler := buildAdminModelsHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/models", modelsHandler)
+	mux.HandleFunc("/api/v1/admin/models/", modelsHandler)
+
 	mux.HandleFunc("/api/v1/admin/logs", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/logs/", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))
 

@@ -3,25 +3,27 @@
  */
 import React, { useState } from 'react';
 import {
+  Alert,
   Card,
   CardContent,
+  IconButton,
+  InputAdornment,
+  Link,
+  Stack,
   TextField,
   Typography,
-  Alert,
-  Link,
-  InputAdornment,
-  IconButton,
-  Stack,
 } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { authApi } from '../../services/adminService';
 import AdminAuthLayout from '../../components/Admin/AdminAuthLayout';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
+import { useI18n } from '../../i18n';
+import { authApi } from '../../services/adminService';
 import { getErrorMessage } from '../../utils/errorMessage';
 
 const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -88,7 +90,7 @@ const RegisterPage: React.FC = () => {
   };
 
   return (
-    <AdminAuthLayout title="创建管理员账号" subtitle="注册后自动成为超级管理员">
+    <AdminAuthLayout title={t('auth.register.title')} subtitle={t('auth.register.subtitle')}>
       <Card>
         <CardContent sx={{ p: 4 }}>
           {error && (
@@ -101,7 +103,7 @@ const RegisterPage: React.FC = () => {
             <Alert severity="success" sx={{ mb: 2 }}>
               {success}
               <br />
-              <Typography variant="caption">3秒后自动跳转到登录页...</Typography>
+              <Typography variant="caption">{t('auth.register.redirecting')}</Typography>
             </Alert>
           )}
 
@@ -109,7 +111,7 @@ const RegisterPage: React.FC = () => {
             <Stack spacing={2}>
               <TextField
                 fullWidth
-                label="邮箱"
+                label={t('auth.register.email')}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -117,22 +119,26 @@ const RegisterPage: React.FC = () => {
                 autoFocus
                 disabled={loading || !!success}
                 placeholder="your@email.com"
-                helperText="使用邮箱作为登录账号"
+                helperText={t('auth.register.emailHelp')}
               />
 
               <TextField
                 fullWidth
-                label="密码"
+                label={t('auth.register.password')}
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 disabled={loading || !!success}
-                helperText="至少8位，必须包含字母和数字"
+                helperText={t('auth.register.passwordHelp')}
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
+                      <IconButton
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        edge="end"
+                        aria-label={showPassword ? t('auth.login.hidePassword') : t('auth.login.showPassword')}
+                      >
                         {showPassword ? <VisibilityOff /> : <Visibility />}
                       </IconButton>
                     </InputAdornment>
@@ -142,17 +148,21 @@ const RegisterPage: React.FC = () => {
 
               <TextField
                 fullWidth
-                label="确认密码"
+                label={t('auth.register.confirmPassword')}
                 type={showConfirmPassword ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
                 disabled={loading || !!success}
-                helperText="请再次输入密码"
+                helperText={t('auth.register.confirmPasswordHelp')}
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      <IconButton onClick={() => setShowConfirmPassword(!showConfirmPassword)} edge="end">
+                      <IconButton
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        edge="end"
+                        aria-label={showConfirmPassword ? t('auth.login.hidePassword') : t('auth.login.showPassword')}
+                      >
                         {showConfirmPassword ? <VisibilityOff /> : <Visibility />}
                       </IconButton>
                     </InputAdornment>
@@ -168,14 +178,14 @@ const RegisterPage: React.FC = () => {
                 loading={loading}
                 disabled={loading || !!success}
                 sx={{ py: 1.2 }}
-                label="立即注册"
-                loadingLabel="注册中..."
+                label={t('auth.register.submit')}
+                loadingLabel={t('auth.register.submitting')}
               />
 
               <Typography variant="body2" color="text.secondary" align="center">
-                已有账号？{' '}
-                <Link component="button" variant="body2" onClick={() => navigate('/admin/login')}>
-                  立即登录
+                {t('auth.register.hasAccount')}{' '}
+                <Link component="button" type="button" variant="body2" onClick={() => navigate('/admin/login')}>
+                  {t('auth.register.goLogin')}
                 </Link>
               </Typography>
             </Stack>

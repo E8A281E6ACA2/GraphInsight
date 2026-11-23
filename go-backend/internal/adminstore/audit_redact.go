@@ -123,6 +123,37 @@ func (r *AuditRedactor) UnregisterSecret(raw string) {
 	delete(r.secrets, trimmed)
 }
 
+// CloneWithSecrets builds a fresh request-scoped ephemeral redactor from r's secret snapshot
+// plus any request-specific secrets, avoiding cross-goroutine eviction on a shared singleton.
+func (r *AuditRedactor) CloneWithSecrets(secrets ...string) *AuditRedactor {
+	cloned := NewAuditRedactor()
+	if r != nil {
+		for _, existing := range r.snapshotSecrets() {
+			cloned.registerEphemeralSecret(existing)
+		}
+	}
+	for _, extra := range secrets {
+		cloned.registerEphemeralSecret(extra)
+	}
+	return cloned
+}
+
+func (r *AuditRedactor) registerEphemeralSecret(raw string) {
+	if r == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 4 || trimmed == "your-secret-key-change-in-production" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.secrets == nil {
+		r.secrets = make(map[string]struct{})
+	}
+	r.secrets[trimmed] = struct{}{}
+}
+
 func (r *AuditRedactor) snapshotSecrets() []string {
 	if r == nil {
 		return nil
@@ -306,4 +337,11 @@ func (r *AuditRedactor) RedactBusinessAuditRequest(req *BusinessAuditRequest) {
 	req.ResourceID = r.redactPtr(req.ResourceID, true, 100)
 	req.ErrorMessage = r.redactPtr(req.ErrorMessage, false, 2000)
 	req.Details = r.RedactDetails(req.Details)
+}
+
+func (c *Client) NewRequestRedactor(secrets ...string) *AuditRedactor {
+	if c == nil {
+		return (&AuditRedactor{}).CloneWithSecrets(secrets...)
+	}
+	return c.Redactor().CloneWithSecrets(secrets...)
 }

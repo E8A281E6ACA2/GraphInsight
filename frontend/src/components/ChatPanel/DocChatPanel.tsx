@@ -573,7 +573,7 @@ export function DocChatPanel() {
         overflow: 'hidden',
         minWidth: 0,
         bgcolor: 'background.paper',
-        fontFamily: '"Space Grotesk", "Noto Sans SC", sans-serif',
+        fontFamily: '"Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", system-ui, sans-serif',
         borderRight: `1px solid ${theme.palette.divider}`,
       })}
     >

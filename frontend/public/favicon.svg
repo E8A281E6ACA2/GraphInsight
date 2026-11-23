@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="giBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f1f2d"/>
+      <stop offset="100%" stop-color="#1b7f79"/>
+    </linearGradient>
+    <linearGradient id="giNode" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3aa49e"/>
+      <stop offset="100%" stop-color="#f2b705"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#giBg)"/>
+  <line x1="32" y1="32" x2="18" y2="20" stroke="#94e2dc" stroke-width="3" stroke-linecap="round"/>
+  <line x1="32" y1="32" x2="47" y2="19" stroke="#94e2dc" stroke-width="3" stroke-linecap="round"/>
+  <line x1="32" y1="32" x2="19" y2="46" stroke="#94e2dc" stroke-width="3" stroke-linecap="round"/>
+  <line x1="32" y1="32" x2="46" y2="45" stroke="#f2b705" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="18" cy="20" r="5" fill="#ffffff"/>
+  <circle cx="47" cy="19" r="5" fill="#3aa49e"/>
+  <circle cx="19" cy="46" r="5" fill="#3aa49e"/>
+  <circle cx="46" cy="45" r="5.5" fill="#f2b705"/>
+  <circle cx="32" cy="32" r="8.5" fill="url(#giNode)" stroke="#ffffff" stroke-width="2.5"/>
+</svg>

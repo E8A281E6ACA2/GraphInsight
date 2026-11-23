@@ -152,3 +152,14 @@ func TestLoadDefaultsInternalAuthConfig(t *testing.T) {
 		t.Fatalf("expected clamped bounds (60,60,10), got (%d,%d,%d)", bounded.InternalDelegationTTLSeconds, bounded.InternalDelegationMaxTTLSeconds, bounded.InternalClockSkewSeconds)
 	}
 }
+
+func TestLoadModelProbeAllowPrivateHosts(t *testing.T) {
+	t.Setenv("MODEL_PROBE_ALLOW_PRIVATE_HOSTS", "")
+	if cfg := Load(); cfg.ModelProbeAllowPrivateHosts {
+		t.Fatalf("expected ModelProbeAllowPrivateHosts default false")
+	}
+	t.Setenv("MODEL_PROBE_ALLOW_PRIVATE_HOSTS", "true")
+	if cfg := Load(); !cfg.ModelProbeAllowPrivateHosts {
+		t.Fatalf("expected ModelProbeAllowPrivateHosts=true when env is true")
+	}
+}

@@ -7,6 +7,8 @@ import { getPreferredAdminHome } from './utils/adminAuth';
 import { AppLayout } from './components/Layout/AppLayout';
 import { AdminShell } from './components/Admin/AdminLayout';
 import { LoadingState } from './components/Loading/AppleSpinner';
+import { CommandPalette } from './components/Layout/CommandPalette';
+import { LocaleProvider } from './i18n';
 
 const DocChatPanel = lazy(() => import('./components/ChatPanel/DocChatPanel').then((mod) => ({ default: mod.DocChatPanel })));
 const MainWorkspace = lazy(() => import('./components/Workspace/MainWorkspace').then((mod) => ({ default: mod.MainWorkspace })));
@@ -27,6 +29,7 @@ const UsersPage = lazy(() => import('./pages/Admin/UsersPage'));
 const JobsPage = lazy(() => import('./pages/Admin/JobsPage'));
 const QATracesPage = lazy(() => import('./pages/Admin/QATracesPage'));
 const KnowledgeBasePage = lazy(() => import('./pages/Admin/KnowledgeBasePage'));
+const ModelsPage = lazy(() => import('./pages/Admin/ModelsPage'));
 
 const PanelLoading = ({ label }: { label: string }) => (
   <LoadingState label={label} minHeight="100%" size={38} sx={{ bgcolor: '#f8fafc' }} />
@@ -212,7 +215,9 @@ function App() {
   const session = { isChecking, isAuthenticated };
 
   return (
-    <Routes>
+    <LocaleProvider>
+      {isAuthenticated && <CommandPalette />}
+      <Routes>
       <Route path="/" element={<HomeRedirect session={session} />} />
       <Route path="/login" element={<Navigate to="/admin/login" replace />} />
       <Route path="/register" element={<Navigate to="/admin/register" replace />} />
@@ -256,11 +261,13 @@ function App() {
         <Route path="rbac" element={<RbacPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="knowledge-base" element={<KnowledgeBasePage />} />
+        <Route path="models" element={<ModelsPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="qa-traces" element={<QATracesPage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
-    </Routes>
+      </Routes>
+    </LocaleProvider>
   );
 }
 

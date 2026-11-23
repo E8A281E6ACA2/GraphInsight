@@ -3,61 +3,74 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Card,
   CardContent,
-  TextField,
-  Typography,
-  Alert,
+  IconButton,
+  InputAdornment,
   Link,
   Stack,
+  TextField,
+  Typography,
 } from '@mui/material';
+import { Visibility, VisibilityOff } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
-import { authApi } from '../../services/adminService';
 import AdminAuthLayout from '../../components/Admin/AdminAuthLayout';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
-import { getErrorMessage } from '../../utils/errorMessage';
+import { useI18n } from '../../i18n';
+import { authApi } from '../../services/adminService';
 import { getAdminSessionEpoch, getPreferredAdminHome } from '../../utils/adminAuth';
+import { getErrorMessage } from '../../utils/errorMessage';
 
 const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const pending = useRef(false);
- const mounted = useRef(false);
- useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
- const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
- if (pending.current || !email.trim() || !password.trim()) return;
- pending.current = true;
- const epoch = getAdminSessionEpoch();
+    if (pending.current || !email.trim() || !password.trim()) return;
+    pending.current = true;
+    const epoch = getAdminSessionEpoch();
     setError('');
     setLoading(true);
 
     try {
       await authApi.login({ username: email, password }, () => mounted.current);
- if (!mounted.current) return;
+      if (!mounted.current) return;
       navigate(getPreferredAdminHome());
     } catch (err: unknown) {
       if (!mounted.current || epoch !== getAdminSessionEpoch()) return;
-      setError(getErrorMessage(err, '登录失败，请检查邮箱和密码'));
+      setError(getErrorMessage(err, t('auth.login.failed')));
     } finally {
       pending.current = false;
- if (mounted.current) setLoading(false);
+      if (mounted.current) setLoading(false);
     }
   };
 
   return (
-    <AdminAuthLayout title="GraphInsight 管理控制台" subtitle="企业级知识图谱运营中枢">
+    <AdminAuthLayout title={t('auth.login.title')} subtitle={t('auth.login.subtitle')}>
       <Card>
         <CardContent sx={{ p: 4 }}>
-          <Stack spacing={2}>
-            <Typography variant="h5">欢迎回来</Typography>
+          <Stack spacing={1}>
+            <Typography variant="h5" fontWeight={700}>
+              {t('auth.login.cardTitle')}
+            </Typography>
             <Typography variant="body2" color="text.secondary">
-              请使用管理员邮箱登录继续管理
+              {t('auth.login.cardSubtitle')}
             </Typography>
           </Stack>
 
@@ -68,10 +81,10 @@ const LoginPage: React.FC = () => {
           )}
 
           <form onSubmit={handleLogin}>
-            <Stack spacing={2} sx={{ mt: 3 }}>
+            <Stack spacing={2.25} sx={{ mt: 3 }}>
               <TextField
                 fullWidth
-                label="邮箱"
+                label={t('auth.login.email')}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -81,11 +94,24 @@ const LoginPage: React.FC = () => {
               />
               <TextField
                 fullWidth
-                label="密码"
-                type="password"
+                label={t('auth.login.password')}
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        edge="end"
+                        aria-label={showPassword ? t('auth.login.hidePassword') : t('auth.login.showPassword')}
+                      >
+                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
               />
               <AdminLoadingButton
                 fullWidth
@@ -95,13 +121,13 @@ const LoginPage: React.FC = () => {
                 loading={loading}
                 disabled={loading}
                 sx={{ py: 1.2 }}
-                label="登录控制台"
-                loadingLabel="登录中..."
+                label={t('auth.login.submit')}
+                loadingLabel={t('auth.login.submitting')}
               />
               <Typography variant="body2" color="text.secondary" align="center">
-                还没有账号？{' '}
-                <Link component="button" variant="body2" onClick={() => navigate('/admin/register')}>
-                  立即注册
+                {t('auth.login.noAccount')}{' '}
+                <Link component="button" type="button" variant="body2" onClick={() => navigate('/admin/register')}>
+                  {t('auth.login.goRegister')}
                 </Link>
               </Typography>
             </Stack>

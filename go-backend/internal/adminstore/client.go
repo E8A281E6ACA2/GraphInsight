@@ -24,6 +24,7 @@ type Client struct {
 	opsWriteFreezeCheckEnabled bool
 	auditMu             sync.Mutex
 	auditRuntimePtr     *auditRuntimeState
+	adminSecretKey      string
 }
 
 type permissionBinding struct {
@@ -141,9 +142,17 @@ func New(cfg config.Config) (*Client, error) {
 		rbacEnabled:         cfg.RBACEnable,
 		failOpenWhenUnbound:        cfg.RBACFailOpenWhenUnbound,
 		opsWriteFreezeCheckEnabled: cfg.OpsWriteFreezeCheckEnabled,
+		adminSecretKey:             strings.TrimSpace(cfg.AdminSecretKey),
 	}
 	client.initAuditFromConfig(cfg)
 	return client, nil
+}
+
+func (c *Client) SetAdminSecretKey(secret string) {
+	if c == nil {
+		return
+	}
+	c.adminSecretKey = strings.TrimSpace(secret)
 }
 
 func (c *Client) CheckHealth(ctx context.Context) error {

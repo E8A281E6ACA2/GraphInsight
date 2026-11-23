@@ -1,0 +1,56 @@
+{
+  "stage": 13,
+  "role": "independent_qa",
+  "work_orders": [
+    "GI-WO-110.01",
+    "GI-WO-110.03"
+  ],
+  "created_at_utc": "2026-11-23T17:55:57Z",
+  "git_head": "ff5f5efd997ecab25bc1189c4f426d5ccb869eb9",
+  "files": {
+    "qa_frontend_build.log": {
+      "size_bytes": 3176,
+      "sha256": "009b371dc49bbfd4dd34de1abe197f5698adcbc6d31cfbe328e49d9d48a3ab5e"
+    },
+    "qa_frontend_node_tests.log": {
+      "size_bytes": 6691,
+      "sha256": "4839fe9ee7a15c9531451ad8855a4f5d23ea4690d39a1651fe6d1ced816c5756"
+    },
+    "qa_frontend_tsc.log": {
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "qa_frozen_files_drift.log": {
+      "size_bytes": 715,
+      "sha256": "7311288ed86c6efa49b9b799f58fcc3e0f96d733762d98a3627f1cc939e5616c"
+    },
+    "qa_go_race_offline.log": {
+      "size_bytes": 653,
+      "sha256": "c37d2b7fc565a15212f83b176d76994a1ace1c21fd1a62558f98c73a9471da44"
+    },
+    "qa_post_cleanup_absence.log": {
+      "size_bytes": 194,
+      "sha256": "29950776193618172c4b7fe411fd8344469e8da9fae7b2216d8f35a91683691e"
+    },
+    "qa_python_internal_routes.log": {
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    "qa_python_rollback_smoke.log": {
+      "size_bytes": 3374,
+      "sha256": "695b87e73acdd5c5e45e251c62dbf0c39c535d2575ffee94e2addecd96ad80c5"
+    },
+    "qa_python_unified_guards.log": {
+      "size_bytes": 74462,
+      "sha256": "e04ed24b964c399d1fbe079ad83f2d51dab364fc68bf23ffdb204469cb266ba5"
+    },
+    "qa_worktree_diff_stat.log": {
+      "size_bytes": 1418,
+      "sha256": "d32bbc49e2d3c15716a1638cb41a6d7abf83fb305a4447875a21cda3d8009fe8"
+    },
+    "qa_worktree_git_status.log": {
+      "size_bytes": 1722,
+      "sha256": "a8a19af4886af7649fd16b7dcf721aea98b02b1a8e17f8d4ec3a11520d3a7970"
+    }
+  }
+}

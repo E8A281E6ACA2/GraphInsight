@@ -2,6 +2,8 @@ import React, { useCallback, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Box,
+  Button,
+  Chip,
   CssBaseline,
   Drawer,
   IconButton,
@@ -13,28 +15,32 @@ import {
   Toolbar,
   Typography,
   useMediaQuery,
-  Button,
 } from '@mui/material';
 import {
   Analytics,
   Dashboard,
   Description,
-  Folder,
   FactCheck,
+  Folder,
   Hub,
+  Language,
+  Logout,
   ManageSearch,
+  Memory,
+  Menu as MenuIcon,
   MonitorHeart,
   Person,
+  Search as SearchIcon,
   Settings,
   Shield,
   WorkHistory,
-  Menu as MenuIcon,
-  Logout,
 } from '@mui/icons-material';
 import { ThemeProvider } from '@mui/material/styles';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useI18n } from '../../i18n';
 import { logoutAdminSession } from '../../services/adminSession';
 import { adminTheme } from '../../theme/adminTheme';
+import { dispatchOpenCommandPalette } from '../Layout/CommandPalette';
 import '../../styles/adminTheme.css';
 
 type AdminLayoutProps = {
@@ -44,7 +50,7 @@ type AdminLayoutProps = {
   children: ReactNode;
 };
 
-const drawerWidth = 260;
+const drawerWidth = 264;
 
 type AdminFrameControls = {
   isMobile: boolean;
@@ -70,31 +76,90 @@ const AdminPageChrome: React.FC<AdminLayoutProps & { controls: AdminFrameControl
   actions,
   children,
   controls,
-}) => (
-  <Box sx={{ flexGrow: 1, minWidth: 0, px: { xs: 2, md: 5 }, pt: 4, pb: { xs: 8, md: 10 } }}>
-    <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 4 }}>
-      {controls.isMobile && (
-        <IconButton onClick={controls.openMobileNav}>
-          <MenuIcon />
-        </IconButton>
-      )}
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="h4">{title}</Typography>
-        {subtitle && (
-          <Typography variant="body2" color="text.secondary">
-            {subtitle}
-          </Typography>
-        )}
-      </Box>
-      {actions}
-    </Stack>
-    {children}
-  </Box>
-);
+}) => {
+  const { locale, toggleLocale, t } = useI18n();
+  const navigate = useNavigate();
+
+  return (
+    <Box sx={{ flexGrow: 1, minWidth: 0, px: { xs: 2, md: 5 }, pt: 3.5, pb: { xs: 8, md: 10 } }}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        alignItems={{ xs: 'stretch', sm: 'center' }}
+        justifyContent="space-between"
+        spacing={2}
+        sx={{ mb: 3.5 }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0, flex: 1 }}>
+          {controls.isMobile && (
+            <IconButton onClick={controls.openMobileNav} aria-label="open-admin-drawer">
+              <MenuIcon />
+            </IconButton>
+          )}
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="h4">{title}</Typography>
+            {subtitle && (
+              <Typography variant="body2" color="text.secondary">
+                {subtitle}
+              </Typography>
+            )}
+          </Box>
+        </Stack>
+
+        <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<SearchIcon />}
+            endIcon={<Chip label="Ctrl+K" size="small" sx={{ height: 20, fontSize: '0.68rem' }} />}
+            onClick={dispatchOpenCommandPalette}
+            sx={{
+              bgcolor: 'rgba(255, 255, 255, 0.86)',
+              borderColor: 'rgba(15, 31, 45, 0.16)',
+              color: 'text.primary',
+            }}
+          >
+            {t('nav.quickSearch')}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<Language />}
+            onClick={toggleLocale}
+            aria-label={`admin-locale-${locale}`}
+            sx={{
+              bgcolor: 'rgba(255, 255, 255, 0.86)',
+              borderColor: 'rgba(15, 31, 45, 0.16)',
+              color: 'text.primary',
+            }}
+          >
+            {t('locale.switchLabel')}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<Hub />}
+            onClick={() => navigate('/workspace')}
+            sx={{
+              display: { xs: 'none', lg: 'inline-flex' },
+              bgcolor: 'rgba(255, 255, 255, 0.86)',
+              borderColor: 'rgba(27, 127, 121, 0.28)',
+              color: 'primary.dark',
+            }}
+          >
+            {t('nav.item.workspace')}
+          </Button>
+          {actions}
+        </Stack>
+      </Stack>
+      {children}
+    </Box>
+  );
+};
 
 const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useI18n();
   const isMobile = useMediaQuery(adminTheme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const openMobileNav = useCallback(() => setMobileOpen(true), []);
@@ -103,43 +168,44 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
   const navGroups = useMemo<AdminNavGroup[]>(
     () => [
       {
-        label: '总览',
+        label: t('nav.group.overview'),
         items: [
-          { label: '仪表盘', icon: <Dashboard />, path: '/admin/dashboard' },
-          { label: '图谱工作台', icon: <Hub />, path: '/workspace' },
+          { label: t('nav.item.dashboard'), icon: <Dashboard />, path: '/admin/dashboard' },
+          { label: t('nav.item.workspace'), icon: <Hub />, path: '/workspace' },
         ],
       },
       {
-        label: '知识库运营',
+        label: t('nav.group.knowledgeAndModels'),
         items: [
-          { label: '知识库治理', icon: <Folder />, path: '/admin/knowledge-base' },
-          { label: '任务中心', icon: <WorkHistory />, path: '/admin/jobs' },
+          { label: t('nav.item.knowledgeBase'), icon: <Folder />, path: '/admin/knowledge-base' },
+          { label: t('nav.item.models'), icon: <Memory />, path: '/admin/models' },
+          { label: t('nav.item.jobs'), icon: <WorkHistory />, path: '/admin/jobs' },
         ],
       },
       {
-        label: '问答与模型',
+        label: t('nav.group.opsAndQa'),
         items: [
-          { label: '问答追踪', icon: <ManageSearch />, path: '/admin/qa-traces' },
-          { label: '配置中心', icon: <Settings />, path: '/admin/config' },
+          { label: t('nav.item.qaTraces'), icon: <ManageSearch />, path: '/admin/qa-traces' },
+          { label: t('nav.item.config'), icon: <Settings />, path: '/admin/config' },
         ],
       },
       {
-        label: '观测与审计',
+        label: t('nav.group.observability'),
         items: [
-          { label: '系统监控', icon: <MonitorHeart />, path: '/admin/monitor' },
-          { label: '日志审计', icon: <FactCheck />, path: '/admin/logs' },
-          { label: '数据分析', icon: <Analytics />, path: '/admin/analytics' },
+          { label: t('nav.item.monitor'), icon: <MonitorHeart />, path: '/admin/monitor' },
+          { label: t('nav.item.logs'), icon: <FactCheck />, path: '/admin/logs' },
+          { label: t('nav.item.analytics'), icon: <Analytics />, path: '/admin/analytics' },
         ],
       },
       {
-        label: '组织安全',
+        label: t('nav.group.security'),
         items: [
-          { label: '权限管理', icon: <Shield />, path: '/admin/rbac' },
-          { label: '用户管理', icon: <Person />, path: '/admin/users' },
+          { label: t('nav.item.rbac'), icon: <Shield />, path: '/admin/rbac' },
+          { label: t('nav.item.users'), icon: <Person />, path: '/admin/users' },
         ],
       },
     ],
-    []
+    [t]
   );
 
   const handleNavigate = (path: string) => {
@@ -152,7 +218,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
   };
 
   const handleLogout = () => {
- void logoutAdminSession();
+    void logoutAdminSession();
     navigate('/admin/login', { replace: true });
     if (isMobile) {
       setMobileOpen(false);
@@ -161,13 +227,16 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
 
   const drawer = (
     <Stack sx={{ height: '100%', px: 2, py: 3 }}>
-      <Stack spacing={0.5} sx={{ mb: 3 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}>
-          GraphInsight
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Control Plane
-        </Typography>
+      <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 3 }}>
+        <Box component="img" src="/icon.png" alt="GraphInsight" sx={{ width: 34, height: 34, borderRadius: 1.75 }} />
+        <Box>
+          <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.15 }}>
+            {t('brand.name')}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {t('brand.controlPlane')}
+          </Typography>
+        </Box>
       </Stack>
 
       <List sx={{ flex: 1, py: 0 }}>
@@ -223,7 +292,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           <ListItemIcon sx={{ minWidth: 40 }}>
             <Person />
           </ListItemIcon>
-          <ListItemText primary="个人设置" secondary="账号与安全" />
+          <ListItemText primary={t('nav.item.profile')} secondary={t('nav.item.profileSub')} />
         </ListItemButton>
         <ListItemButton
           onClick={() => handleNavigate('/workspace')}
@@ -232,7 +301,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           <ListItemIcon sx={{ minWidth: 40 }}>
             <Description />
           </ListItemIcon>
-          <ListItemText primary="打开工作台" secondary="图谱主界面" />
+          <ListItemText primary={t('nav.item.workspaceOpen')} secondary={t('nav.item.workspaceOpenSub')} />
         </ListItemButton>
         <Button
           variant="outlined"
@@ -246,7 +315,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
             py: 1.2,
           }}
         >
-          退出登录
+          {t('nav.logout')}
         </Button>
       </Stack>
     </Stack>
@@ -306,16 +375,20 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, actions, chi
   }
 
   return (
-    <ThemeProvider theme={adminTheme}>
-      <CssBaseline />
-      <AdminFrame>
+    <AdminShell>
+      <AdminShellControlsContext.Consumer>
         {(controls) => (
-          <AdminPageChrome title={title} subtitle={subtitle} actions={actions} controls={controls}>
+          <AdminPageChrome
+            title={title}
+            subtitle={subtitle}
+            actions={actions}
+            controls={controls || { isMobile: false, openMobileNav: () => {} }}
+          >
             {children}
           </AdminPageChrome>
         )}
-      </AdminFrame>
-    </ThemeProvider>
+      </AdminShellControlsContext.Consumer>
+    </AdminShell>
   );
 };
 

@@ -71,6 +71,7 @@ type Config struct {
 	GenerationDrainTimeoutSeconds int
 	DrainLeaseNodeID              string
 	OpsWriteFreezeCheckEnabled    bool
+	ModelProbeAllowPrivateHosts   bool
 }
 
 func Load() Config {
@@ -147,6 +148,7 @@ func Load() Config {
 		GenerationDrainTimeoutSeconds: positiveIntDefault(envIntOrDefault("GENERATION_DRAIN_TIMEOUT_SECONDS", 15), 15),
 		DrainLeaseNodeID:              defaultDrainNodeID(),
 		OpsWriteFreezeCheckEnabled:    envBoolOrDefault("OPS_WRITE_FREEZE_CHECK_ENABLED", false),
+		ModelProbeAllowPrivateHosts:   envBoolOrDefault("MODEL_PROBE_ALLOW_PRIVATE_HOSTS", false),
 	}
 }
 

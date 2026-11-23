@@ -1,15 +1,20 @@
-import { AppBar, Toolbar, Typography, IconButton, Box, Tooltip, Button } from '@mui/material';
+import { AppBar, Box, Button, Chip, IconButton, Toolbar, Tooltip, Typography } from '@mui/material';
 import {
   Brightness4 as DarkModeIcon,
   Brightness7 as LightModeIcon,
+  Dashboard as DashboardIcon,
   FileDownload as ExportIcon,
   Help as HelpIcon,
-  Dashboard as DashboardIcon,
+  Language as LanguageIcon,
+  Memory as MemoryIcon,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
+import logoSvg from '../../assets/images/logo.svg';
+import { useI18n } from '../../i18n';
 import { useGraphStore } from '../../store/graphStore';
 import { KnowledgeBaseSelector } from '../Workspace/KnowledgeBaseSelector';
-import logoSvg from '../../assets/images/logo.svg';
+import { dispatchOpenCommandPalette } from './CommandPalette';
 
 interface TopBarProps {
   onExportClick?: () => void;
@@ -17,13 +22,13 @@ interface TopBarProps {
 
 export function TopBar({ onExportClick }: TopBarProps) {
   const navigate = useNavigate();
+  const { locale, toggleLocale, t } = useI18n();
   const isDarkMode = useGraphStore((state) => state.isDarkMode);
   const toggleTheme = useGraphStore((state) => state.toggleTheme);
 
   return (
     <AppBar position="static" elevation={1}>
       <Toolbar>
-        {/* Logo 和标题 */}
         <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
           <img
             src={logoSvg}
@@ -31,14 +36,14 @@ export function TopBar({ onExportClick }: TopBarProps) {
             style={{ height: 32, marginRight: 8 }}
           />
           <Typography variant="h6" component="div" sx={{ fontWeight: 600, flexShrink: 0 }}>
-            GraphInsight
+            {t('brand.name')}
           </Typography>
           <Typography
             variant="body2"
             sx={{
               ml: 1.5,
               opacity: 0.8,
-              display: { xs: 'none', md: 'block' },
+              display: { xs: 'none', lg: 'block' },
               fontSize: '0.875rem',
               fontWeight: 400,
               minWidth: 0,
@@ -47,14 +52,54 @@ export function TopBar({ onExportClick }: TopBarProps) {
               whiteSpace: 'nowrap',
             }}
           >
-            农业多模态知识图谱可视化分析系统
+            {t('nav.workspaceSubtitle')}
           </Typography>
         </Box>
 
-        {/* 操作按钮 */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0, minWidth: 0 }}>
-          {/* workspace 知识库选择器（M4-R1 步骤 3：所有业务调用按 activeKbId 作用域发起） */}
           <KnowledgeBaseSelector />
+
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<SearchIcon />}
+            endIcon={<Chip label="Ctrl+K" size="small" sx={{ height: 20, fontSize: '0.68rem' }} />}
+            onClick={dispatchOpenCommandPalette}
+            sx={{
+              display: { xs: 'none', md: 'inline-flex' },
+              borderColor: 'rgba(15, 31, 45, 0.24)',
+              color: 'text.primary',
+              bgcolor: 'background.paper',
+            }}
+          >
+            {t('nav.quickSearch')}
+          </Button>
+          <Tooltip title={`${t('nav.quickSearch')} (Ctrl+K)`}>
+            <IconButton
+              color="inherit"
+              size="large"
+              onClick={dispatchOpenCommandPalette}
+              sx={{ display: { xs: 'inline-flex', md: 'none' } }}
+            >
+              <SearchIcon />
+            </IconButton>
+          </Tooltip>
+
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<MemoryIcon />}
+            onClick={() => navigate('/admin/models')}
+            sx={{
+              display: { xs: 'none', md: 'inline-flex' },
+              borderColor: 'rgba(27, 127, 121, 0.35)',
+              color: 'text.primary',
+              bgcolor: 'background.paper',
+            }}
+          >
+            {t('nav.item.models')}
+          </Button>
+
           <Button
             variant="outlined"
             color="inherit"
@@ -71,9 +116,9 @@ export function TopBar({ onExportClick }: TopBarProps) {
               },
             }}
           >
-            管理后台
+            {t('nav.adminConsole')}
           </Button>
-          <Tooltip title="管理后台">
+          <Tooltip title={t('nav.adminConsole')}>
             <IconButton
               color="inherit"
               size="large"
@@ -83,19 +128,26 @@ export function TopBar({ onExportClick }: TopBarProps) {
               <DashboardIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="导出">
+
+          <Tooltip title={`Switch Language (${locale})`}>
+            <IconButton color="inherit" size="large" onClick={toggleLocale} aria-label={`topbar-locale-${locale}`}>
+              <LanguageIcon />
+            </IconButton>
+          </Tooltip>
+
+          <Tooltip title={t('nav.export')}>
             <IconButton color="inherit" size="large" onClick={onExportClick}>
               <ExportIcon />
             </IconButton>
           </Tooltip>
 
-          <Tooltip title={isDarkMode ? '切换到浅色模式' : '切换到深色模式'}>
+          <Tooltip title={isDarkMode ? t('nav.themeToLight') : t('nav.themeToDark')}>
             <IconButton color="inherit" onClick={toggleTheme} size="large">
               {isDarkMode ? <LightModeIcon /> : <DarkModeIcon />}
             </IconButton>
           </Tooltip>
 
-          <Tooltip title="帮助">
+          <Tooltip title={t('nav.help')}>
             <IconButton color="inherit" size="large">
               <HelpIcon />
             </IconButton>

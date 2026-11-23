@@ -1,0 +1,686 @@
+{
+  "schema_version": "1.0.0",
+  "roadmap_id": "GI-B09-B11-WEKNORA-PARITY-20261124",
+  "generated_at_utc": "2026-11-23T15:30:00Z",
+  "baseline_commit": "ff5f5efd997ecab25bc1189c4f426d5ccb869eb9",
+  "baseline_short": "ff5f5ef",
+  "reference_product_parity": "WeKnora 0.9.0 + GraphInsight Graph-Native (Neo4j + Milvus v3 + PG16)",
+  "scope_alignment": {
+    "completed_baseline": "B01-B08 (Stage 2-12, 30/30 unified guards, 16/16 rollback smoke, 9/9 Go -race, 22/22 frontend + 0/0/0 tsc)",
+    "deferred_backlog_absorbed": {
+      "B09": "Storage provider allowlist policy (N-075) -> absorbed into GI-WO-110.04 & GI-WO-120.03",
+      "B10": "Embed origin allowlist & HTTP CSP headers (N-075) -> absorbed into GI-WO-130.01",
+      "B11": "Exact text chunk overlap merge AppendWithExactOverlap (N-080) -> absorbed into GI-WO-120.03"
+    }
+  },
+  "immutable_baseline_anchors": {
+    "stage2_4_frozen_files": [
+      "go-backend/internal/adminstore/config_offline_reader.go",
+      "go-backend/internal/adminstore/config_authz_facts.go",
+      "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "go-backend/internal/adminstore/client_test.go",
+      "frontend/tests/identity-client-offline.test.cjs",
+      "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "go-backend/internal/adminstore/configs.go",
+      "go-backend/internal/adminstore/rbac_seed.go"
+    ],
+    "python_internal_routes_current": [
+      "/api/internal/docqa",
+      "/api/internal/docqa/deep-research",
+      "/api/internal/docqa/health",
+      "/api/internal/docqa/retrieval-diagnostics",
+      "/api/internal/nl2cypher",
+      "/api/internal/vector/delete-doc",
+      "/api/internal/jobs/wake"
+    ],
+    "rbac_core_permissions_count": 19,
+    "rbac_core_roles": [
+      "super_admin",
+      "project_admin",
+      "operator",
+      "viewer"
+    ],
+    "unified_boundary_guards_count": 30
+  },
+  "batches": [
+    {
+      "batch": "Batch 1",
+      "name": "Product Shell, Multi-Session Chat & B01-B08 UI Exposure",
+      "target_stages": [
+        "Stage 13",
+        "Stage 14",
+        "Stage 15"
+      ],
+      "work_order_ids": [
+        "GI-WO-110.01",
+        "GI-WO-110.02",
+        "GI-WO-110.03",
+        "GI-WO-110.04",
+        "GI-WO-110.05"
+      ]
+    },
+    {
+      "batch": "Batch 2",
+      "name": "ReAct Agent Engine, MCP & Advanced Ingestion",
+      "target_stages": [
+        "Stage 16",
+        "Stage 17",
+        "Stage 18"
+      ],
+      "work_order_ids": [
+        "GI-WO-120.01",
+        "GI-WO-120.02",
+        "GI-WO-120.03",
+        "GI-WO-120.04"
+      ]
+    },
+    {
+      "batch": "Batch 3",
+      "name": "External Ecosystem, Wiki, Automations, Artifacts & Collaboration",
+      "target_stages": [
+        "Stage 19",
+        "Stage 20",
+        "Stage 21",
+        "Stage 22"
+      ],
+      "work_order_ids": [
+        "GI-WO-130.01",
+        "GI-WO-130.02",
+        "GI-WO-130.03",
+        "GI-WO-130.04"
+      ]
+    }
+  ],
+  "recommended_stage_sequence": [
+    {
+      "stage": "Stage 13",
+      "work_orders": [
+        "GI-WO-110.01",
+        "GI-WO-110.03"
+      ],
+      "gate": "Unified shell + zero-CDN assets + encrypted multi-model hub"
+    },
+    {
+      "stage": "Stage 14",
+      "work_orders": [
+        "GI-WO-110.02",
+        "GI-WO-110.04"
+      ],
+      "gate": "/chat Stage 10 SSE workbench + Graph citation highlighting + KB chunk/publication/recycle UI"
+    },
+    {
+      "stage": "Stage 15",
+      "work_orders": [
+        "GI-WO-110.05"
+      ],
+      "gate": "Batch 1 complete: Audit ledger + replay + Ops freeze/switchover UI"
+    },
+    {
+      "stage": "Stage 16",
+      "work_orders": [
+        "GI-WO-120.01",
+        "GI-WO-120.03"
+      ],
+      "gate": "ReAct multi-step SSE engine + ReadSnapshot pinning + parent-child chunking/multi-parser/web search"
+    },
+    {
+      "stage": "Stage 17",
+      "work_orders": [
+        "GI-WO-120.02"
+      ],
+      "gate": "MCP client registry + SSRF/timeout/permission governance + audit"
+    },
+    {
+      "stage": "Stage 18",
+      "work_orders": [
+        "GI-WO-120.04"
+      ],
+      "gate": "Batch 2 complete: 11-section Agent studio + MCP/WebSearch toolbox + chat reasoning timeline"
+    },
+    {
+      "stage": "Stage 19",
+      "work_orders": [
+        "GI-WO-130.01"
+      ],
+      "gate": "Scoped API keys + REST playground + CSP/B10-compliant embeddable widget"
+    },
+    {
+      "stage": "Stage 20",
+      "work_orders": [
+        "GI-WO-130.02"
+      ],
+      "gate": "Outbound MCP server + CLI + signed IM webhook adapters"
+    },
+    {
+      "stage": "Stage 21",
+      "work_orders": [
+        "GI-WO-130.03"
+      ],
+      "gate": "Wiki KB mode + Artifacts center + HITL scheduled AI automations"
+    },
+    {
+      "stage": "Stage 22",
+      "work_orders": [
+        "GI-WO-130.04"
+      ],
+      "gate": "Batch 3 complete: Invite-based Shared Spaces + cross-session user memory"
+    }
+  ],
+  "work_orders": [
+    {
+      "id": "GI-WO-110.01",
+      "batch": "Batch 1",
+      "stage_target": "Stage 13",
+      "title": "Unified Workspace Navigation Shell, Branded Login Portal & Local Asset Cleanup",
+      "objective": "Eliminate external Google Fonts stalls and generic 'frontend' metadata, deliver a WeKnora-grade split showcase login portal, unify /chat, /workspace, and /admin/* under one persistent navigation shell with Ctrl+K command palette and 6-locale Chinese-first i18n.",
+      "weknora_parity_ref": "WeKnora 0.9.0 AppShell + Branded Login Showcase + i18n + Cmd+K Search Palette",
+      "dependencies": [],
+      "backend_go_targets": [
+        "go-backend/internal/httpserver/admin_auth_native.go (preserve login/me/auth_version DTO; support preferred_home_path=/chat default)",
+        "go-backend/internal/adminstore/users.go (default preferred_home_path normalization support for /chat)"
+      ],
+      "backend_python_targets": [
+        "None (zero new internal routes; UI shell consumes existing Go control-plane endpoints)"
+      ],
+      "frontend_targets": [
+        "frontend/index.html (set GraphInsight title, local icon.png favicon, zero external CDN links)",
+        "frontend/public/icon.png (local brand asset replacing /vite.svg reference)",
+        "frontend/src/index.css & frontend/src/styles/adminTheme.css (remove blocking fonts.googleapis.com @import, bundle local font stack / @fontsource fallback)",
+        "frontend/src/i18n/* (6-locale bundle with zh-CN default + runtime language switcher)",
+        "frontend/src/pages/Admin/LoginPage.tsx & AdminAuthLayout.tsx (branded left showcase + auth card)",
+        "frontend/src/components/Layout/UnifiedShell.tsx & CommandPalette.tsx (collapsible unified nav + Ctrl+K quick jump across KBs/chats/routes)",
+        "frontend/src/App.tsx & utils/adminAuth.ts (route /chat + /workspace + /admin/* seamlessly)"
+      ],
+      "db_migrations": [
+        "None required unless preferred_home_path default update in additive migration"
+      ],
+      "security_invariants": [
+        "Zero external CDN requests at page load (air-gap / offline safe)",
+        "Preserve Stage 2/4 auth_version & adminAuth.ts epoch clearing on logout/principal switch",
+        "Zero changes to frozen frontend/tests/identity-client-offline.test.cjs"
+      ],
+      "acceptance_criteria": [
+        "index.html title is GraphInsight with local icon.png and 0 requests to fonts.googleapis.com / fonts.gstatic.com",
+        "Ctrl+K palette navigates across /chat, /workspace, and authorized /admin/* routes; 6 locales toggle cleanly",
+        "triple tsc --noEmit --incremental false = 0/0/0 and existing 22+ frontend tests remain green"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: unified shell, login portal, i18n, Ctrl+K, asset cleanup. DEFERRED_TO_LATER_WOS: standalone /chat engine (GI-WO-110.02), multi-model UI (GI-WO-110.03)."
+    },
+    {
+      "id": "GI-WO-110.02",
+      "batch": "Batch 1",
+      "stage_target": "Stage 14",
+      "title": "Standalone Multi-Session AI Chat Workbench & 2D/3D Graph Citation Linkage",
+      "objective": "Make /chat the primary post-login AI workbench backed by persistent chat_sessions and chat_messages, consuming Stage 10 Go /api/v1/docqa/generations Persist-Before-Send SSE with last_seq cursor resume, :cancel, regenerate, @ KB/document scope selector, citation drawer, and live 2D/3D graph subgraph highlighting.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Multi-Session Chat Workbench + @Mention Context + Source Citation + Graph Highlight",
+      "dependencies": [
+        "GI-WO-110.01"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/chat_sessions.go (CRUD for chat_sessions & chat_messages scoped by user_id + kb_ids, linked to generation_id)",
+        "go-backend/internal/httpserver/chat_sessions_native.go (/api/v1/chat/sessions, /api/v1/chat/sessions/{id}/messages, OpsWriteFreezeGuard + same_tx audit)",
+        "go-backend/internal/httpserver/generations_native.go (bind optional session_id on POST /api/v1/docqa/generations while preserving Stage 10 stream/cancel/resume semantics)",
+        "go-backend/internal/httpserver/handlers.go (register /api/v1/chat/sessions* behind guard.wrap('qa:ask'))"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (ChatSession, ChatMessage ORM definitions)",
+        "Reuse existing /api/internal/docqa and /api/internal/docqa/deep-research without breaking 7-route inventory"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Chat/ChatWorkbenchPage.tsx (session sidebar, message timeline, regenerate, stream stop)",
+        "frontend/src/components/ChatPanel/ScopeMentionPicker.tsx (@ KB & document mention selector feeding active kb_id / doc_ids)",
+        "frontend/src/components/ChatPanel/CitationGraphDrawer.tsx (citation snippets + click-to-highlight entities/edges in 2D/3D GraphCanvas)",
+        "frontend/src/services/chatSessionService.ts (bridges persistent chat sessions with frozen generationSession.ts SSE coordinator)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_chat_sessions.py (--action migrate/rollback creating chat_sessions & chat_messages with PG16 IDENTITY & SQLite parity + rollback smoke case)"
+      ],
+      "security_invariants": [
+        "Every session/message strictly scoped to owner user_id + authorized kb_ids via Go authz middleware (fail-closed cross-user / cross-KB)",
+        "Never modify frozen frontend/src/services/generationSession.ts or docQa.ts; compose above them cleanly",
+        "All mutations emit same_tx audit_event_ledger + OpsWriteFreezeGuard protection"
+      ],
+      "acceptance_criteria": [
+        "Refreshing browser mid-stream resumes from last_seq via GET /api/v1/docqa/generations/{id}/events without duplicate chunks",
+        "Clicking stop invokes POST :cancel and cleans active session stream cleanly; clicking citation entity highlights Neo4j subgraph",
+        "Go L2 Real-PG test proves cross-user / cross-KB session read/write denial and auth_version revocation mid-stream"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: session persistence, Stage 10 SSE workbench, @ KB/doc scope, citation-to-graph highlight. DEFERRED_TO_LATER_WOS: ReAct multi-step tool trace UI (GI-WO-120.04)."
+    },
+    {
+      "id": "GI-WO-110.03",
+      "batch": "Batch 1",
+      "stage_target": "Stage 13",
+      "title": "Multi-Model Management Hub (LLM / Embedding / Rerank / VLM / ASR)",
+      "objective": "Replace single-slot admin_configs model settings with a multi-provider, multi-model registry supporting LLM, Embedding, Rerank, VLM, and ASR categories, envelope-encrypted credentials with Stage 11 redaction, live connectivity testing, and per-KB / per-chat model selection.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Model Management (Chat/Embedding/Rerank/VLM/ASR + Live Probe)",
+      "dependencies": [
+        "GI-WO-110.01"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/model_registry.go (model_providers & model_configs CRUD, AES-GCM envelope encryption using dedicated key derivation, masked secret DTOs)",
+        "go-backend/internal/httpserver/admin_models_native.go (/api/v1/admin/models, /api/v1/admin/models/providers, /api/v1/admin/models/{id}:probe under config:read/config:write + OpsWriteFreezeGuard)",
+        "go-backend/internal/httpserver/handlers.go (register /api/v1/admin/models*)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (ModelProvider, ModelConfig ORM tables)",
+        "backend/api/routes/model_probe_internal.py + api/route_registry.py (/api/internal/models/probe signed by Stage 4 delegation for live LLM/Embedding/Rerank/VLM/ASR check; update check_python_internal_route_inventory_unit.py)",
+        "backend/services/runtime_config.py (resolve model_id -> provider credentials cleanly with fallback to legacy admin_configs/env)",
+        "backend/core/redaction.py (register dynamic provider secret values in redaction registry before external HTTP calls)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Admin/ModelsPage.tsx (provider cards, category tabs LLM/Embedding/Rerank/VLM/ASR, one-click latency/model probe)",
+        "frontend/src/services/modelService.ts (typed DTOs; masked api_key_preview never echoes plaintext after save)",
+        "frontend/src/pages/Admin/ConfigPage.tsx (preserve retrieval/mode CAS isolation while linking model hub)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_model_registry.py (--action migrate/rollback creating model_providers & model_configs with CHECK constraints on model_type + rollback smoke)"
+      ],
+      "security_invariants": [
+        "Zero plaintext API keys ever returned in GET responses, Go/Python logs, or audit_event_ledger (Stage 11 redaction invariant)",
+        "ConfigPage retrieval/mode CAS semantics & frozen retrieval_mode_cas.go remain 100% untouched",
+        "Live probe targets validated against SSRF / private metadata endpoints before outbound request"
+      ],
+      "acceptance_criteria": [
+        "CRUD + live probe verified for LLM, Embedding, Rerank, VLM, and ASR entries with masked response and zero secrets in audit_event_ledger",
+        "Per-KB and per-chat model selection overrides default runtime model cleanly",
+        "check_python_internal_route_inventory_unit.py & unified boundary guards pass 100%"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: multi-model registry, encrypted keys, live probe, per-KB/chat binding. DEFERRED_TO_LATER_WOS: multimodal VLM/ASR parser invocation inside ingestion (GI-WO-120.03)."
+    },
+    {
+      "id": "GI-WO-110.04",
+      "batch": "Batch 1",
+      "stage_target": "Stage 14",
+      "title": "Enhanced Knowledge Base & Document Governance UI",
+      "objective": "Expose Stage 5 chunk_revisions, Stage 6 upload staging, Stage 7 background jobs, and Stage 8 publication manifests & tombstone recycle bin in an interactive governance UI with chunking strategy/size/overlap configuration, live chunk preview, and document restore.",
+      "weknora_parity_ref": "WeKnora 0.9.0 KB Document Governance + Chunk Inspector + Chunking Preview",
+      "dependencies": [
+        "GI-WO-110.01",
+        "GI-WO-110.03"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/document_chunks.go (read-only chunk_revisions list/detail filtered by ReadSnapshot / kb_id + doc_id)",
+        "go-backend/internal/httpserver/documents_native.go (GET /api/documents/{doc_id}/chunks + GET /api/v1/admin/knowledge-bases/{kb_id}/publications summary)",
+        "go-backend/internal/httpserver/knowledge_bases_business.go (validate & persist parser_profile chunk_size/chunk_overlap/strategy + model bindings)"
+      ],
+      "backend_python_targets": [
+        "backend/api/routes/doc_qa_internal.py or chunk preview helper via /api/internal/documents/preview-chunks (update route inventory) or deterministic dry-run job preview",
+        "Ensure B09 storage provider policy validation on KB storage_prefix/provider metadata when configured"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Admin/KnowledgeBasePage.tsx (tabs: Active Docs + Publication Manifest Badges, Chunking Strategy Config + Live Preview Dialog, Chunk Inspector Drawer, Tombstone Recycle Bin & Restore button, Live Job Progress bar)",
+        "frontend/src/services/documents.ts (chunks listing, preview, publication status, delete/restore helpers)"
+      ],
+      "db_migrations": [
+        "None required for core tables (leverages existing knowledge_bases.parser_profile, chunk_revisions, document_publications, publication_manifests, document_upload_stagings)"
+      ],
+      "security_invariants": [
+        "Chunk listing respects Stage 9 ReadSnapshot / delete_epoch invariants — deleted documents never surface stale chunks",
+        "Restored documents display graph_status='pending' / requires rebuild badge matching Stage 12 non-resurrection invariant",
+        "Dry-run chunk preview performs zero writes to PG, Neo4j, or Milvus"
+      ],
+      "acceptance_criteria": [
+        "User can configure chunk size/overlap, preview split chunks prior to commit, inspect current/historical chunk_revisions + Neo4j/Milvus projection status, and delete/restore documents from recycle bin",
+        "Live build/reindex job progress updates cleanly via polling /api/v1/admin/jobs"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: chunking config/preview, chunk inspector, publication badges, recycle bin/restore, job progress. DEFERRED_TO_LATER_WOS: parent-child two-level chunking & AI question generation (GI-WO-120.03)."
+    },
+    {
+      "id": "GI-WO-110.05",
+      "batch": "Batch 1",
+      "stage_target": "Stage 15",
+      "title": "Enterprise Audit Ledger & Ops Control UI",
+      "objective": "Expose Stage 11 fail-closed audit ledger, durable rejection spill status, global replay trigger, and Stage 12 ops_protocol_state write_freeze/switchover governance inside the Admin Console.",
+      "weknora_parity_ref": "GraphInsight Enterprise Operations Console (Stage 11 + Stage 12 UI Surface)",
+      "dependencies": [
+        "GI-WO-110.01"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/httpserver/admin_audit_native.go (keep existing /api/v1/admin/audit/events, /status, /replay + global-only authz intact)",
+        "go-backend/internal/httpserver/ops_control_native.go (expose read-only GET /api/v1/admin/ops/status and admin-gated POST /api/v1/admin/ops/write-freeze / /reconcile under OpsWriteFreezeGuard exemption for ops control + global super_admin authz + same_tx audit)",
+        "go-backend/internal/httpserver/handlers.go (register /api/v1/admin/ops/*)"
+      ],
+      "backend_python_targets": [
+        "Optional /api/internal/ops/reconcile signed internal trigger wrapping ops_reconcile_supervisor.run_reconciliation_sweep (or executed via admin_jobs reconcile job type)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Admin/AuditLedgerPage.tsx (filter by trace_id, action, outcome, source_plane, kb_id; spill status card; global-admin replay button)",
+        "frontend/src/pages/Admin/OpsControlPage.tsx (display ops_protocol_state switchover_state, write_freeze banner, protocol/schema versions, explicit confirmation dialog for maintenance freeze/reconcile)",
+        "frontend/src/pages/Admin/LogsPage.tsx & MonitorPage.tsx (cross-link to Audit Ledger & Ops Status)",
+        "frontend/src/services/auditOpsService.ts (typed wrappers for /api/v1/admin/audit/events* & /api/v1/admin/ops/*)"
+      ],
+      "db_migrations": [
+        "None (reads existing audit_event_ledger, audit_event_consumptions, ops_protocol_state)"
+      ],
+      "security_invariants": [
+        "Preserve Stage 11 global-only authz on /events/status and /events/replay; scoped operators see only authorized KBs in /events",
+        "Ops status & unfreeze routes remain reachable while write_freeze=true (deadlock-free recovery)",
+        "All audit detail payloads strictly pass Stage 11 redaction (0 raw secret exposure)"
+      ],
+      "acceptance_criteria": [
+        "Audit Ledger UI filters by trace_id across Go/Python planes, displays spill_pending_lines, and global super_admin executes replay with idempotent consumption check",
+        "Ops Control UI reflects live write_freeze state and refuses unauthorized non-global toggles with 403 + rejection audit"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: Stage 11 audit ledger + replay UI and Stage 12 ops freeze/reconcile UI. DEFERRED_TO_LATER_WOS: scheduled AI automations (GI-WO-130.03)."
+    },
+    {
+      "id": "GI-WO-120.01",
+      "batch": "Batch 2",
+      "stage_target": "Stage 16",
+      "title": "Custom Agent Registry & ReAct Multi-Step Reasoning Engine",
+      "objective": "Introduce configurable Agent profiles (presets FastQA, SmartReasoning/ReAct, GraphAnalyst, WikiQA), prompt template variables, 10 granular tool toggles (search_kb, read_doc, list_docs, query_graph, nl2cypher, web_search, think, plan, ask_user, review_history), and streaming ReAct thought/action/observation frames over Stage 10 Go SSE with ReadSnapshot pinning on every retrieval tool call.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Custom Agents + Builtin Presets + ReAct Multi-Step Reasoning Engine",
+      "dependencies": [
+        "GI-WO-110.02",
+        "GI-WO-110.03"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/agent_profiles.go (agent_profiles CRUD + builtin preset protection)",
+        "go-backend/internal/httpserver/agents_native.go (/api/v1/agents, /api/v1/agents/{id}, OpsWriteFreezeGuard + same_tx audit)",
+        "go-backend/internal/httpserver/generations_native.go (accept optional agent_id + tool approval/resume callbacks; stream structured thought/action/observation/tool_error/citation frames on docqa_stream_events)",
+        "go-backend/internal/httpserver/handlers.go (register /api/v1/agents* behind qa:ask / config:write)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (AgentProfile ORM table)",
+        "backend/services/agent_react_engine.py (bounded max-step ReAct loop, prompt variable interpolation, 10 tool implementations; every KB/doc/graph retrieval tool opens and verifies ReadSnapshot before reading PG/Neo4j/Milvus)",
+        "backend/api/routes/agent_internal.py + api/route_registry.py (/api/internal/agent/execute signed via Stage 4 verify_delegation_live; update check_python_internal_route_inventory_unit.py)"
+      ],
+      "frontend_targets": [
+        "frontend/src/services/agentService.ts (Agent profile DTOs + stream event types matching Stage 10 cursor model)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_agent_profiles.py (--action migrate/rollback creating agent_profiles + idempotent 4 builtin presets + rollback smoke case)"
+      ],
+      "security_invariants": [
+        "Every retrieval tool (search_kb, read_doc, list_docs, query_graph, nl2cypher) MUST enforce Go-authorized kb_ids + ReadSnapshot delete_epoch guard + ReadSnapshotClose",
+        "Builtin presets cannot be deleted (HTTP 409); prompt inputs redacted in audit_event_ledger via Stage 11 redact_prompt_text",
+        "Bounded max_iterations, per-tool timeout, and Stage 10 cancel/auth_version revocation check between every ReAct step"
+      ],
+      "acceptance_criteria": [
+        "ReAct loop executes multi-step thought -> query_graph/search_kb -> observation -> grounded answer streamed over Stage 10 SSE with monotonic seq & last_seq reconnect",
+        "Tombstoned or cross-KB documents remain invisible to all 10 tools",
+        "Go L2 Real-PG & Python unit suites prove mid-ReAct :cancel and auth_version revocation halt tool execution immediately"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: agent_profiles registry, 4 builtin presets, ReAct engine + 10 core tools, ReadSnapshot per tool call, SSE trace frames. DEFERRED_TO_LATER_WOS: external MCP tool discovery (GI-WO-120.02), web_search provider backends (GI-WO-120.03), 11-section UI editor (GI-WO-120.04)."
+    },
+    {
+      "id": "GI-WO-120.02",
+      "batch": "Batch 2",
+      "stage_target": "Stage 17",
+      "title": "MCP Client Service & Tool Governance",
+      "objective": "Add an MCP client service enabling admins to register external MCP servers (stdio/SSE/Streamable-HTTP policy-gated), discover tools dynamically, configure per-tool permission policies (read_only / confirm_before_write / auto), and execute remote tools inside ReAct under SSRF, timeout, and fail-closed audit guardrails.",
+      "weknora_parity_ref": "WeKnora 0.9.0 MCP Service Management + Per-Tool Approval Governance",
+      "dependencies": [
+        "GI-WO-120.01",
+        "GI-WO-110.05"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/mcp_registry.go (mcp_servers, mcp_tools CRUD + encrypted auth headers)",
+        "go-backend/internal/httpserver/mcp_admin_native.go (/api/v1/admin/mcp/servers*, /:discover-tools, /:approve-tool-call under OpsWriteFreezeGuard + audit)",
+        "go-backend/internal/httpserver/handlers.go (register /api/v1/admin/mcp/*)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (MCPServer, MCPTool ORM tables)",
+        "backend/services/mcp_client_service.py (MCP transport adapter, strict URL/IP SSRF validator blocking loopback/link-local/RFC1918 unless explicitly allowlisted, response size cap, timeout)",
+        "backend/services/agent_react_engine.py (integrate MCP tools; pause generation awaiting human approval when policy is confirm_before_write)",
+        "backend/api/routes/mcp_internal.py + api/route_registry.py (/api/internal/mcp/discover & /api/internal/mcp/invoke behind verify_delegation_live; update inventory unit)"
+      ],
+      "frontend_targets": [
+        "frontend/src/services/mcpService.ts (typed MCP server/tool DTOs consumed in GI-WO-120.04)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_mcp_registry.py (--action migrate/rollback creating mcp_servers & mcp_tools with CHECK constraints on transport & permission_mode + rollback smoke)"
+      ],
+      "security_invariants": [
+        "MCP auth headers/tokens envelope-encrypted at rest and never exposed in GET responses or audit_event_ledger",
+        "Strict SSRF blocklist (169.254.0.0/16, metadata endpoints, raw local sockets) + explicit stdio disablement or admin-only allowlist",
+        "confirm_before_write tools fail closed without executing until explicit signed user approval"
+      ],
+      "acceptance_criteria": [
+        "MCP tool discovery persists tool schemas & default read_only policy; confirm_before_write pauses ReAct stream until approved or rejected",
+        "SSRF private/metadata URLs rejected with rejection audit event in audit_event_ledger",
+        "Timeout/malformed MCP payload degrades safely as tool observation error without crashing worker or leaking credentials"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: inbound MCP client, tool governance, confirm_before_write gate, SSRF guardrails. DEFERRED_TO_LATER_WOS: Toolbox UI (GI-WO-120.04), outbound GraphInsight MCP server (GI-WO-130.02)."
+    },
+    {
+      "id": "GI-WO-120.03",
+      "batch": "Batch 2",
+      "stage_target": "Stage 16",
+      "title": "Pluggable Web Search & Multi-Parser / Parent-Child Chunking Pipeline",
+      "objective": "Upgrade ingestion and external search: add two-level parent-child chunking (compatible with chunk_revisions & Milvus graphinsight_chunks_v3 explicit content_revision), absorb B11 AppendWithExactOverlap and B09 storage allowlist, add per-extension parser routing (DocReader/MinerU/MarkItDown/Simple/VLM-OCR/ASR), optional AI-generated chunk questions, and pluggable web_search providers.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Parent-Child Chunking + DocReader/Multi-Parser Routing + AI Question Gen + Web Search Providers",
+      "dependencies": [
+        "GI-WO-110.03",
+        "GI-WO-110.04"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/web_search_config.go (web search provider config CRUD with masked API key)",
+        "go-backend/internal/httpserver/admin_web_search_native.go (/api/v1/admin/web-search/providers + test endpoint)",
+        "go-backend/internal/httpserver/knowledge_bases_business.go (parser routing matrix & parent-child chunking profile validation)"
+      ],
+      "backend_python_targets": [
+        "backend/services/document_parser.py (ParentChildSplitter, B11 AppendWithExactOverlap helper, DocReader/MarkItDown/MinerU/VLM/ASR/Simple extension router, B09 storage provider allowlist guard)",
+        "backend/services/chunk_revision_lifecycle.py & backend/services/document_graph_service.py (store parent_chunk_id/chunk_level in chunk_revisions + AI-generated questions as searchable vector/graph augmentation while preserving Neo4j/Milvus v3 content_revision INT64 contract)",
+        "backend/services/web_search_service.py (pluggable providers e.g. DuckDuckGo/Bing/Tavily/SearXNG with SSRF & timeout guardrails wired into agent_react_engine.py web_search tool)"
+      ],
+      "frontend_targets": [
+        "frontend/src/services/webSearchService.ts (typed provider DTOs consumed in GI-WO-120.04)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_parent_child_chunks.py (--action migrate/rollback adding parent_chunk_id, chunk_level, generated_questions_json to chunk_revisions & web_search_providers table + rollback smoke)"
+      ],
+      "security_invariants": [
+        "Milvus graphinsight_chunks_v3 explicit INT64 content_revision & Neo4j projection parity remain 100% intact (B11 exact overlap tested via pure unit checks)",
+        "B09 storage allowlist validates provider/type explicitly without relaxing B03 upload MIME/size enforcement",
+        "Web search fetcher enforces SSRF blocklist, domain/rate caps, and prompt redaction"
+      ],
+      "acceptance_criteria": [
+        "Parent-child ingestion indexes child chunks in Milvus v3 + links parent context cleanly; AppendWithExactOverlap passes Unicode/empty/negative/overflow unit tests",
+        "Extension parser router dispatches PDF/Office/Markdown/Image/Audio to configured adapter with deterministic fallback",
+        "Web search provider returns sanitized snippets to web_search tool with encrypted credentials masked"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: parent-child chunking, B09+B11 absorption, multi-parser router, chunk question gen, web search backend. DEFERRED_TO_LATER_WOS: UI settings forms (GI-WO-120.04)."
+    },
+    {
+      "id": "GI-WO-120.04",
+      "batch": "Batch 2",
+      "stage_target": "Stage 18",
+      "title": "Batch 2 Frontend Studio (Agent 11-Section Editor, MCP/WebSearch Toolbox & ReAct Timeline)",
+      "objective": "Deliver the complete Batch 2 product UI: 11-section Agent configuration studio, MCP & Skills Toolbox management page, Web Search configuration UI, parent-child/parser routing controls in KB settings, and live collapsible ReAct thought/action/observation timeline + tool approval modal inside /chat.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Agent 11-Section Editor + MCP Toolbox UI + ReAct Reasoning Trace Timeline",
+      "dependencies": [
+        "GI-WO-120.01",
+        "GI-WO-120.02",
+        "GI-WO-120.03"
+      ],
+      "backend_go_targets": [
+        "None beyond Batch 2 APIs (minor OpenAPI/DTO alignment if required)"
+      ],
+      "backend_python_targets": [
+        "None (all execution remains behind Go API gateway)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Agents/AgentStudioPage.tsx (11-section editor: Identity, Model, Prompts/Vars, Mode, Tools, Knowledge Bases, Web Search, MCP Servers, Guardrails/Limits, Output, Preview)",
+        "frontend/src/pages/Admin/ToolboxPage.tsx (MCP server cards, discovered tools table, per-tool policy selector, Web Search providers tab)",
+        "frontend/src/components/ChatPanel/ReActTimeline.tsx (collapsible thought -> tool call -> observation cards + confirm_before_write interactive approval prompt inside ChatWorkbenchPage)",
+        "frontend/src/pages/Admin/KnowledgeBasePage.tsx (parent-child & per-extension parser profile controls)"
+      ],
+      "db_migrations": [
+        "None"
+      ],
+      "security_invariants": [
+        "Secrets/headers in MCP & WebSearch forms strictly write-only / masked",
+        "Agent & Toolbox state scoped to active principal/KB epochs; switching user clears cached tool approvals immediately"
+      ],
+      "acceptance_criteria": [
+        "11-section Agent editor creates/updates/clones custom agents and guards builtin presets from deletion",
+        "/chat renders real-time ReAct reasoning timeline with tool arguments/citations and interactive confirm_before_write approval",
+        "triple tsc --noEmit --incremental false = 0/0/0 and offline unit suites pass"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: full Batch 2 frontend studio & timeline. DEFERRED_TO_LATER_WOS: API keys, embed widget, Wiki, Shared Spaces (Batch 3)."
+    },
+    {
+      "id": "GI-WO-130.01",
+      "batch": "Batch 3",
+      "stage_target": "Stage 19",
+      "title": "Scoped API Keys, REST API Playground & Embeddable Web Chat Widget (B10 CSP)",
+      "objective": "Enable programmatic external integration via scoped hashed API keys bound to auth_version, RBAC permissions, KB scope, and rate limits; add an interactive REST API Playground and an embeddable Web Chat Widget enforcing B10 Origin allowlist and strict HTTP Content-Security-Policy frame-ancestors.",
+      "weknora_parity_ref": "WeKnora 0.9.0 API Key Access + OpenAPI Playground + Embeddable Web Widget + B10 Embed Origin/CSP",
+      "dependencies": [
+        "GI-WO-110.05",
+        "GI-WO-120.01"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/api_keys.go (api_keys CRUD: SHA-256 token hash, key_prefix, scoped kb_ids/agent_id/permissions, expires_at, revoked_at, auth_version)",
+        "go-backend/internal/httpserver/api_keys_native.go (/api/v1/admin/api-keys* + token issuance shown once + immediate revocation)",
+        "go-backend/internal/httpserver/authz_middleware.go (authenticate X-API-Key / Bearer gi_live_* tokens in Go gateway without relaxing user JWT auth_version checks)",
+        "go-backend/internal/httpserver/embed_csp.go (B10 NormalizeOrigin + fail-closed HTTP Content-Security-Policy frame-ancestors header middleware for /embed/* and widget endpoints)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (ScopedAPIKey, EmbedWidgetConfig ORM tables)",
+        "None for public routes (external API callers always enter via Go gateway)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Admin/DeveloperPortalPage.tsx (API key lifecycle UI, copy-once modal, interactive REST API Playground, embed snippet generator & Origin allowlist editor)",
+        "frontend/src/pages/Embed/EmbedChatWidget.tsx (lightweight scoped widget view served under B10 CSP headers)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_api_keys_and_embed.py (--action migrate/rollback creating api_keys & embed_widget_configs with partial unique indexes & rollback smoke)"
+      ],
+      "security_invariants": [
+        "API keys stored exclusively as SHA-256 hash; plaintext shown once at creation and zero plaintext in logs/audit_event_ledger",
+        "B10 NormalizeOrigin rejects wildcard root domains, mismatched ports, invalid IPv6, and malformed inputs fail-closed; sets strict frame-ancestors CSP",
+        "API key queries enforce explicit ReadSnapshot + scoped kb_ids + per-key rate limiting"
+      ],
+      "acceptance_criteria": [
+        "Scoped API key accesses authorized /api/docqa and /api/v1/docqa/generations within its kb_ids and fails closed 403 outside scope or 401 immediately upon revocation",
+        "Embed widget enforces exact Origin allowlist and returns Content-Security-Policy frame-ancestors header",
+        "Playground executes live sanitized test requests without leaking credentials"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: scoped API keys, REST playground, B10-compliant embed widget. DEFERRED_TO_LATER_WOS: outbound MCP server & IM webhooks (GI-WO-130.02)."
+    },
+    {
+      "id": "GI-WO-130.02",
+      "batch": "Batch 3",
+      "stage_target": "Stage 20",
+      "title": "Outbound MCP Server Endpoint, CLI Contract & IM Webhook Integration Framework",
+      "objective": "Expose GraphInsight's KB search, ReadSnapshot-pinned retrieval, and Neo4j graph query tools as an authenticated outbound MCP Server endpoint through Go, ship a thin CLI wrapper contract, and add an IM Webhook adapter framework (WeCom, Feishu, DingTalk, Slack) with cryptographic signature verification and replay protection.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Outbound MCP Server + CLI + IM Bot Connectors (WeCom/Feishu/DingTalk/Slack)",
+      "dependencies": [
+        "GI-WO-120.02",
+        "GI-WO-130.01"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/httpserver/mcp_outbound_native.go (/api/v1/mcp SSE/Streamable-HTTP server endpoint gated by Scoped API Key / JWT + ReadSnapshot)",
+        "go-backend/internal/httpserver/im_webhooks_native.go (/api/v1/webhooks/im/{provider} verifying HMAC signatures, timestamp window, and nonce replay idempotency before dispatching chat generation)",
+        "go-backend/internal/adminstore/im_channels.go (im_webhook_channels CRUD with encrypted signing secrets + bound agent_id/kb_ids)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (IMWebhookChannel ORM table)",
+        "backend/services/im_adapters/* (stateless payload normalization & reply formatting for WeCom/Feishu/DingTalk/Slack behind Go internal delegation)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Admin/IntegrationsPage.tsx (IM channel binding UI, webhook callback URLs, outbound MCP endpoint copy + CLI usage guide)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_im_channels.py (--action migrate/rollback creating im_webhook_channels & webhook_nonces + rollback smoke)"
+      ],
+      "security_invariants": [
+        "Outbound MCP server tools ALWAYS open ReadSnapshot and obey API key/user kb_ids (never expose raw Neo4j driver directly)",
+        "IM webhooks verify provider-specific cryptographic signature + timestamp skew + nonce uniqueness before any agent/LLM invocation (fail-closed 401 + rejection audit)",
+        "Channel signing secrets encrypted at rest and never printed or echoed"
+      ],
+      "acceptance_criteria": [
+        "Standard MCP client connects via Scoped API Key and invokes search_kb & query_graph respecting ReadSnapshot isolation",
+        "Tampered/replayed IM webhook signatures fail closed 401 with audit_event_ledger record; valid signed events return grounded replies",
+        "CLI contract supports non-interactive login/API-key auth, KB upload, build-graph polling, and ask/mcp smoke"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: outbound MCP server, IM webhook framework + UI, CLI spec. DEFERRED_TO_LATER_WOS: Wiki/Artifacts/Automations (GI-WO-130.03)."
+    },
+    {
+      "id": "GI-WO-130.03",
+      "batch": "Batch 3",
+      "stage_target": "Stage 21",
+      "title": "Wiki KB Mode, Artifacts Center & Scheduled AI Automations",
+      "objective": "Add Wiki KB mode (LLM-compiled interlinked wiki pages synthesized from ReadSnapshot-pinned sources plus interactive Wiki + Neo4j concept graph view), a versioned Artifacts Center (generated markdown reports, tables, charts, HTML previews), and Scheduled AI Automations cleanly separated from Stage 7 admin_jobs with fencing leases and human-in-the-loop approval gates.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Wiki Mode + Artifacts Showcase + Scheduled AI Workflows",
+      "dependencies": [
+        "GI-WO-120.01",
+        "GI-WO-120.03",
+        "GI-WO-120.04"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/wiki_artifacts_automations.go (wiki_pages, generated_artifacts, ai_automations, automation_runs stores)",
+        "go-backend/internal/httpserver/wiki_artifacts_native.go (/api/v1/kbs/{id}/wiki*, /api/v1/artifacts*, /api/v1/automations* + HITL approve/reject run endpoints under OpsWriteFreezeGuard + audit)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (WikiPage, GeneratedArtifact, AIAutomation, AutomationRun ORM tables)",
+        "backend/services/wiki_compiler.py (ReadSnapshot-pinned synthesis of KB docs + Neo4j entities into interlinked wiki pages via admin_jobs job_type='compile_wiki')",
+        "backend/services/automation_scheduler.py (cron/interval dispatcher respecting ops_protocol_state write_freeze, lease fencing, and HITL pending_approval state)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Wiki/WikiKBPage.tsx (hierarchical wiki tree, markdown + citation viewer, Wiki-to-Graph concept explorer)",
+        "frontend/src/pages/Artifacts/ArtifactsCenterPage.tsx (filterable cards + sandboxed HTML/table/document preview)",
+        "frontend/src/pages/Automations/AutomationsPage.tsx (schedule builder, run history, pending human approval inbox)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_wiki_artifacts_automations.py (--action migrate/rollback creating wiki_pages, generated_artifacts, ai_automations, automation_runs + rollback smoke)"
+      ],
+      "security_invariants": [
+        "Wiki compilation & AI automations open ReadSnapshot against current delete_epoch; deleted docs trigger wiki stale/rebuild badge without resurrecting deleted claims",
+        "Automation runs that invoke external webhooks/MCP write tools MUST halt in pending_approval until signed human approval (never bypass write_freeze)",
+        "HTML/SVG artifact preview renders inside sandboxed iframe (sandbox='' / no same-origin script execution)"
+      ],
+      "acceptance_criteria": [
+        "Compiling a KB produces interlinked wiki_pages with source citations and interactive graph edges; deleting a source doc marks affected wiki pages stale",
+        "Artifacts Center stores and previews agent-generated tables/reports safely inside sandboxed viewer",
+        "Scheduled automation acquires fenced lease, skips cleanly under write_freeze, and requires HITL approval for write actions"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: Wiki KB mode, Artifacts Center, HITL Scheduled AI Automations. DEFERRED_TO_LATER_WOS: Shared Spaces & cross-session memory (GI-WO-130.04)."
+    },
+    {
+      "id": "GI-WO-130.04",
+      "batch": "Batch 3",
+      "stage_target": "Stage 22",
+      "title": "Shared Spaces (Invite-Code Collaboration) & Cross-Session Long-Term Memory",
+      "objective": "Deliver cross-workspace Shared Spaces (invite-code membership, role-bounded KB & Agent sharing extending Stage 2/9 scope_type and ReadSnapshot ACL without altering frozen core auth files) and Cross-Session Long-Term Memory with full user inspection, approval, editing, archiving, and GDPR/audit-safe export.",
+      "weknora_parity_ref": "WeKnora 0.9.0 Shared Spaces (Invite Collaboration) + User Long-Term Memory",
+      "dependencies": [
+        "GI-WO-110.04",
+        "GI-WO-120.01",
+        "GI-WO-130.03"
+      ],
+      "backend_go_targets": [
+        "go-backend/internal/adminstore/shared_spaces.go (shared_spaces, space_members, space_invites, space_resources, user_memories CRUD)",
+        "go-backend/internal/httpserver/spaces_memory_native.go (/api/v1/spaces*, /api/v1/spaces/join, /api/v1/memories* + /memories:export behind authz + OpsWriteFreezeGuard + same_tx audit)",
+        "go-backend/internal/httpserver/qa_scope.go & go-backend/internal/adminstore/read_snapshot.go (additive space ACL resolver extending authorized kb_ids when space membership is active and non-revoked)"
+      ],
+      "backend_python_targets": [
+        "backend/admin/models.py (SharedSpace, SpaceMember, SpaceInvite, SpaceResource, UserMemory ORM tables)",
+        "backend/services/memory_service.py (opt-in memory candidate extraction stored as pending_review or active per user policy, injected into chat/agent context under strict user_id + kb isolation)",
+        "backend/services/read_snapshot.py (verify space grant validity alongside delete_epoch when snapshot is opened via space context)"
+      ],
+      "frontend_targets": [
+        "frontend/src/pages/Spaces/SharedSpacesPage.tsx (space directory, invite-code generator/redeemer, member role management, shared KB/Agent picker)",
+        "frontend/src/pages/Profile/MemoryCenterPage.tsx (inspect, approve, edit, archive, delete, and export long-term memories)"
+      ],
+      "db_migrations": [
+        "backend/admin/migrate_spaces_and_memory.py (--action migrate/rollback creating shared_spaces, space_members, space_invites, space_resources, user_memories + rollback smoke)"
+      ],
+      "security_invariants": [
+        "Invite codes hashed/bounded by expiry & max_uses; joining/leaving/revoking space membership immediately invalidates cached ReadSnapshot & generation streams (auth_version / grant check)",
+        "Stage 2-4 frozen 9/9 files stay untouched; space scope extends additive ACL resolver without introducing default-KB fallback",
+        "Cross-session memory is strictly private per user_id (never shared across space members) and user-controllable (approve/archive/delete/export)"
+      ],
+      "acceptance_criteria": [
+        "User B redeems invite code to access User A's shared KB/Agent in read-only or contributor role; revoking User B immediately blocks subsequent queries & generations",
+        "Memory Center allows inspecting, approving, editing, archiving, and exporting JSON memories with zero cross-user leakage",
+        "All Stage 2-12 + B09-B11 boundary guards & Real-PG L2 isolation tests pass 100%"
+      ],
+      "deferred_vs_in_scope": "IN_SCOPE: Shared Spaces with invite ACL + Long-Term Memory Center. EXPLICITLY_OUT_OF_SCOPE: breaking changes to Stage 2-4 frozen contracts or external multi-region federation."
+    }
+  ]
+}
