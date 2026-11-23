@@ -683,6 +683,23 @@ def _is_real_disposable(source: str) -> bool:
     )
 
 
+def _is_disposable_test_stack_probe(path: Path, source: str) -> bool:
+    """由 scripts/test_stack.py 编排执行的独立 test-stack 探针脚本。
+
+    这类脚本本身不直接调用 docker CLI（由 test_stack.py 管理生命周期），但必须通过
+    GRAPHINSIGHT_ENVIRONMENT_ID (`gi-test-*`) 门禁与显式 `os.environ["ADMIN_DATABASE_URL"]`
+    保证决不会误连共享开发栈。
+    """
+    if path.name.startswith("check_test_stack_"):
+        return True
+    return (
+        "GRAPHINSIGHT_ENVIRONMENT_ID" in source
+        and ('.startswith("gi-test-")' in source or ".startswith('gi-test-')" in source)
+        and "sqlite://" not in source
+        and "docker" not in source
+    )
+
+
 # 宿主地址:端口（含远程/非回环形态）：真实 disposable 连/发布这些端口的共享值即判红。
 HOST_ADDR_RE = re.compile(
     r"(?:\d{1,3}(?:\.\d{1,3}){3}|localhost|0\.0\.0\.0|host\.docker\.internal|\[::1\]|::1):(\d{2,5})"
@@ -733,9 +750,9 @@ def _db_isolation_findings(files: list) -> list:
             continue
         if not any(marker in source for marker in ENGINE_BUILD_MARKERS):
             continue
-        if _is_real_disposable(source):
-            # 真实引擎 disposable 不走 sqlite 隔离判据（它要连真实引擎），改由
-            # _real_disposable_findings 约束（见 test_real_disposable_scripts_are_isolated）。
+        if _is_real_disposable(source) or _is_disposable_test_stack_probe(path, source):
+            # 真实引擎 disposable 与 test_stack 探针改由 _real_disposable_findings
+            # 按独立真实引擎隔离规则约束（见 test_real_disposable_scripts_are_isolated）。
             continue
         if BARE_DATABASE_URL_RE.search(source):
             findings.append(
@@ -789,15 +806,35 @@ def _real_disposable_findings(files: list) -> list:
             continue
         if not any(marker in source for marker in ENGINE_BUILD_MARKERS):
             continue
-        if not _is_real_disposable(source):
-            continue
         name = path.name
-        if "--authorize" not in source and "--confirm" not in source:
-            findings.append(f"{name} 缺显式授权门（--authorize/--confirm）")
-        for finding in _shared_port_findings(source):
-            findings.append(f"{name} {finding}（真实 disposable 必须独立端口）")
-        if "ADMIN_DATABASE_URL" not in source:
-            findings.append(f"{name} 未显式钉 ADMIN_DATABASE_URL（禁止默认 env 回落连共享库）")
+        if _is_real_disposable(source):
+            if "--authorize" not in source and "--confirm" not in source:
+                findings.append(f"{name} 缺显式授权门（--authorize/--confirm）")
+            for finding in _shared_port_findings(source):
+                findings.append(f"{name} {finding}（真实 disposable 必须独立端口）")
+            if "ADMIN_DATABASE_URL" not in source:
+                findings.append(f"{name} 未显式钉 ADMIN_DATABASE_URL（禁止默认 env 回落连共享库）")
+            continue
+        if _is_disposable_test_stack_probe(path, source):
+            if (
+                "GRAPHINSIGHT_ENVIRONMENT_ID" not in source
+                or (
+                    '.startswith("gi-test-")' not in source
+                    and ".startswith('gi-test-')" not in source
+                )
+            ):
+                findings.append(f"{name} 缺 fail-closed test-stack 环境闸门（GRAPHINSIGHT_ENVIRONMENT_ID.startswith('gi-test-')）")
+            if (
+                'os.environ["ADMIN_DATABASE_URL"]' not in source
+                and "os.environ['ADMIN_DATABASE_URL']" not in source
+            ):
+                findings.append(f"{name} 未强制从 os.environ['ADMIN_DATABASE_URL'] 读取目标库（禁止默认 env 回落）")
+            if any(bad in source for bad in ("admin.database", "load_dotenv", "find_dotenv")):
+                findings.append(f"{name} 禁止导入 admin.database/load_dotenv 回落读取共享配置")
+            if BARE_DATABASE_URL_RE.search(source):
+                findings.append(f"{name} 写了裸 DATABASE_URL（必须仅认 ADMIN_DATABASE_URL）")
+            for finding in _shared_port_findings(source):
+                findings.append(f"{name} {finding}（test-stack 探针禁止硬编码共享端口）")
     return findings
 
 
@@ -942,6 +979,36 @@ def test_real_disposable_scripts_are_isolated() -> None:
          "Base.metadata.create_all(engine)\n",
          "未显式钉 ADMIN_DATABASE_URL"),
     ]
+    probe_ok = (
+        'import os\n'
+        'from sqlalchemy import create_engine\n'
+        'assert os.environ.get("GRAPHINSIGHT_ENVIRONMENT_ID", "").startswith("gi-test-")\n'
+        'engine = create_engine(os.environ["ADMIN_DATABASE_URL"])\n'
+    )
+    if _real_disposable_findings([(Path("check_test_stack_ok.py"), probe_ok)]):
+        offenders.append("合规 test_stack 探针样本被误报")
+    cases.extend([
+        (
+            "check_test_stack_no_gate.py",
+            'import os\nfrom sqlalchemy import create_engine\nengine = create_engine(os.environ["ADMIN_DATABASE_URL"])\n',
+            "缺 fail-closed test-stack 环境闸门",
+        ),
+        (
+            "check_test_stack_fallback.py",
+            'import os\nfrom admin.database import init_db\nfrom sqlalchemy import create_engine\n'
+            'assert os.environ.get("GRAPHINSIGHT_ENVIRONMENT_ID", "").startswith("gi-test-")\n'
+            'engine = create_engine(os.environ["ADMIN_DATABASE_URL"])\n',
+            "禁止导入 admin.database/load_dotenv",
+        ),
+        (
+            "check_test_stack_shared_port.py",
+            'import os\nfrom sqlalchemy import create_engine\n'
+            'assert os.environ.get("GRAPHINSIGHT_ENVIRONMENT_ID", "").startswith("gi-test-")\n'
+            'PG_PORT = 5434\nengine = create_engine(os.environ["ADMIN_DATABASE_URL"])\n',
+            "共享端口",
+        ),
+    ])
+
     for name, source, expect in cases:
         found = _real_disposable_findings([(Path(name), source)])
         if not any(expect in item for item in found):

@@ -1,0 +1,149 @@
+{
+  "g1_g2_create_idempotency_fingerprint": {
+    "unauth_status": 401,
+    "unauth_header_kb_status": 403,
+    "cross_kb_status": 400,
+    "cross_kb_error": "KB_CROSS_SCOPE",
+    "bob_on_kb_a_status": 403,
+    "create_status": 201,
+    "route_owner": "go-native",
+    "replay_status": 200,
+    "replay_same_id": true,
+    "conflict_status": 409,
+    "conflict_error": "IDEMPOTENCY_CONFLICT",
+    "html_escape_fingerprint_go_vs_py": true,
+    "html_escape_fingerprint": "734058a662ae4f13fff6c1c93fa6104d59de76f9c860d88a5bdd078e0eaf3ee4"
+  },
+  "g3_sse_replay_and_errors": {
+    "get_state": "completed",
+    "sse_replay_status": 200,
+    "sse_replay_ids": [
+      2,
+      3
+    ],
+    "sse_replay_events": [
+      "text_delta",
+      "completed"
+    ],
+    "stream_expired_status": 410,
+    "stream_expired_error": "STREAM_EXPIRED",
+    "invalid_last_seq_status": 400,
+    "invalid_last_seq_error": "INVALID_LAST_SEQ",
+    "high_water_exceeded_status": 400,
+    "high_water_exceeded_error": "INVALID_LAST_SEQ"
+  },
+  "g4_blocker_10d_01_live_sse_revocation": {
+    "sse_status": 200,
+    "sse_events": [
+      "started",
+      "text_delta",
+      "failed"
+    ],
+    "sse_ids": [
+      1,
+      2,
+      3
+    ],
+    "sse_terminal_error_code": "AUTHORIZATION_REVOKED",
+    "trigger_cancel_http_status": 401,
+    "trigger_cancel_error_code": "TOKEN_REVOKED"
+  },
+  "g5_blocker_10d_02_http_cancel_matrix": {
+    "a_revoked_av_own_running": {
+      "http": 401,
+      "err": "TOKEN_REVOKED",
+      "route_owner": "go-native",
+      "state": "failed",
+      "error_code": "AUTHORIZATION_REVOKED",
+      "terminal_event_count": 1,
+      "events": "started,failed"
+    },
+    "b_deactivated_own_running": {
+      "http": 401,
+      "err": "TOKEN_REVOKED",
+      "state": "failed",
+      "error_code": "AUTHORIZATION_REVOKED",
+      "terminal_event_count": 1,
+      "events": "started,failed"
+    },
+    "c_revoked_own_completed": {
+      "http": 401,
+      "err": "TOKEN_REVOKED",
+      "state": "completed",
+      "error_code": null,
+      "terminal_event_count": 1,
+      "events": "started,completed"
+    },
+    "d_bob_revoked_vs_alice_running": {
+      "http": 401,
+      "err": "TOKEN_REVOKED",
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "e_forged_jwt_vs_alice_running": {
+      "http": 401,
+      "err": "INVALID_TOKEN",
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "e2_expired_jwt_vs_alice_running": {
+      "http": 401,
+      "err": "TOKEN_EXPIRED",
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "e3_missing_auth_vs_alice_running": {
+      "http": 401,
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "f_active_no_qa_ask_perm": {
+      "http": 403,
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "g_bob_active_vs_alice_running": {
+      "http": 403,
+      "state": "running",
+      "error_code": null,
+      "terminal_event_count": 0,
+      "events": "started"
+    },
+    "h_revoked_own_queued_accepted": {
+      "http": 401,
+      "err": "TOKEN_REVOKED",
+      "state": "failed",
+      "error_code": "AUTHORIZATION_REVOKED",
+      "terminal_event_count": 1,
+      "events": "failed"
+    },
+    "i_active_cancel_and_idempotent": {
+      "http1": 200,
+      "http2": 200,
+      "state": "cancelled",
+      "error_code": null,
+      "terminal_event_count": 1,
+      "events": "started,cancelled"
+    }
+  },
+  "g6_adv_9d_01_read_snapshot_and_reaper": {
+    "before_pub2_gen": 1,
+    "during_pub2_pinned_gen": 1,
+    "rs_state": "completed",
+    "active_pins_after": 0,
+    "reaped_count": 1,
+    "reaped_state": "failed",
+    "reaped_error_code": "NO_PROGRESS_TIMEOUT"
+  },
+  "QA10_V3_LIVE_PROBES_ALL_OK": true
+}

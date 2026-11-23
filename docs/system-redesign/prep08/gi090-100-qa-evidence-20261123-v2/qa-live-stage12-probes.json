@@ -1,0 +1,23 @@
+{
+  "probe_status": "CMD_API_V2_LIVE_PROBES_OK",
+  "gw_exit": 0,
+  "doc_id": "88a300f3-d5ba-46bd-a779-2f5ed7d053cc",
+  "manifest_id": "pub-kb-qa12-88a300f3-d5ba-46bd-a779-2f5ed7d053cc-g1-5b486b8a",
+  "py_resurrected_current": false,
+  "py_resurrected_replay": false,
+  "write_freeze_http_codes": [
+    503,
+    503,
+    503,
+    200
+  ],
+  "retrieval_mode_put_status": 200,
+  "gen_id": "gen-b5d3aaa6cc0f1b14e0d419ba27542db1",
+  "gen_state": "failed",
+  "gen_error_code": "GENERATION_LOST",
+  "gen_epoch": 2,
+  "ev_cnt": 1,
+  "aud_cnt": 11,
+  "canary_ledger": 0,
+  "canary_admin_logs": 0
+}

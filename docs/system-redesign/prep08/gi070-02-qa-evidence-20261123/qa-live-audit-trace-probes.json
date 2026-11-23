@@ -1,0 +1,61 @@
+{
+  "ov11_03_spill_quarantine_replay": {
+    "startup_replayed": 108,
+    "startup_quarantined": 1,
+    "manual_replay_dedup": {
+      "replayed_count": 1,
+      "duplicate_skipped": 1,
+      "torn_skipped": 1,
+      "remaining_lines": 0
+    },
+    "post_quarantine_append_replay": {
+      "replayed_count": 1,
+      "duplicate_skipped": 0,
+      "torn_skipped": 0,
+      "remaining_lines": 0
+    }
+  },
+  "ov11_05_audit_endpoints_matrix": {
+    "status_scope_400": 400,
+    "replay_scope_400": 400,
+    "proj_admin_global_status_403": 403,
+    "proj_admin_global_replay_403": 403,
+    "header_only_x_kb_id_items": [
+      "ev-scope-kb-a1"
+    ],
+    "kb_only_explicit_tenant_403": 403,
+    "proj_only_explicit_tenant_403": 403,
+    "proj_unfiltered_items": [
+      "ev-scope-kb-a1",
+      "ev-scope-p1"
+    ],
+    "tenant_unfiltered_items": [
+      "ev-scope-kb-a1",
+      "ev-scope-kb-a2",
+      "ev-scope-p1",
+      "ev-scope-p2",
+      "ev-scope-t1"
+    ],
+    "revoked_super_401": "TOKEN_REVOKED",
+    "revoked_kb_401": "TOKEN_REVOKED"
+  },
+  "ov11_02_go_http_config_audit_fault_rollback": {
+    "http_status": 503,
+    "leaked_config_rows": 0
+  },
+  "ov11_02_04_py_fail_closed_and_redaction": {
+    "py_event_dedup_ok": true,
+    "py_consume_once_effect_count": 1,
+    "commit_publication_rollback_on_audit_fault": true,
+    "generation_create_rollback_on_audit_fault": true,
+    "trace_drop_count": 1,
+    "canary_hits": {
+      "ledger": 0,
+      "admin_logs": 0,
+      "qa_traces": 0,
+      "spill": 0,
+      "quarantine": 0
+    }
+  },
+  "QA11_LIVE_PROBES_ALL_OK": true
+}

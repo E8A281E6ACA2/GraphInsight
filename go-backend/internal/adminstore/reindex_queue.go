@@ -47,13 +47,15 @@ type ReindexTarget struct {
 }
 
 type ReindexEnqueueRequest struct {
-	Targets    []ReindexTarget
-	Source     string
-	TraceID    string
-	MaxRetries int
-	OperatorID *int
-	IPAddress  *string
-	UserAgent  *string
+	Targets             []ReindexTarget
+	Source              string
+	TraceID             string
+	MaxRetries          int
+	OperatorID          *int
+	OperatorAuthVersion *int64
+	RequireAuthVersion  bool
+	IPAddress           *string
+	UserAgent           *string
 }
 
 // ReindexEnqueueEntry 是一个 (kb_id, doc_id) 分组的结果；Job 是本次提交锁到的那一行，
@@ -99,9 +101,15 @@ type ReindexEnqueueReport struct {
 //
 // 审计必须在整批分支跑完后统一写，才能带出与 Python 同形状的报告级聚合计数。
 func (c *Client) EnqueueReindexChunks(ctx context.Context, req ReindexEnqueueRequest) (ReindexEnqueueReport, error) {
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return ReindexEnqueueReport{Jobs: []ReindexEnqueueEntry{}, RejectedDetail: []ReindexRejectedDetail{}}, err
+	}
 	report := ReindexEnqueueReport{Jobs: []ReindexEnqueueEntry{}, RejectedDetail: []ReindexRejectedDetail{}}
 	if c == nil || c.db == nil {
 		return report, errors.New("admin store is not initialized")
+	}
+	if err := validateUserAttributionPair(req.OperatorID, req.OperatorAuthVersion, req.RequireAuthVersion); err != nil {
+		return report, err
 	}
 	groups, err := groupReindexTargets(req.Targets)
 	if err != nil {
@@ -178,7 +186,7 @@ func (c *Client) EnqueueReindexChunks(ctx context.Context, req ReindexEnqueueReq
 	}
 
 	for index := range report.Jobs {
-		if err := writeReindexAudit(ctx, tx, req, &report, &report.Jobs[index]); err != nil {
+		if err := c.writeReindexAudit(ctx, tx, req, &report, &report.Jobs[index]); err != nil {
 			return report, err
 		}
 	}
@@ -235,14 +243,16 @@ func insertReindexJob(ctx context.Context, tx *sql.Tx, req ReindexEnqueueRequest
 			retry_count,
 			max_retries,
 			requested_by,
+			requested_auth_version,
+			execution_plane,
 			trace_id,
 			targets_hash
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (job_type, kb_id, targets_hash) WHERE targets_hash IS NOT NULL DO NOTHING
 		RETURNING
 			`+jobColumns+`
-	`, ReindexChunksJobType, JobStatusPending, trimmedOrNilString(tenantID), trimmedOrNilString(projectID), key.KBID, payloadText, req.MaxRetries, req.OperatorID, trimmedOrNilString(req.TraceID), targetsHash))
+	`, ReindexChunksJobType, JobStatusPending, trimmedOrNilString(tenantID), trimmedOrNilString(projectID), key.KBID, payloadText, req.MaxRetries, req.OperatorID, req.OperatorAuthVersion, JobPlaneUser, optionalAuditString(req.TraceID), targetsHash))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -279,13 +289,13 @@ func resolveReindexConflict(ctx context.Context, tx *sql.Tx, req ReindexEnqueueR
 		if existing.RetryCount >= existing.MaxRetries {
 			return ReindexOutcomeRejected, existing, nil
 		}
-		reset, err := resetReindexJob(ctx, tx, existing.ID, req.TraceID, true)
+		reset, err := resetReindexJob(ctx, tx, existing.ID, req, true)
 		if err != nil {
 			return "", JobItem{}, err
 		}
 		return ReindexOutcomeRetried, reset, nil
 	case JobStatusCancelled:
-		reset, err := resetReindexJob(ctx, tx, existing.ID, req.TraceID, false)
+		reset, err := resetReindexJob(ctx, tx, existing.ID, req, false)
 		if err != nil {
 			return "", JobItem{}, err
 		}
@@ -299,29 +309,62 @@ func resolveReindexConflict(ctx context.Context, tx *sql.Tx, req ReindexEnqueueR
 // resetReindexJob 原地重置既有行为 pending。consumeRetryQuota=true 时 retry_count+1
 // （failed 重试消耗配额），false 时归零（人工取消不消耗配额）。清掉的是 worker 上一轮的
 // 执行痕迹（result/error/claim/心跳），否则 worker 会读到过期结论。
-func resetReindexJob(ctx context.Context, tx *sql.Tx, jobID int, traceID string, consumeRetryQuota bool) (JobItem, error) {
+func resetReindexJob(ctx context.Context, tx *sql.Tx, jobID int, req ReindexEnqueueRequest, consumeRetryQuota bool) (JobItem, error) {
 	retryExpression := "0"
 	if consumeRetryQuota {
 		retryExpression = "COALESCE(retry_count, 0) + 1"
 	}
-	item, err := scanJobItem(tx.QueryRowContext(ctx, `
-		UPDATE admin_jobs
-		SET
-			status = 'pending',
-			retry_count = `+retryExpression+`,
-			started_at = NULL,
-			finished_at = NULL,
-			error_message = NULL,
-			result = NULL,
-			claimed_by = NULL,
-			claim_expires_at = NULL,
-			last_heartbeat_at = NULL,
-			trace_id = COALESCE(NULLIF($2, ''), trace_id),
-			updated_at = NOW()
-		WHERE id = $1
-		RETURNING
-			`+jobColumns+`
-	`, jobID, traceID))
+	var row *sql.Row
+	if req.OperatorID != nil {
+		row = tx.QueryRowContext(ctx, `
+			UPDATE admin_jobs
+			SET
+				status = 'pending',
+				retry_count = `+retryExpression+`,
+				started_at = NULL,
+				finished_at = NULL,
+				error_message = NULL,
+				result = NULL,
+				claimed_by = NULL,
+				claim_expires_at = NULL,
+				last_heartbeat_at = NULL,
+				cancel_requested = FALSE,
+				run_round = COALESCE(run_round, 1) + 1,
+				version = COALESCE(version, 1) + 1,
+				requested_by = $3,
+				requested_auth_version = $4,
+				execution_plane = $5,
+				trace_id = COALESCE(NULLIF($2, ''), trace_id),
+				updated_at = NOW()
+			WHERE id = $1
+			RETURNING
+				`+jobColumns+`
+		`, jobID, req.TraceID, req.OperatorID, req.OperatorAuthVersion, JobPlaneUser)
+	} else {
+		row = tx.QueryRowContext(ctx, `
+			UPDATE admin_jobs
+			SET
+				status = 'pending',
+				retry_count = `+retryExpression+`,
+				started_at = NULL,
+				finished_at = NULL,
+				error_message = NULL,
+				result = NULL,
+				claimed_by = NULL,
+				claim_expires_at = NULL,
+				last_heartbeat_at = NULL,
+				cancel_requested = FALSE,
+				run_round = COALESCE(run_round, 1) + 1,
+				version = COALESCE(version, 1) + 1,
+				execution_plane = $3,
+				trace_id = COALESCE(NULLIF($2, ''), trace_id),
+				updated_at = NOW()
+			WHERE id = $1
+			RETURNING
+				`+jobColumns+`
+		`, jobID, req.TraceID, JobPlaneUser)
+	}
+	item, err := scanJobItem(row)
 	if err != nil {
 		return JobItem{}, fmt.Errorf("reset reindex_chunks admin job failed: %w", err)
 	}
@@ -349,7 +392,7 @@ func reindexAuditDetails(entry *ReindexEnqueueEntry, report *ReindexEnqueueRepor
 	}
 }
 
-func writeReindexAudit(ctx context.Context, tx *sql.Tx, req ReindexEnqueueRequest, report *ReindexEnqueueReport, entry *ReindexEnqueueEntry) error {
+func (c *Client) writeReindexAudit(ctx context.Context, tx *sql.Tx, req ReindexEnqueueRequest, report *ReindexEnqueueReport, entry *ReindexEnqueueEntry) error {
 	switch entry.Outcome {
 	case ReindexOutcomeRejected:
 		var detail *ReindexRejectedDetail
@@ -363,7 +406,7 @@ func writeReindexAudit(ctx context.Context, tx *sql.Tx, req ReindexEnqueueReques
 			return fmt.Errorf("reindex_chunks 拒绝留痕缺少对应的 rejected_detail: kb_id=%s targets_hash=%s", entry.KBID, entry.TargetsHash)
 		}
 		message := "reindex_chunks 重试额度已用尽，拒绝再次入队（§16.3）"
-		return insertJobAuditLogEntry(ctx, tx, ReindexAuditActionRejected, entry.Job, req.OperatorID, nil, req.IPAddress, req.UserAgent, map[string]interface{}{
+		rejectDetails := map[string]interface{}{
 			"job_type":      ReindexChunksJobType,
 			"kb_id":         entry.KBID,
 			"reason":        detail.Reason,
@@ -373,10 +416,22 @@ func writeReindexAudit(ctx context.Context, tx *sql.Tx, req ReindexEnqueueReques
 			"max_retries":   detail.MaxRetries,
 			"chunk_ids":     detail.ChunkIDs,
 			"submit_source": req.Source,
-		}, "failed", &message)
+		}
+		if err := insertJobAuditLogEntry(ctx, tx, ReindexAuditActionRejected, entry.Job, req.OperatorID, nil, req.IPAddress, req.UserAgent, rejectDetails, "failed", &message); err != nil {
+			return err
+		}
+		reasonCode := detail.Reason
+		if strings.TrimSpace(reasonCode) == "" {
+			reasonCode = "REINDEX_REJECTED"
+		}
+		return c.recordJobAuditEventTx(ctx, tx, fmt.Sprintf("reindex_reject:%d:%s", entry.Job.ID, randomAuditHex16()), ReindexAuditActionRejected, entry.Job, req.OperatorID, req.OperatorAuthVersion, optionalAuditString(req.TraceID), "go_control", "rejected", &reasonCode, rejectDetails)
 	default:
-		return insertJobAuditLogEntry(ctx, tx, reindexAuditActionForOutcome(entry.Outcome), entry.Job, req.OperatorID, nil, req.IPAddress, req.UserAgent,
-			reindexAuditDetails(entry, report, entry.Job.Status, req.Source), "success", nil)
+		det := reindexAuditDetails(entry, report, entry.Job.Status, req.Source)
+		act := reindexAuditActionForOutcome(entry.Outcome)
+		if err := insertJobAuditLogEntry(ctx, tx, act, entry.Job, req.OperatorID, nil, req.IPAddress, req.UserAgent, det, "success", nil); err != nil {
+			return err
+		}
+		return c.recordJobAuditEventTx(ctx, tx, fmt.Sprintf("reindex:%d:r%d:v%d:%s", entry.Job.ID, entry.Job.RunRound, entry.Job.Version, randomAuditHex16()), act, entry.Job, req.OperatorID, req.OperatorAuthVersion, optionalAuditString(req.TraceID), "go_control", "success", nil, det)
 	}
 }
 

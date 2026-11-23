@@ -227,11 +227,13 @@ func buildAdminKBCreateNativeHandler(
 			WriteJSON(w, http.StatusServiceUnavailable, "创建知识库失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		recordKBAudit(r, logger, logStore, "kb_created", item, map[string]interface{}{
-			"name":           item.Name,
-			"status":         item.Status,
-			"storage_prefix": item.StoragePrefix,
-		})
+		if _, sameTX := kbStore.(interface{ SupportsSameTXKBAudit() bool }); !sameTX {
+			recordKBAudit(r, logger, logStore, "kb_created", item, map[string]interface{}{
+				"name":           item.Name,
+				"status":         item.Status,
+				"storage_prefix": item.StoragePrefix,
+			})
+		}
 		WriteJSON(w, http.StatusCreated, "知识库已创建", item)
 	})
 }
@@ -272,6 +274,9 @@ func buildKBCreateRequest(w http.ResponseWriter, r *http.Request, tenantID strin
 		ParserProfile:    payload.ParserProfile,
 		RetrievalProfile: payload.RetrievalProfile,
 		CreatedBy:        optionalIntHeader(r, "x-auth-user-id"),
+		TraceID:          optionalStringHeader(r, traceHeader),
+		IPAddress:        optionalString(firstRemoteAddr(r)),
+		UserAgent:        optionalString(r.UserAgent()),
 	}, true
 }
 
@@ -328,10 +333,12 @@ func buildAdminKBPatchNativeHandler(
 		if !writeKBMutationError(w, logger, err) {
 			return
 		}
-		recordKBAudit(r, logger, logStore, "kb_updated", item, map[string]interface{}{
-			"updated_fields":  kbUpdatedFields(payload),
-			"previous_status": current.Status,
-		})
+		if _, sameTX := kbStore.(interface{ SupportsSameTXKBAudit() bool }); !sameTX {
+			recordKBAudit(r, logger, logStore, "kb_updated", item, map[string]interface{}{
+				"updated_fields":  kbUpdatedFields(payload),
+				"previous_status": current.Status,
+			})
+		}
 		WriteJSON(w, http.StatusOK, "知识库已更新", item)
 	}))
 }
@@ -355,13 +362,18 @@ func buildAdminKBArchiveNativeHandler(
 		item, err := kbStore.ArchiveKnowledgeBase(r.Context(), adminstore.KBArchiveRequest{
 			KBID:      parseKBResourceID(r.URL.Path),
 			UpdatedBy: optionalIntHeader(r, "x-auth-user-id"),
+			TraceID:   optionalStringHeader(r, traceHeader),
+			IPAddress: optionalString(firstRemoteAddr(r)),
+			UserAgent: optionalString(r.UserAgent()),
 		})
 		if !writeKBMutationError(w, logger, err) {
 			return
 		}
-		recordKBAudit(r, logger, logStore, "kb_archived", item, map[string]interface{}{
-			"status": item.Status,
-		})
+		if _, sameTX := kbStore.(interface{ SupportsSameTXKBAudit() bool }); !sameTX {
+			recordKBAudit(r, logger, logStore, "kb_archived", item, map[string]interface{}{
+				"status": item.Status,
+			})
+		}
 		WriteJSON(w, http.StatusOK, "知识库已归档", item)
 	}))
 }
@@ -386,14 +398,19 @@ func buildAdminKBDeleteNativeHandler(
 		item, err := kbStore.DeleteKnowledgeBase(r.Context(), adminstore.KBDeleteRequest{
 			KBID:      parseKBResourceID(r.URL.Path),
 			UpdatedBy: optionalIntHeader(r, "x-auth-user-id"),
+			TraceID:   optionalStringHeader(r, traceHeader),
+			IPAddress: optionalString(firstRemoteAddr(r)),
+			UserAgent: optionalString(r.UserAgent()),
 		})
 		if !writeKBMutationError(w, logger, err) {
 			return
 		}
-		recordKBAudit(r, logger, logStore, "kb_deleted", item, map[string]interface{}{
-			"soft_delete": true,
-			"status":      item.Status,
-		})
+		if _, sameTX := kbStore.(interface{ SupportsSameTXKBAudit() bool }); !sameTX {
+			recordKBAudit(r, logger, logStore, "kb_deleted", item, map[string]interface{}{
+				"soft_delete": true,
+				"status":      item.Status,
+			})
+		}
 		WriteJSON(w, http.StatusOK, "知识库已标记删除，数据清理由任务中心异步执行", item)
 	}))
 }
@@ -442,6 +459,9 @@ func buildKBUpdateRequest(w http.ResponseWriter, r *http.Request, current admins
 	req := adminstore.KBUpdateRequest{
 		KBID:      current.ID,
 		UpdatedBy: optionalIntHeader(r, "x-auth-user-id"),
+		TraceID:   optionalStringHeader(r, traceHeader),
+		IPAddress: optionalString(firstRemoteAddr(r)),
+		UserAgent: optionalString(r.UserAgent()),
 	}
 	if payload.Name != nil {
 		name := strings.TrimSpace(*payload.Name)

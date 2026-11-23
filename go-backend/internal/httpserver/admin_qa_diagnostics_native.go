@@ -96,21 +96,17 @@ func buildAdminRetrievalDiagnosticsHandler(
 			WriteJSON(w, http.StatusInternalServerError, "构造诊断请求失败", map[string]interface{}{"error_code": "INTERNAL_ERROR"})
 			return
 		}
-		for key, values := range r.Header {
-			upstreamReq.Header.Del(key)
-			for _, value := range values {
-				upstreamReq.Header.Add(key, value)
+		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "qa:ask", "/api/internal/docqa/retrieval-diagnostics", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
+			return
+		}
+		for key, value := range headers {
+			if strings.TrimSpace(value) != "" {
+				upstreamReq.Header.Set(key, value)
 			}
 		}
-		// 以服务端规范化后的作用域覆盖客户端自报的 scope 头，避免透传未校验的 kb/project。
-		for key, value := range buildScopedForwardHeaders(r, target, effectiveKBIDs) {
-			switch key {
-			case "x-tenant-id", "x-project-id", "x-kb-id", "x-kb-ids":
-				upstreamReq.Header.Del(key)
-				if strings.TrimSpace(value) != "" {
-					upstreamReq.Header.Set(key, value)
-				}
-			}
+		if tok := strings.TrimSpace(headers[internalTokenHeader]); tok != "" {
+			upstreamReq = upstreamReq.WithContext(proxy.WithInternalSignedToken(upstreamReq.Context(), tok))
 		}
 		upstreamReq.Header.Set("Content-Type", "application/json; charset=utf-8")
 		upstreamReq.Header.Set("Accept", "application/json")

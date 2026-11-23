@@ -57,6 +57,28 @@ type adminConfigStore interface {
 	BatchUpdateConfigs(ctx context.Context, req adminstore.ConfigBatchUpdateRequest) (int, error)
 }
 
+type adminConfigAuditedStore interface {
+	CreateConfigWithAudit(ctx context.Context, req adminstore.ConfigMutationRequest, meta adminstore.ConfigAuditContext) (adminstore.ConfigItem, error)
+	UpdateConfigWithAudit(ctx context.Context, req adminstore.ConfigMutationRequest, meta adminstore.ConfigAuditContext) (adminstore.ConfigItem, error)
+	DeleteConfigWithAudit(ctx context.Context, req adminstore.ConfigMutationRequest, meta adminstore.ConfigAuditContext) error
+	BatchUpdateConfigsWithAudit(ctx context.Context, req adminstore.ConfigBatchUpdateRequest, meta adminstore.ConfigAuditContext) (int, error)
+}
+
+var _ adminConfigAuditedStore = (*adminstore.Client)(nil)
+
+func buildConfigAuditContext(r *http.Request) adminstore.ConfigAuditContext {
+	var avPtr *int64
+	if check, ok := authVersionCheckFromContext(r.Context()); ok && check.HasAuthVersion {
+		av := check.AuthVersion
+		avPtr = &av
+	}
+	return adminstore.ConfigAuditContext{
+		TraceID:     optionalStringHeader(r, traceHeader),
+		Subject:     optionalStringHeader(r, "x-auth-user-name"),
+		AuthVersion: avPtr,
+	}
+}
+
 func asAdminConfigStore(store interface{}) adminConfigStore {
 	typed, _ := store.(adminConfigStore)
 	return typed
@@ -181,6 +203,13 @@ func buildAdminConfigMutationNativeHandler(logger *slog.Logger, guard businessPe
 			if !decodeAdminConfigPayload(w, r, &payload) {
 				return
 			}
+			for _, item := range payload.Configs {
+				if isRetrievalModeCategoryKey(item.Category, item.Key) {
+					guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+					WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+					return
+				}
+			}
 			items := make([]adminstore.ConfigBatchItem, 0, len(payload.Configs))
 			for _, item := range payload.Configs {
 				items = append(items, adminstore.ConfigBatchItem{
@@ -189,7 +218,19 @@ func buildAdminConfigMutationNativeHandler(logger *slog.Logger, guard businessPe
 					Value:    item.Value,
 				})
 			}
-			updatedCount, err := configStore.BatchUpdateConfigs(r.Context(), buildConfigBatchUpdateRequest(r, items))
+			batchReq := buildConfigBatchUpdateRequest(r, items)
+			var updatedCount int
+			var err error
+			if audited, ok := configStore.(adminConfigAuditedStore); ok {
+				updatedCount, err = audited.BatchUpdateConfigsWithAudit(r.Context(), batchReq, buildConfigAuditContext(r))
+			} else {
+				updatedCount, err = configStore.BatchUpdateConfigs(r.Context(), batchReq)
+			}
+			if errors.Is(err, adminstore.ErrRetrievalModeCASRequired) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
 			if err != nil {
 				logger.Error("batch update admin configs failed", "error", err.Error())
 				WriteJSON(w, http.StatusServiceUnavailable, "批量更新配置失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
@@ -204,9 +245,27 @@ func buildAdminConfigMutationNativeHandler(logger *slog.Logger, guard businessPe
 			if !decodeAdminConfigPayload(w, r, &payload) {
 				return
 			}
+			if isRetrievalModeCategoryKey(payload.Category, payload.Key) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
 			isSensitive := payload.IsSensitive
-			item, err := configStore.CreateConfig(r.Context(), buildConfigMutationRequest(r, payload.Category, payload.Key, payload.Value, payload.Description, &isSensitive))
+			mutReq := buildConfigMutationRequest(r, payload.Category, payload.Key, payload.Value, payload.Description, &isSensitive)
+			var item adminstore.ConfigItem
+			var err error
+			if audited, ok := configStore.(adminConfigAuditedStore); ok {
+				item, err = audited.CreateConfigWithAudit(r.Context(), mutReq, buildConfigAuditContext(r))
+			} else {
+				item, err = configStore.CreateConfig(r.Context(), mutReq)
+			}
+			if errors.Is(err, adminstore.ErrRetrievalModeCASRequired) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
 			if errors.Is(err, adminstore.ErrConfigAlreadyExists) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_ALREADY_EXISTS", "config_already_exists", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
 				WriteJSON(w, http.StatusConflict, "配置已存在", map[string]string{"error_code": "CONFIG_ALREADY_EXISTS"})
 				return
 			}
@@ -226,7 +285,24 @@ func buildAdminConfigMutationNativeHandler(logger *slog.Logger, guard businessPe
 			if !decodeAdminConfigPayload(w, r, &payload) {
 				return
 			}
-			item, err := configStore.UpdateConfig(r.Context(), buildConfigMutationRequest(r, category, key, payload.Value, payload.Description, nil))
+			if isRetrievalModeCategoryKey(category, key) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
+			mutReq := buildConfigMutationRequest(r, category, key, payload.Value, payload.Description, nil)
+			var item adminstore.ConfigItem
+			var err error
+			if audited, ok := configStore.(adminConfigAuditedStore); ok {
+				item, err = audited.UpdateConfigWithAudit(r.Context(), mutReq, buildConfigAuditContext(r))
+			} else {
+				item, err = configStore.UpdateConfig(r.Context(), mutReq)
+			}
+			if errors.Is(err, adminstore.ErrRetrievalModeCASRequired) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
 			if err != nil {
 				logger.Error("update admin config failed", "error", err.Error())
 				WriteJSON(w, http.StatusServiceUnavailable, "更新配置失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
@@ -239,7 +315,23 @@ func buildAdminConfigMutationNativeHandler(logger *slog.Logger, guard businessPe
 				WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 				return
 			}
-			err := configStore.DeleteConfig(r.Context(), buildConfigMutationRequest(r, category, key, "", nil, nil))
+			if isRetrievalModeCategoryKey(category, key) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
+			mutReq := buildConfigMutationRequest(r, category, key, "", nil, nil)
+			var err error
+			if audited, ok := configStore.(adminConfigAuditedStore); ok {
+				err = audited.DeleteConfigWithAudit(r.Context(), mutReq, buildConfigAuditContext(r))
+			} else {
+				err = configStore.DeleteConfig(r.Context(), mutReq)
+			}
+			if errors.Is(err, adminstore.ErrRetrievalModeCASRequired) {
+				guard.emitRejectionAudit(r, "config:write", "config_write_rejected", "admin_config", "rejected", "CONFIG_CAS_REQUIRED", "retrieval_mode_cas_required", optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+				WriteJSON(w, http.StatusConflict, "此配置仅支持带版本的单项更新", map[string]string{"error_code": "CONFIG_CAS_REQUIRED"})
+				return
+			}
 			if errors.Is(err, adminstore.ErrConfigNotFound) {
 				WriteJSON(w, http.StatusNotFound, "配置不存在", map[string]string{"error_code": "NOT_FOUND"})
 				return

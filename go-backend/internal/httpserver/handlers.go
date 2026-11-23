@@ -11,9 +11,11 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"graphinsight/go-backend/internal/adminstore"
@@ -23,6 +25,159 @@ import (
 	"graphinsight/go-backend/internal/orchestrator"
 	"graphinsight/go-backend/internal/proxy"
 )
+
+type serverRouteHooks struct {
+	draining      *atomic.Bool
+	generationHub *generationStreamHub
+}
+
+type opsFreezeCheckedCtxKey struct{}
+
+type opsWriteFreezeStore interface {
+	CheckOpsWriteAllowed(ctx context.Context) error
+}
+
+func asOpsWriteFreezeStore(store interface{}) opsWriteFreezeStore {
+	if store == nil {
+		return nil
+	}
+	if c, ok := store.(*adminstore.Client); ok && c == nil {
+		return nil
+	}
+	typed, _ := store.(opsWriteFreezeStore)
+	return typed
+}
+
+func isOpsWriteFreezeExemptPOSTPath(p string) bool {
+	switch p {
+	case "/api/query",
+		"/api/expand",
+		"/api/docqa",
+		"/api/docqa/deep-research",
+		"/api/nl2cypher",
+		"/api/v1/admin/qa/retrieval-diagnostics",
+		"/api/v1/admin/monitor/alerts/check",
+		"/api/v1/internal/delegation/verify",
+		"/api/v1/admin/auth/login",
+		"/api/v1/admin/auth/logout",
+		"/api/v1/admin/audit/events/replay":
+		return true
+	default:
+		return false
+	}
+}
+
+func isOpsWriteFreezeExemptRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	if r.URL == nil || r.URL.RawPath != "" || strings.Contains(r.RequestURI, "..") {
+		return false
+	}
+	cleanPath := path.Clean(r.URL.Path)
+	if cleanPath != r.URL.Path {
+		return false
+	}
+	if cleanPath == "/health" {
+		return true
+	}
+	if r.Method == http.MethodPost && isOpsWriteFreezeExemptPOSTPath(cleanPath) {
+		return true
+	}
+	return false
+}
+
+func OpsWriteFreezeGuard(cfg config.Config, store interface{}, logger *slog.Logger, next http.Handler) http.Handler {
+	if next == nil {
+		next = http.NotFoundHandler()
+	}
+	fallbackSink := adminstore.NewStandaloneRejectionSink(cfg, logger)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r != nil {
+			if checked, ok := r.Context().Value(opsFreezeCheckedCtxKey{}).(bool); ok && checked {
+				next.ServeHTTP(w, r)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), opsFreezeCheckedCtxKey{}, true))
+		}
+		if !cfg.OpsWriteFreezeCheckEnabled || isOpsWriteFreezeExemptRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		freezeStore := asOpsWriteFreezeStore(store)
+		var freezeErr error
+		if freezeStore == nil {
+			freezeErr = adminstore.ErrOpsWriteFreezeUnavailable
+		} else {
+			freezeErr = freezeStore.CheckOpsWriteAllowed(r.Context())
+		}
+		if freezeErr == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		errCode := "WRITE_FREEZE_UNAVAILABLE"
+		errMsg := "写冻结状态不可用"
+		if errors.Is(freezeErr, adminstore.ErrOpsWriteFrozen) {
+			errCode = "WRITE_FROZEN"
+			errMsg = "系统写冻结中，暂不支持写入"
+		}
+		var actorSubject *string
+		var actorAV *int64
+		if token, ok := extractBearerToken(r.Header.Get("Authorization")); ok {
+			if claims, vErr := newAdminJWTVerifier(cfg.AdminSecretKey).verify(token); vErr == nil {
+				if s := strings.TrimSpace(claims.Subject); s != "" {
+					actorSubject = &s
+				}
+				if claims.HasAuthVersion {
+					av := claims.AuthVersion
+					actorAV = &av
+				}
+			}
+		}
+		var kbPtr *string
+		if kb := strings.TrimSpace(r.Header.Get("X-KB-ID")); kb != "" {
+			kbPtr = &kb
+		}
+		resID := r.URL.Path
+		var rejWriter auditRejectionLedgerWriter
+		if w, ok := store.(auditRejectionLedgerWriter); ok {
+			if c, isClient := store.(*adminstore.Client); !isClient || c != nil {
+				rejWriter = w
+			}
+		}
+		emitAuditRejection(r.Context(), rejWriter, fallbackSink, adminstore.AuditEventRequest{
+			TraceID:          requestTraceID(w, r),
+			ActorID:          optionalIntHeader(r, "x-auth-user-id"),
+			ActorSubject:     actorSubject,
+			ActorAuthVersion: actorAV,
+			ScopeType:        "system",
+			KBID:             kbPtr,
+			Action:           "ops_write_freeze_rejected",
+			Resource:         "http_mutation",
+			ResourceID:       &resID,
+			Outcome:          "rejected",
+			ErrorCode:        &errCode,
+			SourcePlane:      "go_control",
+			DeliveryMode:     "independent_tx",
+			Details: map[string]interface{}{
+				"method": r.Method,
+				"path":   r.URL.Path,
+			},
+		})
+		WriteJSON(w, http.StatusServiceUnavailable, errMsg, map[string]string{"error_code": errCode})
+	})
+}
+
+func wrapOpsFreezeFunc(cfg config.Config, store interface{}, logger *slog.Logger, h http.HandlerFunc) http.HandlerFunc {
+	guarded := OpsWriteFreezeGuard(cfg, store, logger, h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		guarded.ServeHTTP(w, r)
+	}
+}
 
 func registerRoutes(
 	mux *http.ServeMux,
@@ -35,6 +190,36 @@ func registerRoutes(
 	orchestratorClient *orchestrator.Client,
 	orchestratorInitErr error,
 	adminStore adminNativeStore,
+	apiMetricsOpt ...*apiMetrics,
+) {
+	registerRoutesForServer(
+		mux,
+		cfg,
+		logger,
+		graphSvc,
+		graphInitErr,
+		proxyClient,
+		proxyInitErr,
+		orchestratorClient,
+		orchestratorInitErr,
+		adminStore,
+		serverRouteHooks{},
+		apiMetricsOpt...,
+	)
+}
+
+func registerRoutesForServer(
+	mux *http.ServeMux,
+	cfg config.Config,
+	logger *slog.Logger,
+	graphSvc graphService,
+	graphInitErr error,
+	proxyClient *proxy.Client,
+	proxyInitErr error,
+	orchestratorClient *orchestrator.Client,
+	orchestratorInitErr error,
+	adminStore adminNativeStore,
+	hooks serverRouteHooks,
 	apiMetricsOpt ...*apiMetrics,
 ) {
 	var metrics *apiMetrics
@@ -129,7 +314,15 @@ func registerRoutes(
 		WriteJSON(w, http.StatusOK, "服务正常", data)
 	}))
 
-	registerNativeGraphRoutes(mux, logger, graphSvc, graphInitErr, guard, asAdminLogStore(adminStore), asAdminKBStore(adminStore))
+	registerNativeGraphRoutes(mux, logger, graphSvc, graphInitErr, guard, asAdminLogStore(adminStore), asAdminKBStore(adminStore), asAdminReadSnapshotStore(adminStore))
+	genHub := hooks.generationHub
+	if genHub == nil {
+		genHub = newGenerationStreamHub()
+	}
+	genMux := http.NewServeMux()
+	registerNativeDocQAGenerationRoutes(genMux, logger, guard, asAdminDocQAGenerationStore(adminStore), asAdminKBStore(adminStore), asAdminLogStore(adminStore), genHub)
+	mux.Handle("/api/v1/docqa/generations", OpsWriteFreezeGuard(cfg, adminStore, logger, genMux))
+	mux.Handle("/api/v1/docqa/generations/", OpsWriteFreezeGuard(cfg, adminStore, logger, genMux))
 	// M4-R1 步骤 3：业务面 KB 目录（workspace KB 选择器数据源，按 graph:read 授权集合返回 active KB）。
 	mux.HandleFunc(workspaceKnowledgeBasesRoute, buildWorkspaceKnowledgeBasesHandler(logger, guard, asWorkspaceKBStore(adminStore)))
 	registerOrchestratedBusinessRoutes(
@@ -189,7 +382,12 @@ func registerNativeGraphRoutes(
 	guard businessPermissionGuard,
 	logStore adminLogStore,
 	kbStore adminKBStore,
+	snapshotStores ...adminReadSnapshotStore,
 ) {
+	var snapshotStore adminReadSnapshotStore
+	if len(snapshotStores) > 0 {
+		snapshotStore = snapshotStores[0]
+	}
 	// M4 D1：原始 Cypher 收口为管理员诊断入口（graph:admin），每次原始查询都写审计
 	// （action=graph_raw_query，details 只记录 cypher 长度，不落原文）。
 	mux.HandleFunc("/api/query", withRouteOwner("go-native", guard.wrap("graph:admin", func(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +447,43 @@ func registerNativeGraphRoutes(
 			return
 		}
 
+		if snapshotStore != nil {
+			snap, snapOK := openGraphRouteReadSnapshot(w, r, logger, guard, snapshotStore, kbItem.ID)
+			if !snapOK {
+				return
+			}
+			defer closeGraphRouteReadSnapshot(logger, snapshotStore, snap)
+
+			var resp graph.GraphSchemaResponse
+			if attrSvc, hasAttr := graphSvc.(attributedGraphReadService); hasAttr {
+				sub, err := attrSvc.DiscoverAttributedSubgraph(r.Context(), kbItem.ID)
+				if err != nil {
+					status, body := graph.ClassifyQueryError(err)
+					logger.Warn("attributed schema discovery failed", "status", status, "error", err.Error())
+					writeGraphError(w, status, body)
+					return
+				}
+				resp = graph.ProjectGraphSchema(sub, snap)
+			} else if len(snap.AllowedDocs) == 0 {
+				resp = graph.GraphSchemaResponse{
+					Labels:         []graph.GraphLabelSummary{},
+					Relationships:  []graph.GraphRelationshipSummary{},
+					Patterns:       []graph.GraphPatternSummary{},
+					NodeProperties: []graph.GraphPropertySummary{},
+					RelProperties:  []graph.GraphPropertySummary{},
+				}
+			} else {
+				WriteJSON(w, http.StatusServiceUnavailable, "图谱来源归因服务不可用", map[string]string{"error_code": "GRAPH_ATTRIBUTION_UNAVAILABLE"})
+				return
+			}
+			if verErr := snapshotStore.VerifyReadSnapshotActive(r.Context(), snap); verErr != nil {
+				writeReadSnapshotError(w, logger, verErr)
+				return
+			}
+			WriteJSON(w, http.StatusOK, "获取图谱结构成功", resp)
+			return
+		}
+
 		resp, err := graphSvc.DiscoverSchema(r.Context(), kbItem.ID)
 		if err != nil {
 			status, body := graph.ClassifyQueryError(err)
@@ -292,6 +527,29 @@ func registerNativeGraphRoutes(
 		// 以 KB 行为权威作用域，避免 body 传入非规范化 kb_id 绕过下游 scope 校验。
 		req.KBID = kbItem.ID
 
+		if snapshotStore != nil {
+			snap, snapOK := openGraphRouteReadSnapshot(w, r, logger, guard, snapshotStore, kbItem.ID)
+			if !snapOK {
+				return
+			}
+			defer closeGraphRouteReadSnapshot(logger, snapshotStore, snap)
+
+			rawResp, err := graphSvc.ExpandNode(r.Context(), req)
+			if err != nil {
+				status, body := graph.ClassifyQueryError(err)
+				logger.Warn("expand failed", "status", status, "error", err.Error())
+				writeGraphError(w, status, body)
+				return
+			}
+			projected := graph.ProjectExpandResponse(rawResp, kbItem.ID, snap)
+			if verErr := snapshotStore.VerifyReadSnapshotActive(r.Context(), snap); verErr != nil {
+				writeReadSnapshotError(w, logger, verErr)
+				return
+			}
+			WriteJSON(w, http.StatusOK, "展开节点成功", projected)
+			return
+		}
+
 		resp, err := graphSvc.ExpandNode(r.Context(), req)
 		if err != nil {
 			status, body := graph.ClassifyQueryError(err)
@@ -321,6 +579,49 @@ func registerNativeGraphRoutes(
 		nodeID := strings.TrimPrefix(r.URL.Path, "/api/node/")
 		kbItem, ok := authorizeGraphKBReadScope(w, r, logger, guard, kbStore, "")
 		if !ok {
+			return
+		}
+		if snapshotStore != nil {
+			snap, snapOK := openGraphRouteReadSnapshot(w, r, logger, guard, snapshotStore, kbItem.ID)
+			if !snapOK {
+				return
+			}
+			defer closeGraphRouteReadSnapshot(logger, snapshotStore, snap)
+
+			rawDetail, err := graphSvc.GetNodeDetail(r.Context(), nodeID, kbItem.ID)
+			if err != nil {
+				if errors.Is(err, graph.ErrNodeNotFound) {
+					// NOTE-9A-V2-01: verify snapshot active BEFORE 404 to prevent existence oracle on revoked/expired requests
+					if verErr := snapshotStore.VerifyReadSnapshotActive(r.Context(), snap); verErr != nil {
+						writeReadSnapshotError(w, logger, verErr)
+						return
+					}
+					writeGraphError(w, http.StatusNotFound, map[string]interface{}{
+						"error":   "Node not found",
+						"code":    "NODE_NOT_FOUND",
+						"message": "Node with ID " + nodeID + " does not exist",
+					})
+					return
+				}
+				status, body := graph.ClassifyQueryError(err)
+				logger.Warn("node detail failed", "status", status, "error", err.Error())
+				writeGraphError(w, status, body)
+				return
+			}
+			projected, visible := graph.ProjectNodeDetail(rawDetail, kbItem.ID, snap)
+			if verErr := snapshotStore.VerifyReadSnapshotActive(r.Context(), snap); verErr != nil {
+				writeReadSnapshotError(w, logger, verErr)
+				return
+			}
+			if !visible {
+				writeGraphError(w, http.StatusNotFound, map[string]interface{}{
+					"error":   "Node not found",
+					"code":    "NODE_NOT_FOUND",
+					"message": "Node with ID " + nodeID + " does not exist",
+				})
+				return
+			}
+			WriteJSON(w, http.StatusOK, "获取节点详情成功", projected)
 			return
 		}
 		resp, err := graphSvc.GetNodeDetail(r.Context(), nodeID, kbItem.ID)
@@ -416,7 +717,7 @@ func registerOrchestratedBusinessRoutes(
 		logger, guard, orchestratorClient, orchestratorInitErr, orchestratorMetrics, logStore, configStore, cfg.OrchestratorSafeRetryDocQA,
 	)))
 	mux.HandleFunc("/api/docqa/health", guard.wrap("monitor:read", buildNativeDocQAHealthHandler(
-		logger, orchestratorClient, orchestratorInitErr, orchestratorMetrics,
+		logger, orchestratorClient, orchestratorInitErr, orchestratorMetrics, guard,
 	)))
 	mux.HandleFunc("/api/nl2cypher", guard.wrap("nl2cypher:use", buildNativeNL2CypherGenerateHandler(
 		logger, guard, orchestratorClient, orchestratorInitErr, orchestratorMetrics, logStore,
@@ -425,21 +726,23 @@ func registerOrchestratedBusinessRoutes(
 	mux.HandleFunc("/api/nl2cypher/status", buildNativeNL2CypherStatusHandler(
 		cfg, logger, guard, configStore,
 	))
-	mux.HandleFunc("/api/graph/build", guard.wrap("graph:build", buildNativeGraphBuildJobHandler(
+	mux.HandleFunc("/api/graph/build", wrapOpsFreezeFunc(cfg, configStore, logger, guard.wrap("graph:build", buildNativeGraphBuildJobHandler(
 		logger,
 		jobStore,
 		configStore,
 		pythonWakeClient,
 		idempotencyStore,
 		kbStore,
-	)))
+		guard,
+	))))
 	documentsListHandler := buildNativeDocumentsListHandler(cfg, logger, guard, kbStore, docStore)
 	documentsDeletedListHandler := buildNativeDeletedDocumentsListHandler(cfg, logger, guard, kbStore)
 	documentsUploadHandler := buildNativeDocumentsUploadHandler(cfg, logger, guard, kbStore, docStore)
+	documentReadNativeHandler := buildNativeDocumentReadHandler(cfg, logger, guard, kbStore, docStore)
 	documentDeleteNativeHandler := buildNativeDocumentDeleteHandler(cfg, logger, guard, kbStore, docStore, graphSvc, orchestratorClient)
 	documentRestoreNativeHandler := buildNativeDocumentRestoreHandler(cfg, logger, guard, kbStore, docStore)
 	documentsClearHandler := buildNativeDocumentsClearHandler(cfg, logger, guard, kbStore, docStore, graphSvc)
-	mux.HandleFunc("/api/documents", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/documents", wrapOpsFreezeFunc(cfg, docStore, logger, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			documentsListHandler(w, r)
@@ -448,10 +751,12 @@ func registerOrchestratedBusinessRoutes(
 		default:
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
 		}
-	})
+	}))
 	mux.HandleFunc("/api/documents/deleted", documentsDeletedListHandler)
-	mux.HandleFunc("/api/documents/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/documents/", wrapOpsFreezeFunc(cfg, docStore, logger, func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet:
+			documentReadNativeHandler(w, r)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/restore"):
 			documentRestoreNativeHandler(w, r)
 		case r.Method == http.MethodDelete:
@@ -459,8 +764,8 @@ func registerOrchestratedBusinessRoutes(
 		default:
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
 		}
-	})
-	mux.HandleFunc("/api/documents/upload", documentsUploadHandler)
+	}))
+	mux.HandleFunc("/api/documents/upload", wrapOpsFreezeFunc(cfg, docStore, logger, documentsUploadHandler))
 	mux.HandleFunc("/api/monitor/orchestrator", guard.wrap("monitor:read", func(w http.ResponseWriter, r *http.Request) {
 		markRouteOwner(w, "go-native")
 		if r.Method != http.MethodGet {
@@ -546,6 +851,9 @@ func registerAdminControlPlaneRoutesWithContext(
 	modelConnectionSnapshotsOpt ...*adminModelConnectionSnapshotStore,
 ) {
 	_ = pythonWakeInitErr
+	targetMux := http.NewServeMux()
+	origMux := mux
+	mux = targetMux
 	var modelConnectionSnapshots *adminModelConnectionSnapshotStore
 	if len(modelConnectionSnapshotsOpt) > 0 && modelConnectionSnapshotsOpt[0] != nil {
 		modelConnectionSnapshots = modelConnectionSnapshotsOpt[0]
@@ -556,8 +864,8 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/auth/register", buildAdminAuthRegisterNativeHandler(logger, asAdminAuthStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/auth/logout", buildAdminAuthLogoutNativeHandler(logger, cfg, asAdminAuthStore(adminStore)))
 	// Keep the legacy alias for older clients, but route new code to /api/v1/admin/auth/me.
-	mux.HandleFunc("/api/v1/admin/auth/profile", buildAdminProfileReadNativeHandler(logger, asAdminProfileStore(adminStore), cfg.AdminSecretKey))
-	mux.HandleFunc("/api/v1/admin/auth/me", buildAdminProfileReadNativeHandler(logger, asAdminProfileStore(adminStore), cfg.AdminSecretKey))
+	mux.HandleFunc("/api/v1/admin/auth/profile", buildAdminProfileReadNativeHandlerWithConfig(logger, cfg, asAdminProfileStore(adminStore)))
+	mux.HandleFunc("/api/v1/admin/auth/me", buildAdminProfileReadNativeHandlerWithConfig(logger, cfg, asAdminProfileStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/auth/change-password", buildAdminAuthChangePasswordNativeHandler(logger, cfg, asAdminAuthStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/auth/authorize", buildAdminAuthAuthorizeNativeHandler(logger, cfg, asAdminAuthStore(adminStore)))
 
@@ -598,8 +906,19 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/profile", buildAdminProfileHandler(cfg, logger, asAdminProfileStore(adminStore), asAdminProfileStatsStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/profile/", buildAdminProfileHandler(cfg, logger, asAdminProfileStore(adminStore), asAdminProfileStatsStore(adminStore)))
 
+	mux.HandleFunc("/api/v1/internal/delegation/verify", buildInternalDelegationVerifyHandler(cfg, logger, adminStore))
+
+	mux.HandleFunc("/api/v1/admin/documents/", buildNativeDocumentPublicationHandler(logger, guard, asAdminKBStore(adminStore), asAdminDocumentStore(adminStore), asAdminPublicationStore(adminStore)))
+
+	mux.HandleFunc("/api/v1/admin/audit/events", buildAdminAuditEventsHandler(logger, guard, asAdminAuditLedgerStore(adminStore), asAdminKBStore(adminStore)))
+	mux.HandleFunc("/api/v1/admin/audit/events/", buildAdminAuditEventsHandler(logger, guard, asAdminAuditLedgerStore(adminStore), asAdminKBStore(adminStore)))
+
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())
+	guardedAdmin := OpsWriteFreezeGuard(cfg, adminStore, logger, targetMux)
+	origMux.Handle("/api/v1/admin", guardedAdmin)
+	origMux.Handle("/api/v1/admin/", guardedAdmin)
+	origMux.Handle("/api/v1/internal/", OpsWriteFreezeGuard(cfg, adminStore, logger, targetMux))
 }
 
 func buildUnknownAdminHandler() http.HandlerFunc {
@@ -676,7 +995,19 @@ func buildAdminConfigHandler(
 	mutationHandler := buildAdminConfigMutationNativeHandler(logger, guard, configStore)
 	latestModelHandler := buildAdminModelConnectionLatestNativeHandler(guard, modelConnectionSnapshots)
 	testConnectionHandler := buildAdminConfigConnectionTestHandler(cfg, logger, guard, configStore, graphSvc, graphInitErr, modelConnectionSnapshots)
+	retrievalModeHandler := buildRetrievalModeNativeHandler(retrievalModeHandlerOptions{
+		readGateOpen:  cfg.RetrievalModeReadGateOpen,
+		writeGateOpen: cfg.RetrievalModeWriteGateOpen,
+		authzStore:    asRetrievalModeAuthzStore(configStore),
+		casStore:      asRetrievalModeCASStore(configStore),
+		cfg:           cfg,
+		logger:        logger,
+	})
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
+		if isRetrievalModeTraceTarget(r.URL) {
+			retrievalModeHandler(w, r)
+			return
+		}
 		if r.URL.Path == "/api/v1/admin/config/test/model/latest" {
 			if r.Method != http.MethodGet {
 				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
@@ -1667,9 +1998,9 @@ func buildAdminProfileHandler(
 	profileStore adminProfileStore,
 	statsStore adminProfileStatsStore,
 ) http.HandlerFunc {
-	readHandler := buildAdminProfileReadNativeHandler(logger, profileStore, cfg.AdminSecretKey)
-	statsHandler := buildAdminProfileStatsNativeHandler(logger, statsStore, cfg.AdminSecretKey)
-	mutationHandler := buildAdminProfileMutationNativeHandler(logger, profileStore, cfg.AdminSecretKey)
+	readHandler := buildAdminProfileReadNativeHandlerWithConfig(logger, cfg, profileStore)
+	statsHandler := buildAdminProfileStatsNativeHandlerWithConfig(logger, cfg, statsStore)
+	mutationHandler := buildAdminProfileMutationNativeHandlerWithConfig(logger, cfg, profileStore)
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/admin/profile" || r.URL.Path == "/api/v1/admin/profile/" {
 			if r.Method == http.MethodGet {
@@ -1715,9 +2046,22 @@ type adminProfileStore interface {
 	ChangeProfilePasswordBySubject(ctx context.Context, req adminstore.ProfilePasswordChangeRequest) error
 }
 
+type adminProfileAuthVersionStore interface {
+	GetActiveUserBySubjectWithAuthVersion(ctx context.Context, subject string, check adminstore.AuthVersionCheck) (adminstore.UserItem, error)
+	UpdateProfileBySubjectWithAuthVersion(ctx context.Context, req adminstore.ProfileUpdateRequest, check adminstore.AuthVersionCheck) (adminstore.UserItem, error)
+	ChangeProfilePasswordBySubjectWithAuthVersion(ctx context.Context, req adminstore.ProfilePasswordChangeRequest, check adminstore.AuthVersionCheck) error
+}
+
 type adminProfileStatsStore interface {
 	GetProfileStatsBySubject(ctx context.Context, subject string) (adminstore.ProfileStats, error)
 }
+
+type adminProfileStatsAuthVersionStore interface {
+	GetProfileStatsBySubjectWithAuthVersion(ctx context.Context, subject string, check adminstore.AuthVersionCheck) (adminstore.ProfileStats, error)
+}
+
+var _ adminProfileAuthVersionStore = (*adminstore.Client)(nil)
+var _ adminProfileStatsAuthVersionStore = (*adminstore.Client)(nil)
 
 type adminProfileUpdatePayload struct {
 	Email             *string `json:"email"`
@@ -1733,16 +2077,21 @@ type adminProfilePasswordPayload struct {
 }
 
 func buildAdminProfileMutationNativeHandler(logger *slog.Logger, profileStore adminProfileStore, adminSecret string) http.HandlerFunc {
+	return buildAdminProfileMutationNativeHandlerWithConfig(logger, config.Config{AdminSecretKey: adminSecret}, profileStore)
+}
+
+func buildAdminProfileMutationNativeHandlerWithConfig(logger *slog.Logger, cfg config.Config, profileStore adminProfileStore) http.HandlerFunc {
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if profileStore == nil {
 			logger.Error("admin profile store unavailable")
 			WriteJSON(w, http.StatusServiceUnavailable, "个人资料服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, adminSecret)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
 		switch {
 		case r.Method == http.MethodPut && (r.URL.Path == "/api/v1/admin/profile" || r.URL.Path == "/api/v1/admin/profile/"):
 			var payload adminProfileUpdatePayload
@@ -1766,19 +2115,24 @@ func buildAdminProfileMutationNativeHandler(logger *slog.Logger, profileStore ad
 				}
 				payload.PreferredHomePath = &preferredHomePath
 			}
-			user, err := profileStore.UpdateProfileBySubject(r.Context(), adminstore.ProfileUpdateRequest{
-				Subject:           subject,
-				Email:             payload.Email,
-				FullName:          payload.FullName,
-				Phone:             payload.Phone,
-				Avatar:            payload.Avatar,
-				PreferredHomePath: payload.PreferredHomePath,
-				OperatorID:        optionalIntHeader(r, "x-auth-user-id"),
-				TenantID:          optionalStringHeader(r, "x-scope-tenant-id"),
-				TraceID:           optionalStringHeader(r, traceHeader),
-				IPAddress:         optionalString(firstRemoteAddr(r)),
-				UserAgent:         optionalString(r.UserAgent()),
-			})
+			req := adminstore.ProfileUpdateRequest{
+				Subject: claims.Subject, AuthCheck: &check, Email: payload.Email, FullName: payload.FullName,
+				Phone: payload.Phone, Avatar: payload.Avatar, PreferredHomePath: payload.PreferredHomePath,
+				OperatorID: optionalIntHeader(r, "x-auth-user-id"), TenantID: optionalStringHeader(r, "x-scope-tenant-id"),
+				TraceID: optionalStringHeader(r, traceHeader), IPAddress: optionalString(firstRemoteAddr(r)), UserAgent: optionalString(r.UserAgent()),
+			}
+			var user adminstore.UserItem
+			var err error
+			if check.Active() {
+				vStore, ok := profileStore.(adminProfileAuthVersionStore)
+				if !ok {
+					WriteJSON(w, http.StatusServiceUnavailable, "个人资料服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+					return
+				}
+				user, err = vStore.UpdateProfileBySubjectWithAuthVersion(r.Context(), req, check)
+			} else {
+				user, err = profileStore.UpdateProfileBySubject(r.Context(), req)
+			}
 			writeAdminProfileMutationResult(w, logger, err, "个人信息更新成功", user)
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/profile/password":
 			var payload adminProfilePasswordPayload
@@ -1790,16 +2144,22 @@ func buildAdminProfileMutationNativeHandler(logger *slog.Logger, profileStore ad
 				WriteJSON(w, http.StatusBadRequest, "密码必须包含字母和数字，长度 8-100 位", map[string]string{"error_code": "INVALID_BODY"})
 				return
 			}
-			err := profileStore.ChangeProfilePasswordBySubject(r.Context(), adminstore.ProfilePasswordChangeRequest{
-				Subject:     subject,
-				OldPassword: payload.OldPassword,
-				NewPassword: payload.NewPassword,
-				OperatorID:  optionalIntHeader(r, "x-auth-user-id"),
-				TenantID:    optionalStringHeader(r, "x-scope-tenant-id"),
-				TraceID:     optionalStringHeader(r, traceHeader),
-				IPAddress:   optionalString(firstRemoteAddr(r)),
-				UserAgent:   optionalString(r.UserAgent()),
-			})
+			req := adminstore.ProfilePasswordChangeRequest{
+				Subject: claims.Subject, AuthCheck: &check, OldPassword: payload.OldPassword, NewPassword: payload.NewPassword,
+				OperatorID: optionalIntHeader(r, "x-auth-user-id"), TenantID: optionalStringHeader(r, "x-scope-tenant-id"),
+				TraceID: optionalStringHeader(r, traceHeader), IPAddress: optionalString(firstRemoteAddr(r)), UserAgent: optionalString(r.UserAgent()),
+			}
+			var err error
+			if check.Active() {
+				vStore, ok := profileStore.(adminProfileAuthVersionStore)
+				if !ok {
+					WriteJSON(w, http.StatusServiceUnavailable, "个人资料服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+					return
+				}
+				err = vStore.ChangeProfilePasswordBySubjectWithAuthVersion(r.Context(), req, check)
+			} else {
+				err = profileStore.ChangeProfilePasswordBySubject(r.Context(), req)
+			}
 			writeAdminProfilePasswordResult(w, logger, err)
 		default:
 			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
@@ -1808,6 +2168,11 @@ func buildAdminProfileMutationNativeHandler(logger *slog.Logger, profileStore ad
 }
 
 func writeAdminProfileMutationResult(w http.ResponseWriter, logger *slog.Logger, err error, successMessage string, user adminstore.UserItem) {
+	if errors.Is(err, authz.ErrTokenRevoked) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+		return
+	}
 	if errors.Is(err, authz.ErrUnauthorized) {
 		WriteJSON(w, http.StatusUnauthorized, "认证失败", map[string]string{"error_code": "UNAUTHORIZED"})
 		return
@@ -1825,6 +2190,11 @@ func writeAdminProfileMutationResult(w http.ResponseWriter, logger *slog.Logger,
 }
 
 func writeAdminProfilePasswordResult(w http.ResponseWriter, logger *slog.Logger, err error) {
+	if errors.Is(err, authz.ErrTokenRevoked) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+		return
+	}
 	if errors.Is(err, authz.ErrUnauthorized) {
 		WriteJSON(w, http.StatusUnauthorized, "认证失败", map[string]string{"error_code": "UNAUTHORIZED"})
 		return
@@ -1842,6 +2212,10 @@ func writeAdminProfilePasswordResult(w http.ResponseWriter, logger *slog.Logger,
 }
 
 func buildAdminProfileReadNativeHandler(logger *slog.Logger, profileStore adminProfileStore, adminSecret string) http.HandlerFunc {
+	return buildAdminProfileReadNativeHandlerWithConfig(logger, config.Config{AdminSecretKey: adminSecret}, profileStore)
+}
+
+func buildAdminProfileReadNativeHandlerWithConfig(logger *slog.Logger, cfg config.Config, profileStore adminProfileStore) http.HandlerFunc {
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
@@ -1852,12 +2226,29 @@ func buildAdminProfileReadNativeHandler(logger *slog.Logger, profileStore adminP
 			WriteJSON(w, http.StatusServiceUnavailable, "用户数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, adminSecret)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
-		user, err := profileStore.GetActiveUserBySubject(r.Context(), subject)
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+		var user adminstore.UserItem
+		var err error
+		if check.Active() {
+			vStore, ok := profileStore.(adminProfileAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "用户数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			user, err = vStore.GetActiveUserBySubjectWithAuthVersion(r.Context(), claims.Subject, check)
+		} else {
+			user, err = profileStore.GetActiveUserBySubject(r.Context(), claims.Subject)
+		}
 		if err != nil {
+			if errors.Is(err, authz.ErrTokenRevoked) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+				return
+			}
 			if errors.Is(err, authz.ErrUnauthorized) {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})
@@ -1872,6 +2263,10 @@ func buildAdminProfileReadNativeHandler(logger *slog.Logger, profileStore adminP
 }
 
 func buildAdminProfileStatsNativeHandler(logger *slog.Logger, statsStore adminProfileStatsStore, adminSecret string) http.HandlerFunc {
+	return buildAdminProfileStatsNativeHandlerWithConfig(logger, config.Config{AdminSecretKey: adminSecret}, statsStore)
+}
+
+func buildAdminProfileStatsNativeHandlerWithConfig(logger *slog.Logger, cfg config.Config, statsStore adminProfileStatsStore) http.HandlerFunc {
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
@@ -1882,12 +2277,29 @@ func buildAdminProfileStatsNativeHandler(logger *slog.Logger, statsStore adminPr
 			WriteJSON(w, http.StatusServiceUnavailable, "用户数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, adminSecret)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
-		stats, err := statsStore.GetProfileStatsBySubject(r.Context(), subject)
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+		var stats adminstore.ProfileStats
+		var err error
+		if check.Active() {
+			vStore, ok := statsStore.(adminProfileStatsAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "用户数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			stats, err = vStore.GetProfileStatsBySubjectWithAuthVersion(r.Context(), claims.Subject, check)
+		} else {
+			stats, err = statsStore.GetProfileStatsBySubject(r.Context(), claims.Subject)
+		}
 		if err != nil {
+			if errors.Is(err, authz.ErrTokenRevoked) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+				return
+			}
 			if errors.Is(err, authz.ErrUnauthorized) {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})
@@ -1902,19 +2314,32 @@ func buildAdminProfileStatsNativeHandler(logger *slog.Logger, statsStore adminPr
 }
 
 func adminJWTSubjectFromRequest(w http.ResponseWriter, r *http.Request, adminSecret string) (string, bool) {
+	claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, config.Config{AdminSecretKey: adminSecret})
+	if !ok {
+		return "", false
+	}
+	return claims.Subject, true
+}
+
+func adminJWTClaimsFromRequestWithConfig(w http.ResponseWriter, r *http.Request, cfg config.Config) (adminJWTClaims, bool) {
 	token, hasToken := extractBearerToken(r.Header.Get("Authorization"))
 	if !hasToken {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		WriteJSON(w, http.StatusUnauthorized, "缺少认证凭证", map[string]string{"error_code": "UNAUTHORIZED"})
-		return "", false
+		return adminJWTClaims{}, false
 	}
-	claims, err := newAdminJWTVerifier(adminSecret).verify(token)
+	claims, err := newAdminJWTVerifier(cfg.AdminSecretKey).verify(token)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})
-		return "", false
+		return adminJWTClaims{}, false
 	}
-	return claims.Subject, true
+	if cfg.AuthVersionEnforce && !claims.HasAuthVersion {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+		return adminJWTClaims{}, false
+	}
+	return claims, true
 }
 
 func writeGraphError(w http.ResponseWriter, status int, payload map[string]interface{}) {

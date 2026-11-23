@@ -1,0 +1,12 @@
+{"time":"2026-11-23T02:09:35.170538032+08:00","level":"WARN","msg":"neo4j init failed, query endpoint will return 503","error":"verify neo4j connectivity failed: ConnectivityError: dial tcp 127.0.0.1:57265: connect: connection refused"}
+{"time":"2026-11-23T02:09:35.205866655+08:00","level":"INFO","msg":"go api starting","addr":"127.0.0.1:44945","service":"GraphInsight Go API","version":"0.1.0"}
+{"time":"2026-11-23T02:09:35.22669109+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":1,"remote_addr":"127.0.0.1:42822"}
+{"time":"2026-11-23T02:09:35.330175528+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:42830"}
+{"time":"2026-11-23T02:09:39.567068151+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:42834"}
+{"time":"2026-11-23T02:09:39.5894431+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/knowledge-bases","status":200,"duration_ms":21,"remote_addr":"127.0.0.1:42850"}
+{"time":"2026-11-23T02:09:39.593121143+08:00","level":"ERROR","msg":"schema discovery failed: graph service unavailable","init_error":"verify neo4j connectivity failed: ConnectivityError: dial tcp 127.0.0.1:57265: connect: connection refused"}
+{"time":"2026-11-23T02:09:39.593481479+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/graph/schema","status":503,"duration_ms":2,"remote_addr":"127.0.0.1:42866"}
+{"time":"2026-11-23T02:09:39.597040034+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/knowledge-bases","status":401,"duration_ms":0,"remote_addr":"127.0.0.1:42874"}
+{"time":"2026-11-23T02:09:39.598753145+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/graph/schema","status":401,"duration_ms":0,"remote_addr":"127.0.0.1:42882"}
+{"time":"2026-11-23T02:09:43.587302732+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-23T02:09:43.587455657+08:00","level":"INFO","msg":"go api shutting down"}

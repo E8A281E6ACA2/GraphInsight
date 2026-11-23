@@ -67,6 +67,144 @@ def _normalize_chunk(chunk: Dict[str, Any]) -> Optional[Dict[str, str]]:
     }
 
 
+def write_revisions_on_connection(
+    conn,
+    *,
+    kb_id: str,
+    tenant_id: str,
+    project_id: str,
+    doc_id: str,
+    chunks: Iterable[Dict[str, Any]],
+    source_version: Any = "",
+    parser_version: str = "",
+    revision_source: str = "system_initial",
+    reason: str = "build_graph_m5_wave2",
+    trace_id: str = "",
+) -> Dict[str, Any]:
+    """Write/bump chunk_revisions on a caller-supplied open DB connection without starting nested TX."""
+    if not str(kb_id or "").strip():
+        raise ValueError("write_revisions_on_connection 需要非空 kb_id")
+    if not str(doc_id or "").strip():
+        raise ValueError("write_revisions_on_connection 需要非空 doc_id")
+
+    source_version_str = "" if source_version is None else str(source_version)
+    prepared: List[Dict[str, str]] = []
+    skipped: List[str] = []
+    seen: set = set()
+    for raw in chunks:
+        item = _normalize_chunk(raw)
+        if item is None:
+            cid = str(raw.get("chunk_id") or "")
+            skipped.append(cid)
+            continue
+        # 同一批次里同 chunk_id 只处理一次（后到覆盖）；build_graph 理论上不会重
+        # 复，但保留 dedup 让调用方 payload 有轻微异常也不至于让事务失败。
+        if item["chunk_id"] in seen:
+            continue
+        seen.add(item["chunk_id"])
+        prepared.append(item)
+
+    revisions: Dict[str, int] = {}
+    inserted: List[str] = []
+    kept: List[str] = []
+    superseded: List[str] = []
+
+    for item in prepared:
+        current = conn.execute(
+            text(
+                "SELECT revision_id, content_revision, content_hash "
+                "FROM chunk_revisions "
+                "WHERE kb_id = :kb_id AND chunk_id = :chunk_id AND revision_status = 'current'"
+            ),
+            {"kb_id": kb_id, "chunk_id": item["chunk_id"]},
+        ).fetchone()
+        max_rev_row = conn.execute(
+            text(
+                "SELECT COALESCE(MAX(content_revision), 0) FROM chunk_revisions "
+                "WHERE kb_id = :kb_id AND chunk_id = :chunk_id"
+            ),
+            {"kb_id": kb_id, "chunk_id": item["chunk_id"]},
+        ).scalar()
+        max_rev = int(max_rev_row or 0)
+
+        if current is None:
+            new_rev = max_rev + 1
+            _insert_current(
+                conn,
+                kb_id=kb_id,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                doc_id=item["doc_id"],
+                chunk_id=item["chunk_id"],
+                source_content=item["source_content"],
+                source_content_hash=item["source_content_hash"],
+                content=item["content"],
+                content_hash=item["content_hash"],
+                content_revision=new_rev,
+                revision_source=revision_source,
+                source_version=source_version_str,
+                parser_version=parser_version,
+                reason=reason,
+                trace_id=trace_id,
+            )
+            revisions[item["chunk_id"]] = new_rev
+            inserted.append(item["chunk_id"])
+            continue
+
+        existing_rev = int(current[1])
+        existing_hash = str(current[2] or "")
+        if existing_hash == item["content_hash"]:
+            # 内容未变：保持 current 不动，返回既有 revision。幂等重试路径。
+            revisions[item["chunk_id"]] = existing_rev
+            kept.append(item["chunk_id"])
+            continue
+
+        # 内容变化：old→superseded 再 INSERT new current。CAS 谓词锁定 old revision_id +
+        # revision_status='current'，若并发事务已经抢先移动 current，rowcount=0 →
+        # 由外层 raise 触发 rollback（不能出现"两条 current"）。
+        moved = conn.execute(
+            text(
+                "UPDATE chunk_revisions SET revision_status = 'superseded' "
+                "WHERE revision_id = :revision_id AND revision_status = 'current'"
+            ),
+            {"revision_id": int(current[0])},
+        )
+        if int(moved.rowcount or 0) != 1:
+            raise RuntimeError(
+                f"chunk_revisions current 已移动（并发建图）：kb_id={kb_id} "
+                f"chunk_id={item['chunk_id']} expected_revision_id={int(current[0])}"
+            )
+        new_rev = max_rev + 1
+        _insert_current(
+            conn,
+            kb_id=kb_id,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            doc_id=item["doc_id"],
+            chunk_id=item["chunk_id"],
+            source_content=item["source_content"],
+            source_content_hash=item["source_content_hash"],
+            content=item["content"],
+            content_hash=item["content_hash"],
+            content_revision=new_rev,
+            revision_source=revision_source,
+            source_version=source_version_str,
+            parser_version=parser_version,
+            reason=reason,
+            trace_id=trace_id,
+        )
+        revisions[item["chunk_id"]] = new_rev
+        superseded.append(item["chunk_id"])
+
+    return {
+        "revisions": revisions,
+        "inserted": inserted,
+        "kept": kept,
+        "superseded": superseded,
+        "skipped": skipped,
+    }
+
+
 def write_revisions_for_build_graph(
     *,
     kb_id: str,
@@ -74,7 +212,7 @@ def write_revisions_for_build_graph(
     project_id: str,
     doc_id: str,
     chunks: Iterable[Dict[str, Any]],
-    source_version: str = "",
+    source_version: Any = "",
     parser_version: str = "",
     revision_source: str = "system_initial",
     reason: str = "build_graph_m5_wave2",
@@ -97,122 +235,20 @@ def write_revisions_for_build_graph(
         raise ValueError("write_revisions_for_build_graph 需要非空 doc_id")
 
     conn_engine = engine or _engine_default()
-    prepared: List[Dict[str, str]] = []
-    skipped: List[str] = []
-    seen: set = set()
-    for raw in chunks:
-        item = _normalize_chunk(raw)
-        if item is None:
-            cid = str(raw.get("chunk_id") or "")
-            skipped.append(cid)
-            continue
-        # 同一批次里同 chunk_id 只处理一次（后到覆盖）；build_graph 理论上不会重
-        # 复，但保留 dedup 让调用方 payload 有轻微异常也不至于让事务失败。
-        if item["chunk_id"] in seen:
-            continue
-        seen.add(item["chunk_id"])
-        prepared.append(item)
-
-    revisions: Dict[str, int] = {}
-    inserted: List[str] = []
-    kept: List[str] = []
-    superseded: List[str] = []
-
     with conn_engine.begin() as conn:
-        for item in prepared:
-            current = conn.execute(
-                text(
-                    "SELECT revision_id, content_revision, content_hash "
-                    "FROM chunk_revisions "
-                    "WHERE kb_id = :kb_id AND chunk_id = :chunk_id AND revision_status = 'current'"
-                ),
-                {"kb_id": kb_id, "chunk_id": item["chunk_id"]},
-            ).fetchone()
-            max_rev_row = conn.execute(
-                text(
-                    "SELECT COALESCE(MAX(content_revision), 0) FROM chunk_revisions "
-                    "WHERE kb_id = :kb_id AND chunk_id = :chunk_id"
-                ),
-                {"kb_id": kb_id, "chunk_id": item["chunk_id"]},
-            ).scalar()
-            max_rev = int(max_rev_row or 0)
-
-            if current is None:
-                new_rev = max_rev + 1
-                _insert_current(
-                    conn,
-                    kb_id=kb_id,
-                    tenant_id=tenant_id,
-                    project_id=project_id,
-                    doc_id=item["doc_id"],
-                    chunk_id=item["chunk_id"],
-                    source_content=item["source_content"],
-                    source_content_hash=item["source_content_hash"],
-                    content=item["content"],
-                    content_hash=item["content_hash"],
-                    content_revision=new_rev,
-                    revision_source=revision_source,
-                    source_version=source_version,
-                    parser_version=parser_version,
-                    reason=reason,
-                    trace_id=trace_id,
-                )
-                revisions[item["chunk_id"]] = new_rev
-                inserted.append(item["chunk_id"])
-                continue
-
-            existing_rev = int(current[1])
-            existing_hash = str(current[2] or "")
-            if existing_hash == item["content_hash"]:
-                # 内容未变：保持 current 不动，返回既有 revision。幂等重试路径。
-                revisions[item["chunk_id"]] = existing_rev
-                kept.append(item["chunk_id"])
-                continue
-
-            # 内容变化：old→superseded 再 INSERT new current。CAS 谓词锁定 old revision_id +
-            # revision_status='current'，若并发事务已经抢先移动 current，rowcount=0 →
-            # 由外层 raise 触发 rollback（不能出现"两条 current"）。
-            moved = conn.execute(
-                text(
-                    "UPDATE chunk_revisions SET revision_status = 'superseded' "
-                    "WHERE revision_id = :revision_id AND revision_status = 'current'"
-                ),
-                {"revision_id": int(current[0])},
-            )
-            if int(moved.rowcount or 0) != 1:
-                raise RuntimeError(
-                    f"chunk_revisions current 已移动（并发建图）：kb_id={kb_id} "
-                    f"chunk_id={item['chunk_id']} expected_revision_id={int(current[0])}"
-                )
-            new_rev = max_rev + 1
-            _insert_current(
-                conn,
-                kb_id=kb_id,
-                tenant_id=tenant_id,
-                project_id=project_id,
-                doc_id=item["doc_id"],
-                chunk_id=item["chunk_id"],
-                source_content=item["source_content"],
-                source_content_hash=item["source_content_hash"],
-                content=item["content"],
-                content_hash=item["content_hash"],
-                content_revision=new_rev,
-                revision_source=revision_source,
-                source_version=source_version,
-                parser_version=parser_version,
-                reason=reason,
-                trace_id=trace_id,
-            )
-            revisions[item["chunk_id"]] = new_rev
-            superseded.append(item["chunk_id"])
-
-    return {
-        "revisions": revisions,
-        "inserted": inserted,
-        "kept": kept,
-        "superseded": superseded,
-        "skipped": skipped,
-    }
+        return write_revisions_on_connection(
+            conn,
+            kb_id=kb_id,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            doc_id=doc_id,
+            chunks=chunks,
+            source_version=source_version,
+            parser_version=parser_version,
+            revision_source=revision_source,
+            reason=reason,
+            trace_id=trace_id,
+        )
 
 
 def _insert_current(

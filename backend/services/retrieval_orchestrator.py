@@ -9,9 +9,10 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from core import get_logger
+from services.graph_source_projection import project_graph_entities, project_graph_relations
 from core.exceptions import ErrorCode, KnowledgeScopeError
 from services.embedding_service import embedding_service
 from services.rerank_service import rerank_service
@@ -37,6 +38,148 @@ def _neo4j_service():
 RETRIEVAL_QUERY_TIMEOUT_SECONDS = 4.0
 
 
+def _entry_manifest_state_allowed(
+    state_val: str,
+    item_manifest_id: str,
+    allowed: Any,
+    snapshot: Any,
+) -> bool:
+    if state_val in {"staging", "failed", "cleaning", "purged"}:
+        return False
+    if state_val in {"retired", "superseded"}:
+        return bool(
+            getattr(snapshot, "historical_replay", False)
+            and str(getattr(allowed, "manifest_state", "") or "").strip().lower() == state_val
+            and item_manifest_id
+            and item_manifest_id == str(getattr(allowed, "manifest_id", "") or "").strip()
+        )
+    return True
+
+
+def _is_projected_source_allowed(sources: Any, snapshot: Any) -> bool:
+    if not isinstance(sources, (list, tuple)) or not sources:
+        return False
+    for rs in sources:
+        if not isinstance(rs, dict):
+            return False
+        kb_id = str(rs.get("kb_id") or "").strip()
+        doc_id = str(rs.get("document_id") or rs.get("doc_id") or "").strip()
+        try:
+            gen = int(rs.get("generation"))
+        except (TypeError, ValueError):
+            return False
+        if not kb_id or not doc_id or not snapshot.allows_source(kb_id, doc_id, gen):
+            return False
+    return True
+
+
+def _project_candidate_graph_metadata(item: Dict[str, Any], snapshot: Any) -> None:
+    has_entities = "graph_entities" in item and item.get("graph_entities") is not None
+    surviving_entity_ids: Optional[set[str]] = None
+    if has_entities:
+        raw_entities = list(item.get("graph_entities") or [])
+        with_facts = [e for e in raw_entities if isinstance(e, dict) and "source_facts" in e]
+        already_projected = [
+            e
+            for e in raw_entities
+            if isinstance(e, dict)
+            and "source_facts" not in e
+            and _is_projected_source_allowed(e.get("readable_sources"), snapshot)
+        ]
+        projected_entities = project_graph_entities(with_facts, snapshot) + already_projected
+        projected_entities.sort(key=lambda ent: str(ent.get("id") or "").encode("utf-8"))
+        item["graph_entities"] = projected_entities
+        item["entity_names"] = [
+            str(ent.get("name") or "").strip()
+            for ent in projected_entities
+            if str(ent.get("name") or "").strip()
+        ]
+        surviving_entity_ids = {
+            str(ent.get("id") or ent.get("name") or "").strip()
+            for ent in projected_entities
+            if str(ent.get("id") or ent.get("name") or "").strip()
+        }
+
+    if "graph_relations" in item and item.get("graph_relations") is not None:
+        raw_relations = list(item.get("graph_relations") or [])
+        rel_with_facts = [r for r in raw_relations if isinstance(r, dict) and "source_facts" in r]
+        rel_already_projected = []
+        for r in raw_relations:
+            if not isinstance(r, dict) or "source_facts" in r:
+                continue
+            src = str(r.get("source") or "").strip()
+            tgt = str(r.get("target") or "").strip()
+            if surviving_entity_ids is not None and (src not in surviving_entity_ids or tgt not in surviving_entity_ids):
+                continue
+            if _is_projected_source_allowed(r.get("readable_sources"), snapshot):
+                rel_already_projected.append(r)
+        projected_relations = (
+            project_graph_relations(rel_with_facts, snapshot, surviving_entity_ids=surviving_entity_ids)
+            + rel_already_projected
+        )
+        projected_relations.sort(
+            key=lambda rel: (
+                str(rel.get("id") or "").encode("utf-8"),
+                str(rel.get("source") or "").encode("utf-8"),
+                str(rel.get("target") or "").encode("utf-8"),
+            )
+        )
+        item["graph_relations"] = projected_relations
+
+
+def filter_candidates_by_read_snapshot(
+    items: Sequence[Dict[str, Any]],
+    snapshot: Any,
+) -> List[Dict[str, Any]]:
+    """Fail-closed ReadSnapshot filter + chunk revision & source-attributed graph projection."""
+    if snapshot is None:
+        return [dict(item) for item in (items or ()) if isinstance(item, dict)]
+
+    kept: List[Dict[str, Any]] = []
+    for raw_item in items or ():
+        if not isinstance(raw_item, dict) or bool(raw_item.get("deleted")):
+            continue
+        item_kb = str(raw_item.get("kb_id") or "").strip()
+        item_doc = str(raw_item.get("doc_id") or raw_item.get("document_id") or "").strip()
+        if not item_kb or not item_doc:
+            continue
+        allowed = snapshot.get_allowed(item_kb, item_doc)
+        if allowed is None:
+            continue
+        item_manifest_id = str(raw_item.get("manifest_id") or "").strip()
+        if item_manifest_id and item_manifest_id != allowed.manifest_id:
+            continue
+        state_val = str(raw_item.get("manifest_state") or raw_item.get("state") or "").strip().lower()
+        if state_val and not _entry_manifest_state_allowed(state_val, item_manifest_id, allowed, snapshot):
+            continue
+        raw_gen = raw_item.get("generation")
+        if raw_gen is not None and str(raw_gen).strip() != "":
+            if isinstance(raw_gen, bool):
+                continue
+            try:
+                if int(raw_gen) != int(allowed.generation):
+                    continue
+            except (TypeError, ValueError):
+                continue
+        chunk_revisions = getattr(allowed, "chunk_revisions", None) or {}
+        if chunk_revisions:
+            chunk_id = str(raw_item.get("chunk_id") or raw_item.get("id") or "").strip()
+            if not chunk_id or chunk_id not in chunk_revisions:
+                continue
+            raw_rev = raw_item.get("content_revision")
+            if raw_rev is None or isinstance(raw_rev, bool):
+                continue
+            try:
+                if int(raw_rev) != int(chunk_revisions[chunk_id]):
+                    continue
+            except (TypeError, ValueError):
+                continue
+        item_copy = {**raw_item}
+        _project_candidate_graph_metadata(item_copy, snapshot)
+        kept.append(item_copy)
+    return kept
+
+
 @dataclass
 class Candidate:
     chunk_id: str
@@ -47,6 +190,13 @@ class Candidate:
 
 
 class RetrievalOrchestrator:
+    @staticmethod
+    def filter_candidates_by_read_snapshot(
+        items: Sequence[Dict[str, Any]],
+        snapshot: Any,
+    ) -> List[Dict[str, Any]]:
+        return filter_candidates_by_read_snapshot(items, snapshot)
+
     def retrieve(
         self,
         question: str,
@@ -54,6 +204,7 @@ class RetrievalOrchestrator:
         *,
         kb_ids: List[str],
         document_ids: Optional[List[str]] = None,
+        read_snapshot: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """检索入口（M4）：kb_ids 必填，缺省/为空一律 KB_SCOPE_REQUIRED。
 
@@ -64,13 +215,14 @@ class RetrievalOrchestrator:
 
         normalized_kb_ids = require_kb_scope(kb_ids)
         clean_doc_ids = self._clean_document_ids(document_ids)
-        return self._retrieve_with_mode(
-            question,
-            top_k,
-            mode_override=None,
-            kb_ids=normalized_kb_ids,
-            document_ids=clean_doc_ids,
-        )
+        kwargs: Dict[str, Any] = {
+            "mode_override": None,
+            "kb_ids": normalized_kb_ids,
+            "document_ids": clean_doc_ids,
+        }
+        if read_snapshot is not None:
+            kwargs["read_snapshot"] = read_snapshot
+        return self._retrieve_with_mode(question, top_k, **kwargs)
 
     def diagnose(
         self,
@@ -130,6 +282,7 @@ class RetrievalOrchestrator:
         *,
         kb_ids: List[str],
         document_ids: Optional[List[str]] = None,
+        read_snapshot: Optional[Any] = None,
     ) -> Dict[str, Any]:
         started_at = time.perf_counter()
         normalized_question = (question or "").strip()
@@ -186,17 +339,26 @@ class RetrievalOrchestrator:
                 "seed_count": len(seed_ids),
             }
 
+        if read_snapshot is not None:
+            for src_key, src_list in list(source_hits.items()):
+                source_hits[src_key] = filter_candidates_by_read_snapshot(src_list, read_snapshot)
         fused_items = self._fuse(source_hits, top_k=candidate_limit, rrf_k=int(cfg.get("rrf_k") or 60))
         # 纵深防御：融合结果再按 kb_ids / document_ids 后置过滤一次
         fused_items = self._apply_scope_post_filter(fused_items, kb_ids, clean_doc_ids)
+        if read_snapshot is not None:
+            fused_items = filter_candidates_by_read_snapshot(fused_items, read_snapshot)
         trace["fusion"]["candidate_count"] = len(fused_items)
         if bool(cfg.get("rerank_enabled")):
-            # rerank 窗口先过滤再送 rerank，保证重排不引入越权证据
+            # rerank 窗口先过滤再送 rerank，保证重排不引入越权/未发布/过期修订证据
             reranked = rerank_service.rerank(normalized_question, fused_items, top_k=top_k)
             items = self._apply_scope_post_filter(reranked.get("items", fused_items[:top_k]), kb_ids, clean_doc_ids)
+            if read_snapshot is not None:
+                items = filter_candidates_by_read_snapshot(items, read_snapshot)[:top_k]
             trace["rerank"] = {**trace["rerank"], **(reranked.get("trace") or {})}
         else:
             items = fused_items[:top_k]
+        if read_snapshot is not None:
+            items = filter_candidates_by_read_snapshot(items, read_snapshot)[:top_k]
         trace["fusion"]["result_count"] = len(items)
         trace["duration_ms"] = round((time.perf_counter() - started_at) * 1000, 3)
         return {"items": items, "trace": trace}

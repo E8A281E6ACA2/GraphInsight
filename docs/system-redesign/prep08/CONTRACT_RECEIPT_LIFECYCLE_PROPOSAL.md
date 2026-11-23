@@ -1,134 +1,129 @@
 # 正式源合同 Receipt 生命周期提案
 
-日期：2026-11-19。作者：本会话正式源合同架构作者角色；平台原生作者/QA/reviewer 实例 ID 尚未核验，不能以角色别名冒充 nativeID。状态：`PROPOSED / UNSIGNED / NOT_READY / NOT_RUN`。本文件仅提方案；不修改任何正式 source、fixture、生成视图或 checker，不签收任何合同，不将任何工单改为 READY。
+日期：2026-11-19。作者：本提案作者角色（本地会话作者；不以此文档自证身份）。本次修订状态：`PROPOSED_PENDING_OWNER_ACCEPTANCE / UNSIGNED / NOT_READY / NOT_RUN`。本修订依据 owner decision `prep08/RECEIPT_LIFECYCLE_OWNER_DECISION.md`，原始字节 SHA-256 `c3bdcd11f60080669594fed93eee25c12d41c8a493edff10abaabfd4e3010a80`；其 QA `a6f2a22b1ad96fba1`、reviewer `af385762fd6379830` 的 `PASS_BOUNDED` 为派单提供的既有结论，不继承到本次新字节。owner 已选择 local-v1设计方向，但未签收本修订或采纳 schema。本文仅提出未来设计阶段合同 receipt，不修改正式 source、fixture、生成视图或 checker，不签收合同，不将工单置为 READY，不授予实现、测试、发布或部署授权。
 
-##1. 问题与目的
+##1.事实与范围
 
-当前正式 source validator `design_model.validate()`仅支持 `DRAFT_NOT_SIGNED` / `receipt=null`；没有设计签收 validator，也没有已证明存在的 READY gate。负向 guard 拒绝非空 receipt。不得从 prep08 工作材料推断正式 gate 已存在。本文只提出未来机制，不改变此事实。
+当前正式 `design_model.validate()`仅接受 `DRAFT_NOT_SIGNED` / `receipt=null`；没有已证明存在的设计 receipt validator 或 READY gate。prep08 工作材料不能证明正式 gate 已存在。正式合同 receipt 数为0；30 单维持 `BLOCKED`，不得从本提案推导授权。
 
-建议只增加**设计阶段静态合同签收 receipt**。它不证明代码实现、运行状态、部署准入，不是 READY、implementation 或 test 授权。消费者仍须独立满足本单所有证据。若未来要有 READY gate，必须作为单独正式 source、schema、owner、测试和运行验证交付，不得声称本提案或现有 `design_model.validate()` 已提供该 gate。
+本提案只确认一份精确版本的设计合同经 owner、作者、QA、reviewer 分工记录及非作者复核。它不证明代码实现、测试通过、运行状态或 READY。测试状态明确记录 `NOT_RUN`；READY、实现授权和测试授权继续由各自正式流程单独决定。
 
-##2. 建议的状态机与确定性规则
+##2.采纳建议与身份/证据合同
 
-以下状态、字段和迁移均为 proposal，未获批准、未实现：
+建议工程 owner采纳“本地 dispatch + 独立任务实例 + 可取回原始记录”的最小可审计方案，不引入 PKI、透明度日志、外部吊销 API、可信时钟服务或自制密钥。平台提供的 agent/task 实例 ID 可作为 dispatch记录中的实例标识；若平台不能提供稳定、可取回的实例标识或独立性证据，则该 receipt 保持 `BLOCKED_IDENTITY_UNVERIFIED`，不得用作者声明、alias 字符串或自制密钥替代。
 
-| 当前状态 |事件/条件 | 新状态 | consumer 可引用 |
-|---|---|---|---|
-| 无历史 | 新 receipt通过全部验证，独立 reviewer结论 `APPROVED_FOR_DESIGN_RECEIPT` | `DESIGN_SIGNED` | 是，仅设计证据 |
-| 无历史 | reviewer结论 `CHANGES_REQUIRED` | 不创建 receipt；工作审查结论保持 `CHANGES_REQUIRED` | 否 |
-| 无历史 | reviewer结论 `REJECTED` | 不创建 receipt，阻塞 | 否 |
-| `DESIGN_SIGNED` | 任一绑定输入、consumer set 或 schema 不一致 |计算态 `STALE` | 否 |
-| `DESIGN_SIGNED` | 经核验的授权签署者提交含理由的撤销事件 | `REVOKED` | 否，立即阻断 |
-| `DESIGN_SIGNED` | `validation_time >= expires_at` |计算态 `EXPIRED` | 否 |
-| `STALE`/`EXPIRED`/`REVOKED` | 新输入经独立审查签收 | 新 receipt ID 的 `DESIGN_SIGNED` |仅新记录 |
-| 任意状态 | 未知事件、非法迁移、重复 ID、手改状态字段 | 验证失败 `BLOCKED` | 否 |
+每个 receipt 必须引用一个不可变版本化 dispatch record，记录：dispatch ID/version；scope 与精确 receipt 输入摘要；owner、author、QA、reviewer 的稳定角色 alias；各角色实际任务实例 ID、任务/会话原始记录的可取回存储位置及 SHA-256；派发者及派发时间记录；角色职责（后续结论另存 acceptance 报告）。QA、reviewer、author 必须映射到不同任务实例；owner 可与 author 相同，但不得与 QA 或 reviewer 相同。非作者 reviewer 必须检查准确 receipt_content_digest 并留下明确结论。dispatch record 在内容冻结前只记录派单、角色映射和输入范围，不含后续 QA/reviewer结论或报告；这些结论和报告由 acceptance envelope 引用。仅记录 alias 而没有实例映射和可取回原始记录不满足身份核验。角色映射和记录可由调度/交接系统的访问控制及审计历史证明，不把它们表述为密码学身份保证；若访问记录、实例对应关系或原文无法核验，则不签 receipt。
 
-- 唯一权威状态为按合同排序、连续 sequence 的 append-only `receipt_history` event；每事件含 `event_id`、`receipt_id`、`event_type`、`resulting_status`、`previous_event_sha256`，首事件 previous 为 null，后续链接前一事件的 canonical event digest。无事件时不存在 receipt。签收 event 的 `resulting_status` 必须为 `DESIGN_SIGNED`；撤销 event 必为 `REVOKED`；`CHANGES_REQUIRED`/`REJECTED`只能存在于审查记录，绝不可作为 receipt event。顶层 receipt `status`不是独立事实，必须等于针对完整历史重放所得当前状态；不一致即 BLOCKED，禁止修一处来覆盖历史。`current_design_receipt_id` 必须等于重放后唯一一个未撤销、未过期、未 stale 且输入匹配的签收 receipt ID；若没有则必须为 null。多于一个当前有效者、非 null 指向旧状态、或 null但有唯一有效签收均 BLOCKED。consumer只能引用此唯一 current receipt。
--结论枚举仅 `APPROVED_FOR_DESIGN_RECEIPT`、`CHANGES_REQUIRED`、`REJECTED`。只有第一项可产生 receipt。`CHANGES_REQUIRED` 后由原作者修订，绑定新准确输入 SHA，再由同一 reviewer复核；仍需修改则继续退回。作者不得签 reviewer 位；reviewer 无法复核时必须由独立治理流程记录替换，不得声称为同一 reviewer。
-- `IMPLEMENTATION_SIGNED`、`READY`、`TEST_PASSED`、`RUN_ACCEPTED` 均不属于设计 receipt 状态，不能生成或推导。implementation receipt、测试验收、运行闭环、逐单 READY gate 须有未来独立获批的正式 source、schema、owner、测试和运行验证；其存在性及运行态当前未证明。
-- 任一 source、正文、fixture、producer scope、consumer 集合或 schema version 改变，receipt计算为 `STALE`。consumer 新增不得继承旧签收；移除也须重签。直接依赖须与 source 两侧登记精确一致；conditional dependency只是适用条件，不是 direct receipt 的替代。旧 consumer ledger 引用 stale/revoked/expired receipt 一律 `BLOCKED`，保留旧引用和原因，不自动改指新记录；恢复须新 receipt 加 consumer 显式更新并重验。
-- 撤销是 append-only `REVOKED`事件，保留原签收。引用解析沿 receipt 引用图即时传播 `BLOCKED_REVOKED_DEPENDENCY` 至直接及传递 consumer，不静默更换引用。
--过期策略及其批准必须作为独立 governance policy source版本化，包含 policy ID/version、有效期上限、批准人凭证、批准事件 digest、批准时间和生效时间；receipt绑定该精确 policy digest。签收前须检查策略批准链有效。默认 `expires_at` RFC3339 UTC 且 `validation_time >= expires_at`即过期；`NO_EXPIRY`仅在 policy 明文允许时接受。验证输入 manifest 必须冻结单一 `validation_time`、policy source SHA、可信时钟来源/取值记录；同一验证批次所有 receipt 共用该时间，禁止按 receipt 分别取当前时钟。缺策略、批准、时间或 trust evidence 一律 BLOCKED。过期保留历史并须新 ID 重签。
+**与早先方案对比。**早先修订要求 trust anchor、凭证链、透明度和吊销服务，超出项目当前多 agent 独立派单与证据交接要求；该设计在本文件历史中标记为 `SUPERSEDED_PROPOSAL`，不作为本方案前置或已实施能力。本提案不创建密钥、不将哈希冒充身份认证。SHA-256 用于精确绑定输入/记录完整性；谁以哪个角色完成 review由独立 dispatch记录、实例映射和可取回原始记录核验。
 
-###2.1 确定性摘要与 validate 算法（proposal）
+##3. 闭合 schema 与摘要
 
-所有摘要算法须在未来批准后由 source validator 实现，本提案不宣称已实现：
+以下为未来正式 schema 的最小闭合模型；版本批准前不实现。未知字段、缺字段、重复 ID、placeholder、无效摘要或非法迁移均拒绝。
 
-1. 输入锁定为同一 Git tree/input manifest，列明每个 source path、blob SHA、schema version、policy source SHA、trust-store/trust-anchor set SHA、撤销信息快照 SHA、可信时间来源及唯一 UTC `validation_time`；此 manifest digest 是每份 QA/reviewer decision 的绑定输入。任何证据无法冻结或时间不可证明则 BLOCKED。解析 JSON 时拒重复 key。closed schema `v1` 拒绝未知字段；必填字段不得缺失/空值，拒 `UNKNOWN`、`TBD`、`EXAMPLE-ONLY`、`<...>` 等 placeholder；列表不许重复 ID。兼容旧数据仅允许 `receipt:null`，不允许缺失或任意非空旧 receipt 自动转换。
-2. canonical JSON 使用 RFC8785 JCS，UTF-8、无 BOM、无尾换行；拒 NaN/Infinity。digest 为 canonical bytes 的 SHA-256，小写64位 hex。路径限仓库相对 POSIX 路径且解析不得越界。合同正文绑定原始文件字节 SHA-256，不做换行归一化。
-3. `contract_entry_digest` 对象精确定义为 `{schema_version, contract_id, title, document, owner_role, producer_unit, producer_work_package, consumer_work_packages, consumer_units}`，consumer 数组按 UTF-8 字节序排序。字段来自 `CONTRACT_OWNERS.json` 单一对应条目；排除 status、receipt、历史/current pointer、implementation_authorized，避免自哈希。
-4. `fixture_snapshot_digest` 对象为 `{fixture_schema_version, fixtures:[{fixture_id,path,raw_file_sha256}]}`，按 fixture_id 字节序排列；fixture source 的原始字节单独 SHA-256。必须在签收前冻结 snapshot，排除 receipt/history/本次签收记录。无 fixture 时必须有显式空数组及获批 fixture_policy，不可省略。
-5. `receipt_payload_digest` 投影必须闭合包含所有影响判定的值，精确定义为 `receipt_id, kind, schema_version, contract_id, contract_entry_digest, contract_document_path, contract_document_sha256, producer_unit, producer_scope, consumer_units, consumer_work_packages, fixture_snapshot_digest, signed_at, expiry_policy, expires_at, owner_role_binding, author_role_binding, qa_role_binding, reviewer_role_binding, owner_evidence, author_evidence, qa_evidence, reviewer_evidence, qa_conclusion, reviewer_conclusion, qa_input_manifest_digest, reviewer_input_manifest_digest, responsibility, open_items, implementation_authorized, execution`。review conclusion、签署人、时间、范围、evidence reference、凭证摘要、policy批准摘要均必须被摘要覆盖，任何审查结论不得位于 digest 外。receipt payload 内每个 role evidence 都包含凭证 envelope 的完整字段与凭证字节 SHA-256。receipt_digest 不覆盖自身、事件链和 current pointer；事件链 event digest覆盖 `event_type, resulting_status, receipt_id, receipt_payload_digest, signer_role, signer_credential_digest, event_time, reason, previous_event_sha256`。独立角色签名必须各自签署同一个 receipt_payload_digest，并用事件分别证明具体角色与结论；reviewer 的批准签名同时覆盖 reviewer conclusion=`APPROVED_FOR_DESIGN_RECEIPT`、所审输入 manifest digest 和最终 payload digest。这样不得在摘要外更改结论/签名主体。摘要不循环引用签名字段：payload 包含证据与签名材料的 hash，不含对 payload digest 的签名值本身；event digest 再承诺 payload digest 与签名凭证摘要。
-6. 身份凭证 envelope 提案字段为 `{credential_format, issuer, subject, subject_key_id, issued_at, not_before, expires_at, credential_sha256, signature_algorithm, signed_payload_digest, transparency_inclusion_proof_ref, revocation_status_ref, trust_anchor_id, trust_anchor_sha256, identity_mapping_ref}`。允许的具体格式/算法、CMS/JWS profile、签名域分隔、透明度日志 operator/key、inclusion/consistency proof、吊销 API 响应格式与 freshness、trust anchor 生命周期/轮换/撤销，必须由未来版本化 identity policy source逐项白名单定义；不得由此文件臆定标准 profile 或外部可信根。验证需从 receipt签名追到组织批准的 trust anchor，验证签名、subject映射、证书有效期、日志证明、吊销状态及响应新鲜度。未知 issuer/algorithm/key/anchor、没有可达且已批准 trust anchor、透明度或吊销来源不可达/过期、subject mapping不明确一律 `BLOCKED_IDENTITY_UNVERIFIED`。alias 和 `credential_ref`仅定位证据，不构成身份证明。
-+7.角色绑定由经过批准的 identity policy定义 canonical `subject_id`。author、QA、reviewer 必须同时满足各自角色授权；三者 subject_id 两两不等，凭证公钥/subject key不得共用。owner 可以与 author相同，但不能与 QA/reviewer 相同；owner若执行签署 event则使用自己的角色授权，并另留审计绑定。QA不得 author/reviewer兼任；reviewer不得 author/QA兼任。任何冲突或无法从 trust chain导出稳定 subject_id均 fail closed。每个 role decision签署角色、主体、输入 manifest digest、decision enum、时间和 receipt payload digest，所有签名/decision evidence均进入 digest闭环。
-8. deterministic validate 顺序固定：冻结并核对 manifest及可信 validation_time/policy/trust snapshot →解析/重复键 → closed schema与版本 → 字段/枚举/placeholder/唯一性 → registry、producer、consumer/direct dependency集合 → 正文及 fixture原始 SHA、entry digest → 按批准 profile验证签名链、trust anchor、透明度、吊销快照及角色绑定 → 验证所有 author/QA/reviewer/owner decisions与payload digest互相闭合 → 按 sequence重放事件并核撤销/过期 → 顶层 status/current pointer唯一规范 → 返回 `VALID_DESIGN_RECEIPT` 或确定性 `BLOCKED_*`。任何差异 fail closed；不得自动规范化源数据后接受。
-7. 正负 fixtures 必须保留 expected canonical bytes、digest 与字段清单。用于 receipt 测试的 test-only fixture 在算快照前剔除 receipt 字段；不得把 receipt 自身纳入被哈希对象。schema migration 必须显式从旧版到新版逐版本迁移，保留原摘要/原始版本；降级只允许在未有新版本 receipt 时，或按正式迁移方案封存新记录并保持其不可消费，绝不以重算改写历史签收。
+- 分为两个不可混用的对象。`receipt_content`：`schema_version`, `receipt_id`, `kind=DESIGN_CONTRACT`, `contract_id`, `contract_entry_digest`, `contract_document_path`, `contract_document_sha256`, `producer_unit`, `producer_scope`, `consumer_units`, `consumer_work_packages`, `fixture_snapshot_digest`, `input_manifest_digest`, `dispatch_record_ref`, `dispatch_record_sha256`, `owner_role_alias`, `author_role_alias`, `qa_role_alias`, `reviewer_role_alias`, `execution=NOT_RUN`, `implementation_authorized=false`。它不包含 QA/reviewer 后续报告、结论、acceptance envelope、历史、current pointer 或事件。
+- `contract_entry_digest` 对规范化业务条款投影计算：`schema_version, contract_id, title, document, owner_role, producer_unit, producer_work_package, consumer_work_packages, consumer_units`。排除 `receipt`, `receipt_history`, `current_design_receipt_id`, `status`及授权字段，避免自引用。consumer 列表按 UTF-8 字节序排序。consumer set 必须与正式 owner source 对应条目精确一致。
+- `input_manifest` 必须列出单一基准 commit 与 tree ID、选择规则版本，以及构成被审 receipt_content 的每个输入：仓库相对 POSIX path、Git mode/blob ID、原始字节 SHA-256、schema/version；包括合同 owner 条目、合同正文、所用 fixture 文件、dispatch record及被审内容所需的其他证据。不得包含之后产生的 QA/reviewer 报告或 acceptance envelope。拒绝 symlink、越界路径、未列出文件、无法取回的外部证据及摘要不匹配。材料来自工作区未提交变更时，记录原始文件字节 SHA-256 和受控交接归档位置；不得伪称其属于基准 commit。
+- manifest 和 content 均按下述 normative `local-v1` profile生成 canonical bytes 后计算 SHA-256 小写64位 hex。`input_manifest_digest` 为 manifest digest；`receipt_content_digest` 为 content全部字段（含 manifest digest）的 digest。不采用 RFC8785 JCS，不声称兼容或等价，不允许双 profile fallback、旧 digest重标或自动转换。外部/归档证据的稳定位置、媒体类型、长度、原始 SHA及来源由下述闭合 archive index绑定；无法重现即 BLOCKED。QA/reviewer报告此时尚未产生，不纳入 manifest/content。
+- QA 与 reviewer 分别核对完全相同的 `receipt_content_digest`，在其后生成的原始报告中记录被审 digest、角色结论、角色 alias、任务实例映射及范围。最终 acceptance envelope采用闭合字段集：`schema_version`, `receipt_id`, `receipt_content_digest`, `qa_record_ref`, `qa_record_sha256`, `qa_conclusion`, `reviewer_record_ref`, `reviewer_record_sha256`, `reviewer_conclusion`, `dispatch_record_ref`, `dispatch_record_sha256`, `owner_acceptance_record_ref`, `owner_acceptance_record_sha256`, `accepted_at`, `execution=NOT_RUN`, `implementation_authorized=false`。owner acceptance 原始记录绑定 content digest 和两份报告摘要，不引用尚未生成的 envelope；envelope 不属于 `receipt_content` 或 input manifest，不回填/重算 content digest，任何后续回执亦不得纳回 envelope。核对 envelope 的记录单独存放并引用 envelope SHA，不再塞入被审 content、manifest 或 envelope，从而切断自引用环。receipt consumer 引用 `receipt_content_digest`及其 acceptance envelope。
+- 最终可消费的 `DESIGN_SIGNED` receipt 是 `receipt_content`、两份独立 acceptance 报告和 envelope 的可复现组合；任一报告不批准相同 content digest、SHA/原件不匹配、角色映射不成立或 envelope 缺失均 BLOCKED。不得把签署字符串或自制密钥当成身份或内容证明。
 
-##3. Receipt结构建议：嵌入式当前指针 +追加历史
+###3.1 Normative local-v1 与类型记法（拟批准规范）
 
-建议在 `CONTRACT_OWNERS.json` 合同条目使用类型化字段 `receipt_history: []`，保留既有 `status` 和旧 `receipt` 字段作为兼容迁移期的只读字段；新增 `current_design_receipt_id: null` 指向历史记录。不要另建顶层 registry：目前合同数少，嵌入便于单合同审阅、验证和 generator 使用，避免 registry 与 owner source 双主；历史 append-only 保证版本/撤销可追溯。若日后 receipt 数量增长，再迁移专门 registry，仍由合同 source 声明唯一引用，不复制状态。
+本节及3.2–3.4为本修订的明确 supporting closed-schema设计，不表示已有 schema文件、checker支持或正式采纳。所有对象只允许列出的全部必填字段；只有显式 `?` 可为 null，禁止额外字段、重复 JSON key/ID、空白文本、占位符及无法解析的引用。下文 `V` 固定字符串 `local-v1`；supporting对象用额外 `schema_id` 固定区分类型，不能伪装为既有 checker对象。
 
-迁移期规则：旧 `receipt` 必须严格保持 `null`；任何字符串、任意对象均拒绝，不作自动转换。`receipt_history` 缺省可只允许旧格式读入，空列表等价无 receipt；不得因为省略字段、空值或 `status` 文本推断签收。正式迁移完成后可在明确 schema version 下移除旧字段，禁止静默兼容宽松值。
+`T`=非空、无首尾空白的 Unicode scalar字符串，拒绝空白-only、`TODO`、`TBD`、`UNKNOWN`、`NOT_IMPLEMENTED`及 `<...>`占位值；`ID`=T且在对应权威命名空间可解析；`H`=`[0-9a-f]{64}`；`G`=40或64位小写hex Git标签；`N`=0至2^53-1的精确整数（`type=int`，不接受 bool）；`P`=非空相对 POSIX路径，无空组件、`.`、`..`、反斜线、绝对路径；`Time`=真实有效UTC日历时间 `YYYY-MM-DDTHH:MM:SSZ`，只用于顺序核对而非可信时间证明；`S(X)`=无重复、按元素UTF-8字节排序的X字符串数组，可空仅在权威集合确实为空时；`A(X)`=有序X数组，除另述外可空。`R`=闭合 `{path:P,sha256:H}` 原始字节引用。literal枚举和 false均按精确JSON类型匹配。涉及路径的字符串除原始来源 location外均为P；这些记法的规则对全部嵌套对象生效。
 
-##4.设计 receipt 必备字段与示例（纯提案，虚构值，不是正式 receipt）
+canonicalization先检查原始JSON：拒绝BOM、重复键、任何浮点token（含 `1.0`、指数、`-0.0`）、非有限数、surrogate、非ASCII对象键和不支持类型；仅允许 null、精确boolean、Unicode scalar字符串、范围 `[-(2^53-1),2^53-1]`的精确整数、数组和对象。整数token `-0`解析并序列化为 `0`；不接受负零浮点。按ASCII键序排列，Python stdlib JSON兼容字符串转义（引号/反斜线及控制字符转义，其他scalar直接输出），`ensure_ascii=false`，紧凑`,`/`:`分隔，UTF-8，无末尾换行、无Unicode normalization。普通数组顺序有意义；集合数组必须先验证唯一且UTF-8有序，不默默排序修补无效输入。所有canonical digest为上述字节SHA-256；合同正文、fixture、报告、dispatch归档原文、envelope check引用的envelope及事件原文均hash原始字节，不重排、不改换行。
 
-有效设计 receipt 至少要有：稳定 `receipt_id`、`kind=DESIGN_CONTRACT`、状态、合同 ID、合同 source SHA-256、合同正文路径与 SHA-256、关联 producer unit / package、限定的 producer scope、明确 consumer set（直接消费者 ID，且与正式合同登记一致）、fixture SHA-256（及 fixture IDs/版本）、签收时间、具名 owner（人名或稳定 agent alias，身份来源/平台 nativeID需另核）、独立 QA 与 reviewer（具名且不同身份、不同于作者；各自范围、结论、绑定 SHA、日期；reviewer 遇 CHANGES_REQUIRED 后不得由作者代签）、QA test plan/执行状态与命令/exit/环境/输入版本，未运行边界必须明确 `NOT_RUN`，以及责任、未决项和变更/撤回理由。若测试未运行，设计 receipt仍可签收纯设计，但不得标注测试通过；测试状态不能由省略字段表示。
+###3.2 Content、manifest 与无环的 pre-freeze scope
 
-以下示例只说明字段形状，所有名称、hash、ID均为占位，不可复制为 formal source、不可满足 validator：
+第3节 content字段集保持不变。`schema_version:V; receipt_id,contract_id,producer_unit:ID; kind:'DESIGN_CONTRACT'; contract_entry_digest,contract_document_sha256,fixture_snapshot_digest,input_manifest_digest,dispatch_record_sha256:H; contract_document_path,dispatch_record_ref:P; producer_scope:S(T); consumer_units,consumer_work_packages:S(ID); owner_role_alias,author_role_alias,qa_role_alias,reviewer_role_alias:T; execution:'NOT_RUN'; implementation_authorized:false`。全部非nullable。
 
-```json
-{
- "receipt_id": "EXAMPLE-ONLY-C-API-DESIGN-v1",
- "kind": "DESIGN_CONTRACT",
- "status": "DESIGN_SIGNED",
- "contract_id": "EXAMPLE-ONLY-C-API",
- "contract_source_sha256": "<64-hex-of-exact-contract-entry-and-schema-input>",
- "contract_document": "EXAMPLE-ONLY/API_DATA_CONTRACT.md",
- "contract_document_sha256": "<64-hex-of-exact-document>",
- "producer": {"unit_id": "EXAMPLE-ONLY-N-010.01", "scope": ["<explicit design boundary>"]},
- "consumers": ["EXAMPLE-ONLY-N-040.01"],
- "fixture_source_sha256": "<64-hex-of-exact-fixture-source>",
- "fixture_ids": ["EXAMPLE-ONLY-F-API01"],
- "signed_at": "<RFC3339 timestamp>",
- "owner": {"person_or_agent_alias": "<named owner>", "native_id": "UNKNOWN_NOT_VERIFIED"},
- "author": {"alias": "<named author>", "native_id": "UNKNOWN_NOT_VERIFIED"},
- "qa": {"alias": "<independent QA>", "identity_credential_ref": "<verifiable independent credential reference>", "conclusion": "DESIGN_SCOPE_REVIEWED", "input_sha256": "<64-hex>", "test_status": "NOT_RUN", "boundary": ["<what was reviewed>", "runtime behavior not established"]},
- "reviewer": {"alias": "<independent reviewer>", "identity_credential_ref": "<verifiable independent credential reference>", "conclusion": "APPROVED_FOR_DESIGN_RECEIPT", "input_sha256": "<64-hex>", "date": "<RFC3339 date>"}, 
- "responsibility": ["<owner accountability>"],
- "open_items": ["<explicit unresolved item>"],
- "implementation_authorized": false,
- "execution": "NOT_RUN"
-}
-```
+Entry projection精确字段类型：`schema_version:V; contract_id:ID; title:T; document:P; owner_role:T; producer_unit,producer_work_package:ID; consumer_work_packages,consumer_units:S(ID)`。正式源 `id`显式映射为 `contract_id`；V由待批准 adapter提供，不假装现有source已有此字段。document路径基于 `docs/system-redesign/`，不是repo root；归档根镜像此布局，正文 `path=document`；其余archive引用均基于显式传入的独立archive root。
 
-`identity_distinct=true` 不构成证据，且不得进入正式 schema。CMS/JWS等格式名称、透明度来源或吊销 API 名称本身不代表可信；只有经版本化 governance identity policy显式批准 profile、trust anchor和验证材料后才可能接受。外部可信根未知/未批准时一律 `BLOCKED_IDENTITY_UNVERIFIED`。native ID unavailable 时必须有上述完整凭证信任链；alias+reference不够。本次 native ID、组织签名凭证、trust anchor、透明度证明和吊销快照均不可用，因此本次不能签收，不能填占位或假签名。示例全是 placeholder，永不可用于正式 source；日期用实际时间，不倒填。
+Manifest精确字段：`schema_version:V, base_commit:G, tree_id:G, selection_version:'explicit-local-v1', inputs:A(Input)`，inputs非空、按path UTF-8排序唯一。Input精确字段：`path:P,current_path:P,sha256:H,size:N,schema_version:T,mode:'100644',blob_id:G?,kind:enum(entry,document,fixture,dispatch,evidence)`。`current_path='current/'+path`，archive和current均须独立regular file，拒绝symlink、越界及任何跨角色hard-link alias；冻结读集合，读中变化/缺失失败，不默认通过。Git标签不证明membership。
 
-##5. 校验器、生成视图及测试改动（仅规划）
+采用独立闭合 supporting `Scope`解决精确派单承诺：`{schema_version:V,schema_id:'input-scope-v1',contract_id:ID,selection_version:'explicit-local-v1',adapter_version:'formal-design-v1',producer_scope:S(T),sources:A(ScopeSource),required_fixture_ids:S(ID),required_case_ids:S(ID),consumer_units:S(ID),consumer_work_packages:S(ID)}`。ScopeSource=`{path:P,sha256:H,size:N,kind:enum(owner_registry,task_registry,fixture_registry,dependency_source,document,fixture)}`，sources非空且path唯一排序，完整覆盖下述adapter读取集及正文/fixture；不能自选子集。Scope是pre-dispatch业务输入冻结承诺；其自身、dispatch、角色原始派单和archive index由固定selection规则追加为控制证据，**不进入Scope.sources**，从而不构成自引用。
 
-### `design_model.validate`
+Supporting `ArchiveIndex`精确为 `{schema_version:V,schema_id:'archive-index-v1',scope_digest:H,entries:A(ArchiveEntry)}`。ArchiveEntry=`{path:P,current_path:P,sha256:H,size:N,media_type:T,origin:enum(committed,dirty_worktree,external_archive),original_location:T,base_commit:G?,tree_id:G?,blob_id:G?,membership_evidence:R?}`；entries按path排序唯一。original_location是可由独立操作员取回的原始location，不是执行/联网指令，不得带凭据。media_type为明确MIME（如text/markdown或application/json），不可占位。committed必须有全部Git字段及独立membership原始证据；其他origin的Git字段与membership均null，不伪称属于base。index精确覆盖Scope源、Scope自身、dispatch及其pre-content原始角色记录；不含index自身、manifest/content和任何后生成物。index作为manifest一个 `evidence` input以raw SHA绑定，非index的manifest inputs必须与index entries一一匹配path/current_path/hash/size及Git声明；index自身原始位置/媒体类型由冻结交接清单绑定，避免hash自身。manifest中的base/tree仅观察基线，不能把所有input宣称为已提交。新增控制文件使用明确schema_id/media_type，非JSON正文schema_version用 `raw-bytes-v1`标签（不是原文schema声称）。
 
-1. 引入显式 schema/version 与 receipt validator；禁止仅靠字段存在、`status` 字符串或 truthiness 接受。校验枚举、必需字段、SHA 格式/实算、合同 ID、producer/consumer 与 source registry 一致性、fixture ID/SHA绑定、有效历史唯一性、append-only 历史、签署人身份可验证及作者/QA/reviewer 身份两两独立。
-2. `DESIGN_SIGNED`仅在 receipt 完整有效且所有 digest 与工作区输入匹配时有效；无 receipt 时仅 `DRAFT_NOT_SIGNED` + `receipt=null`通过。`CHANGES_REQUIRED`、`REVOKED`、`STALE` 均不得供 readiness gate 消费。有效设计 receipt 的输出只暴露 `design_receipt_valid=true`，始终 `implementation_authorized=false`；`resolve()` 不把 receipt 转换成实施授权。
-3. 把“消费者收到 producer设计 receipt”与“消费者 READY”区分：receipt仅满足对应合同证据条件之一；每个 consumer仍须拥有自己的 QA/reviewer、全部 direct dependency receipt、完整验收输入/回滚/资源/工程 gate。该 checker目前是结构校验，不能冒充完整 READY gate，需由 order readiness checker 按版本化 receipt 引用及 consumer direct evidence 独立判定。
-4. 增加旧字段迁移分支严格拒绝旧格式伪收据，负向错误信息可定位具体合同/receipt/字段；加入撤销、旧版本、错合同、source/fixture hash drift、消费者集合漂移、身份重合、reviewer CHANGES_REQUIRED、空测试声明、测试结果伪造等案例。
+Fixture digest精确定义为manifest inputs中kind=fixture的行，依manifest顺序投影 `{path:P,raw_file_sha256:H}` 数组的local-v1 digest。required fixtures为空才允许digest([])；通过漏列fixture不能获得完整性。
 
-### `generate_design.py` /生成视图
+###3.3 Dispatch、acceptance 与身份 supporting schemas
 
-`CONTRACT_OWNERS.md` 应展示有效设计 receipt ID、精确输入版本、签收人与QA/reviewer结论、测试状态/边界、当前状态；未签仍明确 `DRAFT_NOT_SIGNED`，历史撤销/过期/漂移显示不可消费原因。`DEVELOPMENT_PLAN.md`仍明确所有 work package/unit `PROPOSED_NOT_RELEASED`，列出“设计 receipt不是 READY/implementation authorization”；`RESOLVED_PLAN.json` 增加只读 receipt validity/consumer evidence 状态及显式 `implementation_authorized:false`。生成器不可签发 receipt、不生成身份、不改 order status。默认生成会覆盖整套视图，执行前需逐文件预览并核准差异。
+Supporting Dispatch=`{schema_version:V,schema_id:'dispatch-scope-v1',dispatch_id:ID,contract_id:ID,scope:S(T),input_scope:R,input_scope_digest:H,roles:Roles,issued_at:Time,dispatcher:T}`。Roles恰为 `owner,author,qa,reviewer`，每值RoleMap=`{alias:T,instance_id:ID,assignment_record:R}`。input_scope原始SHA与canonical input_scope_digest分别重算；scope、contract、角色alias与content一致。assignment_record必须是归档的实际harness spawn/assignment原文，不再要求原文等于人手编的四字段JSON。原始格式可不同，由独立provenance核验，不能执行原文。Scope、dispatch、assignment均先于content冻结；completion/report后生成，绝不回填manifest。
 
-### Fixtures / verify guards / contract tests
+Supporting Report=`{schema_version:V,schema_id:'review-report-v1',role:enum(qa,reviewer),alias:T,instance_id:ID,dispatch_id:ID,input_scope_digest:H,receipt_content_digest:H,conclusion:enum(APPROVED_FOR_DESIGN_RECEIPT,CHANGES_REQUIRED,REJECTED),scope:S(T),execution:'NOT_RUN',reviewed_at:Time}`。Supporting OwnerAcceptance=`{schema_version:V,schema_id:'owner-acceptance-v1',role:'owner',alias:T,instance_id:ID,dispatch_id:ID,receipt_content_digest:H,qa_record_sha256:H,reviewer_record_sha256:H,conclusion:'ACCEPTED_FOR_DESIGN',accepted_at:Time}`。两份Report批准同一content且其raw SHA等于owner和envelope绑定值才可签收；非批准报告仅作拒绝证据，不签发。
 
-`FAILURE_FIXTURES.json`只在增加对应 receipt 生命周期负向场景时修改；fixture 的正式 source SHA随 receipt绑定将形成自指风险，应明确规范为 receipt绑定“用于该签收的 fixture snapshot SHA”，而非把 receipt 自身放进被哈希对象。source SHA计算必须定义 canonical serialization、字段投影及换行规则，避免嵌入 receipt 后循环摘要。
+Envelope字段集保持第3节：schema_version为V；receipt_id为ID；所有 `*_sha256`和receipt_content_digest为H；所有 `*_ref`为P；qa_conclusion/reviewer_conclusion固定 `APPROVED_FOR_DESIGN_RECEIPT`；accepted_at为Time；execution为NOT_RUN、authorization为false；不nullable。Supporting EnvelopeCheck=`{schema_version:V,schema_id:'envelope-check-v1',role:'reviewer',alias:T,instance_id:ID,dispatch_id:ID,envelope_sha256:H,conclusion:'ENVELOPE_MATCHES',checked_at:Time}`。check是独立后置原文，不进入envelope。Report、OwnerAcceptance、EnvelopeCheck不内嵌自身completion归档引用：原始任务输出/completion由后置IdentityProvenance.roles.completion_records绑定，避免输出包含报告而报告又hash输出的循环。issued_at≤report time≤owner/envelope accepted_at≤check time≤显式evaluation time；不是expiry/可信时钟要求。
 
-更新 `check_design.py::negative_checks`：现有 “receipt=imaginary receipt 必须拒绝”继续保留，新增一条明确有效的 fixture receipt通过设计合同验证（只能用 test-only fixture，不得插入正式源或赋予生产合同效力）；有效 receipt 的 `implementation_authorized`仍 false；任意/篡改/伪造 receipt 必拒绝。另建独立 receipt schema unit tests 覆盖状态机、digest、身份、历史与撤销。更新 generator golden/view tests及 `--check` drift 检查。正式源测试须证明30单 order ledger/readiness 数量和原始状态不变，不将任何单自动置 READY。
+Supporting IdentityProvenance=`{schema_version:V,schema_id:'identity-provenance-v1',dispatch:R,input_scope_digest:H,receipt_content_digest:H,envelope_sha256:H,verifier_instance_id:ID,checked_at:Time,archive_access_evidence:R,roles:A(VerifiedRole),conclusion:enum(VERIFIED,BLOCKED_IDENTITY_UNVERIFIED)}`；VerifiedRole=`{role:enum(owner,author,qa,reviewer),instance_id:ID,assignment_record:R,completion_records:A(R)}`，恰四角色，completion非空。由非作者独立核验原始assignment/output、实际任务scope/输入版本、调度者/时间、archive访问控制与审计证据；verifier不得为author。真实任务ID非凭据或签名，alias只供路由。author/QA/reviewer三实例不同，owner可为author但不能为QA/reviewer。角色记录中所有SHA与可取回原件逐项对应，不得用四字段索引替代。身份结论不是local validate自动输出；缺原件、无法证实映射/独立性/访问控制一律BLOCKED_IDENTITY_UNVERIFIED。本次作者任务ID未从环境获得可核验值，交协调者在外部dispatch清单登记，不发明ID或自证身份。
 
-##6. 与正式订单 source 的关联及 Ready gate
+###3.4 单合同历史、事件与registry supporting schemas
 
-`NEW_TASKS.json` 的 contract IDs / unit dependencies 与 `CONTRACT_OWNERS.json` producer/consumer声明是不同集合，未来 source owner 必须明确定义 direct contract dependencies 与 conditional dependencies 的映射及适用条件，不能假定两者等价。proposal规定 receipt consumer set 与 owner source直接消费者集精确匹配；条件依赖在条件触发时另由独立 gate处理，不宣称现行 validator 已处理。未来正式 order ledger 可只引用 receipt ID 和 digest；旧引用遇撤销/过期/stale 必须阻塞，consumer owner 显式更新。
+ReceiptItem精确为 `{content:P,manifest:P,envelope:P,envelope_check:P}`，通过raw文件读取和上节规则绑定；IdentityProvenance等后置证据由registry引用，不塞进content。Bundle精确为 `{schema_version:V,receipts:A(ReceiptItem),events:A(Event),current_design_receipt_id:ID?,consumers:A(ConsumerRef)}`；receipts非空且同一contract。ConsumerRef=`{consumer_id:ID,consumer_kind:enum(unit,work_package),contract_id:ID,receipt_id:ID,receipt_content_digest:H,envelope_sha256:H}`，按(kind,id,contract_id)唯一排序；旧引用永久解析到原receipt，不自动改绑。
 
-目前 formal `design_model.validate()` 是 DRAFT/null 校验，不是 READY gate。prep08 `ORDER_EXECUTION_LEDGER.json` 是 author draft pending independent review，且 `contract_receipts` 当前为空；它不是已验收 formal source 或运行 gate。真正逐单 READY gate 若需建立，须独立批准 source/schema、指定 owner、独立 QA/reviewer、绑定准确 SHA 并运行验证。设计 receipt绝不使订单、implementation 或 test READY。
+Event精确字段沿用候选EVENT：`sequence:N,event_id:ID,type:enum(ISSUE,SUPERSEDE,REVOKE),receipt_id:ID,replacement_id:ID?,replacement_content_digest:H?,replacement_envelope_sha256:H?,content_digest:H,envelope_sha256:H,reason:T,dispatch_id:ID,actor_instance_id:ID,record_ref:P,record_sha256:H,previous_event_digest:H?,revoke_authorization_ref:P?,revoke_authorization_sha256:H?`。sequence从1连续；首previous=null，其后为上一Event的local-v1 digest。type对应replacement三字段仅SUPERSEDE非null；revoke两字段仅REVOKE非null。actor为对应owner实际实例，dispatch对应被操作receipt。原始事件证据闭合 `{schema_version:V,schema_id:'event-evidence-v1',intent_digest:H,owner_completion:R}`；intent为Event排除record_ref/record_sha256及revoke两字段后的投影digest，避免循环。Supporting RevokeAuthorization=`{schema_version:V,schema_id:'revoke-authorization-v1',event_intent_digest:H,receipt_id:ID,receipt_content_digest:H,owner_alias:T,owner_instance_id:ID,dispatch_id:ID,affected_consumers:A(Impact),affected_consumers_digest:H,registry_snapshot_sha256:H,authorization_record:R}`；Impact=`{consumer_kind:enum(unit,work_package),consumer_id:ID,contract_id:ID}`，按kind/id/contract排序唯一；digest为该数组local-v1 digest。impact包括registry推导的直接及依赖闭包，不是bundle声明union；缺/未知一项即阻断完整性结论。
 
-##7. 源改动文件集、责任与步骤
+Supporting Registry（不是修改现有owner source）=`{schema_version:V,schema_id:'contract-history-registry-v1',generation:N,source_manifest:R,previous_registry_sha256:H?,history_anchor:R,contracts:ContractMap,consumer_migrations:A(Migration),owner_authorization:R}`。ContractMap键集合必须精确等于全量权威contract ID（ASCII）；每值闭合 `{contract_id:ID,bundle:R?,current_design_receipt_id:ID?,provenance_records:A(R)}`，key=value.contract_id。无已发行历史时bundle=null、pointer=null、provenance_records=[]；不得制造空Bundle冒充有效证据。已发行bundle非null，provenance_records覆盖各receipt的独立IdentityProvenance，pointer须与重放结果一致。receipt ID与event ID在整个Registry唯一；跨合同只能由带contract_id的ConsumerRef/Migration引用，事件替代不得跨合同；不允许全局单一current pointer。
 
-只有完成非作者 QA/reviewer 对本 proposal 的审查、正式 owner 批准 schema 后，才由唯一正式 source owner 发起单独变更：
+Supporting HistoryAnchor=`{schema_version:V,schema_id:'history-anchor-v1',mode:enum(FIRST_HISTORY,PRIOR_SNAPSHOT),prior_registry:R?,source_manifest:R,authorization_record:R,independent_verification:R}`。FIRST_HISTORY仅无已发行history可用，prior=null，owner授权和非作者核验绑定完整源/历史起点；PRIOR_SNAPSHOT必须有可取回、已独立认证的先前registry原始SHA且等于previous_registry_sha256。hash链或caller随手提供previous不等于认证。Anchor授权和independent_verification只绑定先前snapshot（适用时）、source_manifest及FIRST_HISTORY/PRIOR_SNAPSHOT意图，不引用尚未生成的新registry/hash；registry.owner_authorization绑定排除owner_authorization字段后的registry投影digest，其原始授权随后外置，避免自身digest循环。Supporting Migration=`{schema_version:V,schema_id:'consumer-migration-v1',consumer_kind:enum(unit,work_package),consumer_id:ID,contract_id:ID,old_receipt_id:ID,old_content_digest:H,new_receipt_id:ID,new_content_digest:H,new_envelope_sha256:H,consumer_owner_authorization:R,revalidation_record:R}`。旧/新均必须能在该合同历史解析，迁移须目标有效及consumer owner显式批准和重验，不能据此自行置READY。
 
-- 必需：`docs/system-redesign/CONTRACT_OWNERS.json`（加入版本化 receipt schema/历史，填入的任何正式签收必须由实际具名责任人提交）；
-- 必需：`docs/system-redesign/design_model.py`（schema、摘要、生命周期与语义校验）；`generate_design.py` 若数据接口需要修改；
-- 必需生成视图：`CONTRACT_OWNERS.md`、`DEVELOPMENT_PLAN.md`、`RESOLVED_PLAN.json`；逐项 diff审批，不接受无关漂移；
-- 必需验证：`check_design.py` 与独立 receipt schema/contract fixture tests；
-- 条件：`FAILURE_FIXTURES.json`（只增加生命周期测试需求且先处理摘要自指规则）；正式 readiness/order ledger source仅在其 owner 同意 schema 后作为独立变更，不能由此提案自动编辑 PREP08执行台账；
-- 文档交接：更新独立 QA/reviewer记录及验收状态；不得由作者自审。
+####3.4.1 Supporting authority records（不能仅验证任意R字节）
 
-顺序：冻结规范与 canonical digest → owner实名/身份映射 → 非作者QA构造独立正负例 → 非作者reviewer审查准确SHA → source owner修改正式source与 validator →生成前后 diff → fixture/schema/negative/generator/order-gate tests → reviewer复核最终head与测试SHA →仅记录实际有效 receipt → 按订单重算 READY。设计receipt状态更新绝不触发实施自动化。
+下列所有授权/核验R必须取回并按明确闭合schema解析，不接受空对象、任意文本或仅hash匹配。通用 `Authority`精确为 `{role:enum(contract_owner,consumer_owner,history_owner,registry_owner,publication_owner,independent_verifier),alias:T,instance_id:ID,dispatch_id:ID,assignment_record:R}`。assignment_record必须由第3.3独立IdentityProvenance核验真实原始派单及本target范围；role/alias自身不是权限。contract_owner须与entry owner及receipt dispatch owner一致；consumer_owner由完整task/unit registry推导相应consumer owner；history/registry/publication owner须有独立可核验控制工单派单，列明完整source_manifest及目标范围，不能从合同owner自动推定全局权限。independent_verifier必须非目标作者且不同于被核验授权者实例。缺此可核验映射一律BLOCKED_IDENTITY_UNVERIFIED，不因schema/hash通过而放行。所有Time≤显式evaluation time，禁止bool充当N。
 
-##8. 回滚与风险
+- Revoke.authorization_record必须为 `RevokeApproval={schema_version:V,schema_id:'revoke-approval-v1',authority:Authority,event_intent_digest:H,receipt_id:ID,receipt_content_digest:H,dispatch_id:ID,registry_snapshot_sha256:H,affected_consumers_digest:H,conclusion:'AUTHORIZED_REVOKE',authorized_at:Time}`。authority.role固定contract_owner，instance/dispatch与RevokeAuthorization的owner_instance_id/dispatch_id相同，alias也须相同。其余target字段逐项等于RevokeAuthorization；affected digest重算完整registry影响集合。registry_snapshot_sha256指变更前认证snapshot，不是包含本事件的结果Registry。intent投影按Event定义，不纳入本approval或RevokeAuthorization引用。
+- HistoryAnchor.authorization_record必须为 `HistoryApproval={schema_version:V,schema_id:'history-approval-v1',authority:Authority,mode:enum(FIRST_HISTORY,PRIOR_SNAPSHOT),prior_registry:R?,source_manifest:R,conclusion:'AUTHORIZED_HISTORY_ANCHOR',authorized_at:Time}`，authority.role固定history_owner，mode/prior/source与Anchor精确一致，null规则同Anchor。HistoryAnchor.independent_verification必须为 `HistoryVerification={schema_version:V,schema_id:'history-verification-v1',authority:Authority,mode:enum(FIRST_HISTORY,PRIOR_SNAPSHOT),prior_registry:R?,source_manifest:R,approval_sha256:H,conclusion:'VERIFIED_HISTORY_ANCHOR',verified_at:Time}`；authority.role固定independent_verifier，非HistoryApproval作者/授权者；target相同，approval_sha256等于authorization_record原始SHA。FIRST_HISTORY核验完整起点/无既有发行历史，PRIOR_SNAPSHOT核验prior原件、认证链和前缀；不能只检查null/字符串。
+- Migration.consumer_owner_authorization必须为 `MigrationApproval={schema_version:V,schema_id:'migration-approval-v1',authority:Authority,consumer_kind:enum(unit,work_package),consumer_id:ID,contract_id:ID,old_receipt_id:ID,old_content_digest:H,new_receipt_id:ID,new_content_digest:H,new_envelope_sha256:H,conclusion:'AUTHORIZED_CONSUMER_MIGRATION',authorized_at:Time}`。authority.role固定consumer_owner，全部consumer/old/new字段逐项等于Migration。Migration.revalidation_record必须为 `MigrationVerification={schema_version:V,schema_id:'migration-verification-v1',authority:Authority,consumer_kind:enum(unit,work_package),consumer_id:ID,contract_id:ID,old_receipt_id:ID,old_content_digest:H,new_receipt_id:ID,new_content_digest:H,new_envelope_sha256:H,approval_sha256:H,source_manifest:R,target_validation_record:R,conclusion:'VALIDATED_CONSUMER_MIGRATION',verified_at:Time}`。authority.role固定independent_verifier且非迁移作者/授权者；targets逐项相同，approval_sha256绑定前述approval原始SHA，source_manifest等于目标Registry的完整权威来源；不得只信任任意target_validation_record。
+- 上述target_validation_record必须为 `TargetValidation={schema_version:V,schema_id:'migration-target-validation-v1',source_manifest:R,consumer_kind:enum(unit,work_package),consumer_id:ID,contract_id:ID,new_receipt_id:ID,new_content_digest:H,new_envelope_sha256:H,conclusion:'VALID_DESIGN_EVIDENCE',execution:'NOT_RUN',implementation_authorized:false}`，targets与MigrationVerification一致，核验器须实际重算目标content/envelope、provenance、历史、current staleness和完整消费者依赖；该记录不是以一串结论替代验证的凭据，无法重算则blocked。
+- Registry.owner_authorization必须为 `RegistryApproval={schema_version:V,schema_id:'registry-approval-v1',authority:Authority,generation:N,source_manifest:R,previous_registry_sha256:H?,registry_projection_digest:H,conclusion:'AUTHORIZED_REGISTRY_SNAPSHOT',authorized_at:Time}`。authority.role固定registry_owner，generation/source/prior精确等于Registry，projection_digest为Registry仅排除owner_authorization字段后的local-v1 digest。投影保留contracts/bundles、migration、history_anchor全部引用并校验其原始hash；不能省去受影响字段或授权任意其他snapshot。
+- Publication.authorization_record必须为 `PublicationApproval={schema_version:V,schema_id:'publication-approval-v1',authority:Authority,generation:N,source_manifest:R,registry:R,previous_publication:R?,publication_projection_digest:H,conclusion:'AUTHORIZED_PUBLICATION',authorized_at:Time}`；authority.role固定publication_owner。Publication.independent_verification必须为 `PublicationVerification={schema_version:V,schema_id:'publication-verification-v1',authority:Authority,generation:N,source_manifest:R,registry:R,previous_publication:R?,publication_projection_digest:H,approval_sha256:H,conclusion:'VERIFIED_PUBLICATION',verified_at:Time}`，authority.role固定independent_verifier且非Publication作者/授权者。target逐项等于Publication，projection为排除authorization_record和independent_verification两字段后的local-v1 digest，approval_sha256绑定approval原始字节；独立核验包含完整source/G一致性和认证历史，不允许回指最终Publication hash造成环。
 
-以 schema version 控制迁移；保留原 source 快照和旧生成视图 SHA。回滚时先将新 receipt 标记不可消费/移出当前指针，再恢复旧 validator 与旧视图；不得在新 validator 下删除审计历史，亦不得把曾签收的新版合同冒充旧版签收。若旧 checker 无法识别新字段，应先回滚为原 schema（仍保持全部 `DRAFT_NOT_SIGNED` / `receipt:null`），不复制/转写未知 receipt。任何 source/document/fixture hash 不匹配即 fail closed，影响直接 consumers，不能手动覆盖为有效。
+本节后续实施的稳定拒绝oracle：缺/未知字段、错误类型/null/enum、错误固定conclusion→E_SCHEMA；原始字节hash错→E_HASH；身份/职责/dispatch/target范围不可验证→E_IDENTITY（外部状态BLOCKED_IDENTITY_UNVERIFIED）；Revoke target/impact/approval绑定错→E_REVOKE；History target/approval/认证起点或prefix错→E_HISTORY；Migration targets/approval/实际重验不成立→E_CONSUMER；Registry/Publication projection、generation或target错→E_ACCEPTANCE；时间顺序无效→E_TIME。若多重错误，按原始JSON/profile→shape→raw hash→identity→目标语义→时间顺序判首错。记录固定conclusion只能在其事实验证成立时接受；不允许把任意raw bytes或批准字符串当授权。该oracle为新设计要求，现有checker未证明实现。
 
-主要风险是摘要定义不一致、receipt 与 fixture 循环引用、身份别名不可证明、生成视图漂移、receipt 状态误被实现系统当授权，以及将 producer receipt误作消费者 READY。通过严格 typed validator、canonicalization 契约、nativeID/身份替代证据规则、独立 order gate 和永久 false implementation authorization约束。
+Supporting Publication=`{schema_version:V,schema_id:'design-evidence-publication-v1',generation:N,source_manifest:R,registry:R,previous_publication:R?,published_at:Time,authorization_record:R,independent_verification:R}`。先冻结完整业务源snapshot B，生成source_manifest M（hash B），再生成Registry G（引用M），最后生成Publication A（引用M及G原始SHA）。A的authorization_record和independent_verification绑定其排除这两个引用字段的投影digest及候选M/G raw SHA，不能引用含它们自身引用的最终A raw SHA。原始记录与A后置，不进入B/M/Scope/manifest/content/bundle/G。A.raw SHA只由独立受控publication选择器或外部版本化交接记录持有；选择器也不进入上述前置输入，不通过B回写。历史A可在新A中由previous_publication引用，不允许反向重写历史。
 
-##9. 当前基线、准确输入摘要与 NOT_RUN
+Publication选择器的更新必须经具名授权、保留可认证历史并原子切换；独立reader不能用调用者任意给定的A冒充当前权威。reader取得一次冻结的选择器/A/M/G及对应源/比较文件snapshot：A.source_manifest须等于G.source_manifest，M必须覆盖完整固定adapter读取集，per-contract证据须由相应已归档业务版本推导；不同历史receipt仍按各自manifest解析。current comparator明确为当前权威业务路径原始文件的独立冻结拷贝（并核验其与权威业务snapshot相同），不是从旧档案回填的副本。对active receipt逐项与其archive原始SHA比较；业务源任何字节变化（即使entry投影未变）、正文/fixture或其他绑定输入变化均使该receipt STALE/blocked，不能仅以entry相等恢复。A/M/G/selector缺失、原始hash不匹配、选择器并发变化、当前业务snapshot无法认证或与声明不符均fail closed。Publication只发布证据关联，不改变业务source字节或授予READY；新业务版本须新审查/receipt与新Publication，不得重标旧版本。回退选择器亦不得抹除已有撤销/替代事实或恢复失效current，必须核对最新认证历史，否则blocked。
 
-proposal revision 基于 HEAD `00b5eddc681c5b17dcafe801a2eabc9410cc7edd`（2026-11-19）；开始时已有用户改动，保持不动。修订本段时重新计算的精确 SHA-256：本提案不在自身内容中记录自身 SHA（避免自引用）；最终 SHA 在交付记录中给出。`CONTRACT_OWNERS.json` `bda012725040fc798deefb01d6638ee8b57501b84d5b7dad293db2eaeda0f516`；`design_model.py` `c9db5ada51dfbc552770d2bf2ff48c9de46537901e4da0ff09160a10ce93f1d4`；`NEW_TASKS.json` `2052eb403842497046ef779b5c0fd352ffaceed3f12e573b6fb2a1aa4b49b46b`；`FAILURE_FIXTURES.json` `8937fab9c52fbc6b6949d743b2aeff2c52a7829801f27465f5998026ecd91b5b`；`prep08/ORDER_EXECUTION_LEDGER.json` `c8fc113d1baffadda72cdba5ebb844c03484addcf16aa8310a4268dd1236ad42`。`generate_design.py`、`check_design.py` 不作为本次算法/验证输入。正式 validator现状仅 `DRAFT_NOT_SIGNED` / `receipt=null`；prep08 ledger 是草案、receipt 引用为空；未证明存在 READY gate。native ID、独立可核身份凭证、批准 trust anchor、透明度证明、吊销快照均不可用，本次不能签收，不生成 receipt 或假签名。
+##4. 生命周期与 consumer 引用
 
-验证器、fixture、generator、tests、READY gate：`NOT_RUN`；不声称测试 exit code 或通过。30单不改，receipt 数为0，30单均 `DRAFT_NOT_SIGNED` / `receipt:null` / `implementation_authorized:false`，execution `NOT_RUN`；无 implementation/test/READY 授权。仅本提案文件有意修改；未触碰正式 source、fixture、生成视图、共享 dev/服务/凭据。提交后应记录该文件实际 SHA-256 与新 commit SHA，并交回同一 reviewer 对准确新 SHA复核；在其独立复核前保持 `PROPOSED / UNSIGNED / NOT_READY / NOT_RUN`。
+receipt事件采用闭合枚举：`ISSUE`, `SUPERSEDE`, `REVOKE`。历史 append-only，按连续 sequence 排序，每项包含事件 ID、receipt ID、事件类型、目标/替代 receipt ID（适用时）、receipt_content_digest、acceptance envelope SHA-256、理由、dispatch record reference、原始事件记录位置及摘要。validator 重放完整历史确定状态；手改状态或指针不改变历史，矛盾则 BLOCKED。
+
+首次签发仅在输入摘要一致、角色映射可核、QA及非作者 reviewer 原始批准记录可取回且批准同一准确 receipt_content_digest、owner acceptance记录及 envelope组合经非作者核对一致时产生 `DESIGN_SIGNED`。后续核对回执单独留存，不回填 envelope。`CHANGES_REQUIRED` / `REJECTED` 不产生 receipt。任一绑定输入变化使 receipt 不再匹配当前输入，状态为 `STALE`；修订后须新 receipt ID 与新审查记录。
+
+同一输入重复签署也必须追加显式 `SUPERSEDE`事件，记录旧/新 receipt ID、旧/新 receipt_content_digest及 acceptance envelope SHA-256、理由及 dispatch记录；历史/current pointer 更新作为同一逻辑原子版本提交。旧 receipt 明确转为 `SUPERSEDED`、不再 current、不可供新消费；所有仍引用旧 receipt 的既有 consumer 为 `BLOCKED_SUPERSEDED_DEPENDENCY`，直到 consumer owner 显式迁移并重验。旧 receipt 与 consumer 已存引用仅为审计永久保留，仍解析到原 receipt，不静默重定向。替代 receipt 不自动迁移或恢复 consumer。
+
+撤销只能追加 `REVOKE`事件，保留 receipt 和 consumer 原始引用，不复活旧 receipt。事件须记录理由、授权 owner 的角色 alias/任务实例映射、原始记录位置及影响范围；所有引用该 receipt 的 consumer 转为 blocked，逐项显式迁移到新 receipt 才能恢复。影响范围不完整或未知时标记待核并 BLOCKED，不宣称撤销传播闭环。`current_design_receipt_id` 必须等于重放后唯一匹配当前输入、未撤销且未被 SUPERSEDE 的 receipt；没有则必须为 null，否则 BLOCKED。撤销替代 receipt 不会复活已 SUPERSEDED 的旧 receipt。
+
+过期不是必需能力，本期 proposal 不要求 expires_at 或可信时钟服务。若未来业务要求过期，须另行批准 policy 与可复现判定规则，不得凭本提案推断。
+
+##5. 最小 validator 改动及测试输入
+
+正式批准后，最小实施限于 `design_model.validate()` 增加显式 schema/version、canonical digest、manifest 文件取回与 SHA 核验、dispatch 实例/角色区分核验、QA/reviewer 原始记录及结论绑定、事件重放、current pointer/consumer 引用校验。保留 `receipt=null` 的现有 draft 行为；有效设计 receipt只输出设计证据有效，始终 `implementation_authorized=false`，不实现 READY gate、不改生成器行为，除非后续另行批准。
+
+独立测试资产至少覆盖：有效的 test-only receipt；未知/缺失字段与重复 key；合同正文或 fixture 字节变更；consumer 集合不一致；manifest path/selection 漂移、symlink 或外部证据缺失/摘要错；QA/reviewer alias 相同、实例相同或 dispatch记录不可取回；QA/reviewer 批准的 receipt_content_digest 不同；manifest 或 content 纳入后续报告/envelope 导致循环；envelope 报告摘要/原件不符；后续核对回执被回填 envelope；`CHANGES_REQUIRED`不能签发；重复签发缺少 SUPERSEDE；SUPERSEDED receipt 被供新消费或仍被置 current；旧 consumer 在未显式迁移时未 BLOCKED；旧 consumer 引用被静默重定向；撤销后旧 receipt复活；伪造状态/current pointer；所有有效设计 receipt 保持 `NOT_RUN` 与无实现授权。测试使用隔离 test-only 输入，不修改正式30 单或 fixture；实现授权、READY 和运行态均不由这些测试推导。
+
+###5.1 Formal-source adapter计划、迁移和rollback（未实施）
+
+`formal-design-v1`仅为拟批准adapter版本，不是现有source schema。未来须另获具名文件授权和唯一schema/source修改责任人。完整冻结 `CONTRACT_OWNERS.json`、`NEW_TASKS.json`、`FAILURE_FIXTURES.json`及formal模型实际加载的scope/behavior/evidence/dependency输入和其schema/adapter源码版本；source_manifest为按path排序的 `{schema_version:V,schema_id:'formal-source-manifest-v1',adapter_version:'formal-design-v1',inputs:A(ScopeSource)}`，inputs不得为空，完整性由独立交接清单和adapter固定读取规则验证，不能仅信任调用者提供的输入列表。若模型新增读取输入，必须更新版本/清单并重审，不静默遗漏。
+
+1. 验证完整原始registries后，从所有task.units的 `produces_contract_ids`推导每合同唯一producer，owner取producer单位owner_role，parent由单位所属task确定；比对source已声明producer/owner。保留第3.2精确entry投影，source.id→contract_id。排除receipt/status/history/authorization，防digest循环。
+2. package consumer精确为所有task中含该contract_id且不是producer package的ID；unit consumer精确为所有units中含该contract_id且不是producer unit的ID。不只看本工单、选中bundle或激活场景子集；如需条件场景过滤，应另定版本，当前保守覆盖完整登记集。按当前design_model规则核对包/单位声明并验证depends_on/conditional_dependencies引用和完整图。Scope、entry、content、registry ConsumerRef集合逐级精确对齐。
+3. required fixture IDs至少为全量FAILURE_FIXTURES中 `contract_id=cid`的全部记录，加所有相关producer/consumer单位fixture_ids中属于cid的记录；单位引用未知fixture或跨合同不匹配直接拒绝。required case IDs取这些fixture全部cases.case_id，并核对相关单位required_case_ids；缺case不算完整。当前fixture registry是单JSON文件，不能假装一fixture一文件：manifest应纳入包含所需记录的完整原始FAILURE_FIXTURES.json一次(kind=fixture)，Scope中的required_fixture_ids/required_case_ids精确证明记录覆盖。未来若拆文件须更新显式adapter选择规则，不自造执行fixture。required集合为零才允许无fixture input；档案中现有fixture字节不是实际执行证据。
+4.由完整package/unit依赖图及contract-consumption边推导每合同直接消费者和受影响传递闭包；多合同相交、包内单位、条件依赖均不得漏算，条件无法判定保守纳入并标未知阻断完整性声明。REVOKE绑定变更前registry原始快照及影响集合；SUPERSEDE同样重算依赖，旧引用blocked。包级/传递结果不能由standalone checker的unit union代替。
+5. 正式集成保留现有null/draft路径、不修改assignee和authorization边界。**业务source保持不引用其结果Registry或Publication的hash/path/current pointer**；不能向CONTRACT_OWNERS.json回写结果registry SHA。即使entry投影排除receipt也不足以切断source原始字节hash的环。拟采用下面独立后置Publication关联完整业务snapshot和sidecar Registry；Publication不属于任何被其引用的source_manifest、Scope、manifest、content、bundle或Registry，也不得回填这些对象。业务source中的既有receipt/status保持draft/null；新reader只通过显式独立publication入口读取design evidence，不能把它与业务draft字段矛盾地当作源已签收。具名source/reader schema变更和迁移脚本仍需另批；旧reader保留draft语义、未知receipt/version fail closed。全部digest、原件、provenance、来源完整性及历史前置满足才可暴露 `VALID_DESIGN_EVIDENCE`，不等于READY。
+6. 历史校验必须比对认证prior snapshot中每合同receipts/events不可变前缀及全部原始证据SHA；禁止合同删除、ID重用、事件截断/改写或generation倒退。first anchor单独授权且独立核验；初始draft无历史不能被偷换成任意“首次签发”。ISSUE仅用于无current的首发行；已发行replacement以显式SUPERSEDE激活，不允许隐式ISSUE覆盖current；已ISSUE的候选replacement也须SUPERSEDE。REVOKED终态，SUPERSEDED不current；replay后才对active计算current-byte stale，保留终态历史不因旧current缺失而重写；active缺失/竞态一律blocked，不默认有效。
+7. 冻结输入与读集合，用一个逻辑原子snapshot提交registry、bundle/history、current pointer、来源摘要及consumer迁移；先验证候选再切换引用。失败时不暴露半更新版本。实现rollback只回退读取器/候选激活，不抹除已发行事件/撤销事实；保留新旧schema和档案及原consumer引用。旧读器不能解释新history时降级为draft/blocked非可消费证据，禁止恢复旧current或把unknown receipt标有效。必要的修正走新generation和owner授权事件，不以恢复旧文件绕过撤销。迁移和rollback演练需另批隔离测试，不在本轮执行。
+
+###5.2 后续独立QA与稳定oracle
+
+在已有第5节负例之外，新候选至少逐字段mutation（精确类型、bool-as-int、nullable、未知/缺字段）、safe-int边界、float/BOM/duplicate/surrogate/ASCII-key、Unicode无normalization、集合UTF-8排序及固定canonical bytes向量；完整source遗漏合同/fixture/case/包/单位/传递依赖、多合同交叉、dirty归档伪装Git membership、Scope/dispatch循环与后置原文回填、原始派单/输出缺失及独立性伪造、历史anchor伪造/截断/rollback、跨合同替代和无resurrection。QA应从本需求独立设计，reviewer不得直接修目标。固定oracle：空Bundle.receipts为 `E_EMPTY_BUNDLE`（不是E_SCHEMA）；这是当前standalone实现事实与本修订预期的对齐，不证明新schema被实现。null/draft registry槽不是空Bundle，不得传入checker冒充有效history。所有新schema错误/来源完整性等未来oracle须在具名实现授权后显式设计并独立核对，不把现有错误码列表宣称全覆盖。本轮无代码/测试修改、无测试执行。
+
+##6.交接及当前证据
+
+proposal 被非作者 QA/reviewer 按最终文件 SHA 审查、正式合同 owner 批准 schema之前，不修改正式 source。未来独立交付须保留不同作者、QA、reviewer任务实例 ID、dispatch 映射、scope、精确输入版本及原始审查记录位置；reviewer不是作者。审查 PASS仅表示其声明范围，不等同测试通过、实现授权、READY 或发布授权。
+
+本工作区开始时已有用户改动；本轮禁止 git add/commit/push/reset、切分支及任何 refs 修改，当前本地 commit 保持不动。proposal 基于起始 HEAD `00b5eddc681c5b17dcafe801a2eabc9410cc7edd`，工作区版本与该 commit 不同。正式输入初始摘要记录如下：`CONTRACT_OWNERS.json` `bda012725040fc798deefb01d6638ee8b57501b84d5b7dad293db2eaeda0f516`；`design_model.py` `c9db5ada51dfbc552770d2bf2ff48c9de46537901e4da0ff09160a10ce93f1d4`；`NEW_TASKS.json` `2052eb403842497046ef779b5c0fd352ffaceed3f12e573b6fb2a1aa4b49b46b`；`FAILURE_FIXTURES.json` `8937fab9c52fbc6b6949d743b2aeff2c52a7829801f27465f5998026ecd91b5b`；prep08 `ORDER_EXECUTION_LEDGER.json` `c8fc113d1baffadda72cdba5ebb844c03484addcf16aa8310a4268dd1236ad42`。它们是此前记录的输入摘要，不表示本轮重验。
+
+历史保留：此前只修改本提案文件、状态为 `PROPOSED / UNSIGNED / NOT_READY / NOT_RUN`的交付不构成本次修订批准；此前PKI/trust-anchor/透明度/外部吊销方案仍为 `SUPERSEDED_PROPOSAL`。本次仅修改本提案及IMPLEMENTATION_CONTRACT.md，并新建prep08/RECEIPT_LIFECYCLE_REVISION_DELIVERY.md。validator、fixtures、generator、tests、READY gate均NOT_RUN；未签发receipt、未改formal source/fixture/生成视图/ledger/status，未触碰共享dev、服务、网络或凭据，无Git writes/push。正式receipt数量/工单状态没有被本轮重新验证或修改。before SHA、历史和最终冻结文件SHA见delivery及外部输出；本次无独立QA/reviewer或owner接受结论，不继承owner decision的PASS_BOUNDED。状态固定 `PROPOSED_PENDING_OWNER_ACCEPTANCE / UNSIGNED / NOT_READY / NOT_RUN`；冻结输出后停止写入，交不同QA和非作者reviewer按准确SHA复核，再由owner判断是否签收。

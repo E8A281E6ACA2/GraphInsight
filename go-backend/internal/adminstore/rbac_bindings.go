@@ -40,6 +40,9 @@ func (c *Client) CreateRbacBinding(ctx context.Context, req RbacBindingMutationR
 	if c == nil || c.db == nil {
 		return RbacBinding{}, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return RbacBinding{}, err
+	}
 	req.RoleName = strings.TrimSpace(req.RoleName)
 	req.ScopeType = normalizeRbacScopeType(req.ScopeType)
 	if req.UserID <= 0 || req.RoleName == "" || !isAllowedRbacScopeType(req.ScopeType) {
@@ -55,7 +58,7 @@ func (c *Client) CreateRbacBinding(ctx context.Context, req RbacBindingMutationR
 	}
 	defer rollbackUnlessCommitted(tx)
 
-	user, err := getRbacBindingUser(ctx, tx, req.UserID)
+	user, err := getRbacBindingUserForUpdate(ctx, tx, req.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RbacBinding{}, ErrRbacUserNotFound
 	}
@@ -104,14 +107,48 @@ func (c *Client) CreateRbacBinding(ctx context.Context, req RbacBindingMutationR
 	binding.Email = &user.Email
 	binding.RoleName = req.RoleName
 
+	newAuthVersion, err := bumpUserAuthVersionTx(ctx, tx, binding.UserID)
+	if err != nil {
+		return RbacBinding{}, fmt.Errorf("bump auth_version on rbac binding create failed: %w", err)
+	}
+
 	if err := insertRbacBindingAuditLog(ctx, tx, "rbac_binding_create", fmt.Sprintf("%d", binding.ID), req.OperatorID, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
-		"user_id":    binding.UserID,
-		"role_name":  binding.RoleName,
-		"scope_type": binding.ScopeType,
-		"tenant_id":  binding.TenantID,
-		"project_id": binding.ProjectID,
-		"kb_id":      binding.KBID,
-		"expires_at": optionalTimeRFC3339(binding.ExpiresAt),
+		"user_id":      binding.UserID,
+		"role_name":    binding.RoleName,
+		"scope_type":   binding.ScopeType,
+		"tenant_id":    binding.TenantID,
+		"project_id":   binding.ProjectID,
+		"kb_id":        binding.KBID,
+		"expires_at":   optionalTimeRFC3339(binding.ExpiresAt),
+		"auth_version": newAuthVersion,
+	}); err != nil {
+		return RbacBinding{}, err
+	}
+	ridCreate := fmt.Sprintf("%d", binding.ID)
+	if _, err := c.RecordAuditEventTx(ctx, tx, AuditEventRequest{
+		EventID:      fmt.Sprintf("rbac_create:%d", binding.ID),
+		TraceID:      req.TraceID,
+		ActorID:      req.OperatorID,
+		ScopeType:    binding.ScopeType,
+		TenantID:     binding.TenantID,
+		ProjectID:    binding.ProjectID,
+		KBID:         binding.KBID,
+		Action:       "rbac_binding_create",
+		Resource:     "rbac_binding",
+		ResourceID:   &ridCreate,
+		Outcome:      "success",
+		SourcePlane:  "go_control",
+		DeliveryMode: "same_tx",
+		Details: map[string]interface{}{
+			"user_id":      binding.UserID,
+			"role_name":    binding.RoleName,
+			"scope_type":   binding.ScopeType,
+			"tenant_id":    binding.TenantID,
+			"project_id":   binding.ProjectID,
+			"kb_id":        binding.KBID,
+			"expires_at":   optionalTimeRFC3339(binding.ExpiresAt),
+			"auth_version": newAuthVersion,
+		},
 	}); err != nil {
 		return RbacBinding{}, err
 	}
@@ -125,6 +162,9 @@ func (c *Client) DeleteRbacBinding(ctx context.Context, req RbacBindingDeleteReq
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return err
+	}
 	if req.BindingID <= 0 {
 		return ErrRbacBindingNotFound
 	}
@@ -134,6 +174,36 @@ func (c *Client) DeleteRbacBinding(ctx context.Context, req RbacBindingDeleteReq
 		return fmt.Errorf("begin rbac binding delete transaction failed: %w", err)
 	}
 	defer rollbackUnlessCommitted(tx)
+
+	// Step 1: non-locking lookup of binding user_id so Step 2 locks admin_users
+	// strictly BEFORE deleting from admin_user_role_bindings (ADV-4B-01).
+	var targetUserID int
+	err = tx.QueryRowContext(ctx, `
+		SELECT user_id
+		FROM admin_user_role_bindings
+		WHERE id = $1
+		LIMIT 1
+	`, req.BindingID).Scan(&targetUserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRbacBindingNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lookup rbac binding failed: %w", err)
+	}
+
+	var lockedUserID int
+	err = tx.QueryRowContext(ctx, `
+		SELECT id
+		FROM admin_users
+		WHERE id = $1
+		FOR UPDATE
+	`, targetUserID).Scan(&lockedUserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRbacBindingNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock rbac binding user failed: %w", err)
+	}
 
 	var binding RbacBinding
 	binding, err = scanRbacBindingMutationRow(tx.QueryRowContext(ctx, `
@@ -148,13 +218,46 @@ func (c *Client) DeleteRbacBinding(ctx context.Context, req RbacBindingDeleteReq
 		return fmt.Errorf("delete rbac binding failed: %w", err)
 	}
 
+	newAuthVersion, err := bumpUserAuthVersionTx(ctx, tx, binding.UserID)
+	if err != nil {
+		return fmt.Errorf("bump auth_version on rbac binding delete failed: %w", err)
+	}
+
 	if err := insertRbacBindingAuditLog(ctx, tx, "rbac_binding_delete", fmt.Sprintf("%d", req.BindingID), req.OperatorID, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
-		"user_id":    binding.UserID,
-		"role_id":    binding.RoleID,
-		"scope_type": binding.ScopeType,
-		"tenant_id":  binding.TenantID,
-		"project_id": binding.ProjectID,
-		"kb_id":      binding.KBID,
+		"user_id":      binding.UserID,
+		"role_id":      binding.RoleID,
+		"scope_type":   binding.ScopeType,
+		"tenant_id":    binding.TenantID,
+		"project_id":   binding.ProjectID,
+		"kb_id":        binding.KBID,
+		"auth_version": newAuthVersion,
+	}); err != nil {
+		return err
+	}
+	ridDelete := fmt.Sprintf("%d", req.BindingID)
+	if _, err := c.RecordAuditEventTx(ctx, tx, AuditEventRequest{
+		EventID:      fmt.Sprintf("rbac_delete:%d", req.BindingID),
+		TraceID:      req.TraceID,
+		ActorID:      req.OperatorID,
+		ScopeType:    binding.ScopeType,
+		TenantID:     binding.TenantID,
+		ProjectID:    binding.ProjectID,
+		KBID:         binding.KBID,
+		Action:       "rbac_binding_delete",
+		Resource:     "rbac_binding",
+		ResourceID:   &ridDelete,
+		Outcome:      "success",
+		SourcePlane:  "go_control",
+		DeliveryMode: "same_tx",
+		Details: map[string]interface{}{
+			"user_id":      binding.UserID,
+			"role_id":      binding.RoleID,
+			"scope_type":   binding.ScopeType,
+			"tenant_id":    binding.TenantID,
+			"project_id":   binding.ProjectID,
+			"kb_id":        binding.KBID,
+			"auth_version": newAuthVersion,
+		},
 	}); err != nil {
 		return err
 	}
@@ -169,17 +272,31 @@ type rbacBindingUser struct {
 	Email    string
 }
 
-func getRbacBindingUser(ctx context.Context, tx *sql.Tx, userID int) (rbacBindingUser, error) {
+func getRbacBindingUserForUpdate(ctx context.Context, tx *sql.Tx, userID int) (rbacBindingUser, error) {
 	var user rbacBindingUser
 	if err := tx.QueryRowContext(ctx, `
 		SELECT username, email
 		FROM admin_users
 		WHERE id = $1
-		LIMIT 1
+		FOR UPDATE
 	`, userID).Scan(&user.Username, &user.Email); err != nil {
 		return rbacBindingUser{}, err
 	}
 	return user, nil
+}
+
+func bumpUserAuthVersionTx(ctx context.Context, tx *sql.Tx, userID int) (int64, error) {
+	var newAuthVersion int64
+	err := tx.QueryRowContext(ctx, `
+		UPDATE admin_users
+		SET auth_version = auth_version + 1, updated_at = NOW()
+		WHERE id = $1
+		RETURNING auth_version
+	`, userID).Scan(&newAuthVersion)
+	if err != nil {
+		return 0, err
+	}
+	return newAuthVersion, nil
 }
 
 func getRbacRoleIDByName(ctx context.Context, tx *sql.Tx, roleName string) (int, error) {

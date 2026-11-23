@@ -12,6 +12,14 @@ import (
 
 var ErrConfigNotFound = errors.New("admin config not found")
 var ErrConfigAlreadyExists = errors.New("admin config already exists")
+var ErrRetrievalModeCASRequired = errors.New("retrieval mode requires single-key CAS")
+
+const retrievalModeExclusionPredicate = "NOT (LOWER(BTRIM(c.category)) = 'retrieval' AND LOWER(BTRIM(c.key)) = 'mode')"
+
+func isRetrievalModeTarget(category string, key string) bool {
+	return strings.EqualFold(strings.TrimSpace(category), "retrieval") &&
+		strings.EqualFold(strings.TrimSpace(key), "mode")
+}
 
 type ConfigItem struct {
 	ID          int        `json:"id"`
@@ -74,7 +82,7 @@ func (c *Client) ListConfigs(ctx context.Context, query ConfigListQuery) (Config
 	page, pageSize := normalizeConfigPagination(query.Page, query.PageSize)
 	query.Page = page
 	query.PageSize = pageSize
-	where, args := buildConfigWhere(query)
+	where, args := buildListConfigsWhere(query)
 
 	var total int
 	if err := c.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM admin_configs c"+where, args...).Scan(&total); err != nil {
@@ -130,6 +138,9 @@ func (c *Client) GetConfigItem(ctx context.Context, category string, key string)
 	if category == "" || key == "" {
 		return ConfigItem{}, ErrConfigNotFound
 	}
+	if isRetrievalModeTarget(category, key) {
+		return ConfigItem{}, ErrRetrievalModeCASRequired
+	}
 	row := c.db.QueryRowContext(ctx, `
 		SELECT
 			id,
@@ -176,11 +187,19 @@ func (c *Client) GetConfigValueMap(ctx context.Context, category string) (map[st
 	if category == "" {
 		return map[string]string{}, nil
 	}
-	rows, err := c.db.QueryContext(ctx, `
+	querySQL := `
 		SELECT key, value
 		FROM admin_configs
 		WHERE category = $1
-	`, category)
+	`
+	if strings.EqualFold(category, "retrieval") {
+		querySQL = `
+			SELECT key, value
+			FROM admin_configs
+			WHERE category = $1 AND key <> 'mode'
+		`
+	}
+	rows, err := c.db.QueryContext(ctx, querySQL, category)
 	if err != nil {
 		return nil, fmt.Errorf("query admin config values failed: %w", err)
 	}
@@ -209,6 +228,9 @@ func (c *Client) CreateConfig(ctx context.Context, req ConfigMutationRequest) (C
 	req.Key = strings.TrimSpace(req.Key)
 	if req.Category == "" || req.Key == "" {
 		return ConfigItem{}, fmt.Errorf("config category and key are required")
+	}
+	if isRetrievalModeTarget(req.Category, req.Key) {
+		return ConfigItem{}, ErrRetrievalModeCASRequired
 	}
 	isSensitive := isSensitiveConfigKeyName(req.Key)
 	if req.IsSensitive != nil {
@@ -282,6 +304,9 @@ func (c *Client) UpdateConfig(ctx context.Context, req ConfigMutationRequest) (C
 	if req.Category == "" || req.Key == "" {
 		return ConfigItem{}, ErrConfigNotFound
 	}
+	if isRetrievalModeTarget(req.Category, req.Key) {
+		return ConfigItem{}, ErrRetrievalModeCASRequired
+	}
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ConfigItem{}, fmt.Errorf("begin config update transaction failed: %w", err)
@@ -348,6 +373,9 @@ func (c *Client) DeleteConfig(ctx context.Context, req ConfigMutationRequest) er
 	if req.Category == "" || req.Key == "" {
 		return ErrConfigNotFound
 	}
+	if isRetrievalModeTarget(req.Category, req.Key) {
+		return ErrRetrievalModeCASRequired
+	}
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin config delete transaction failed: %w", err)
@@ -379,6 +407,11 @@ func (c *Client) DeleteConfig(ctx context.Context, req ConfigMutationRequest) er
 func (c *Client) BatchUpdateConfigs(ctx context.Context, req ConfigBatchUpdateRequest) (int, error) {
 	if c == nil || c.db == nil {
 		return 0, errors.New("admin store is not initialized")
+	}
+	for _, item := range req.Items {
+		if isRetrievalModeTarget(item.Category, item.Key) {
+			return 0, ErrRetrievalModeCASRequired
+		}
 	}
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -467,6 +500,14 @@ func scanConfigItem(scanner configRowScanner) (ConfigItem, error) {
 	return item, nil
 }
 
+func buildListConfigsWhere(query ConfigListQuery) (string, []interface{}) {
+	where, args := buildConfigWhere(query)
+	if where == "" {
+		return " WHERE " + retrievalModeExclusionPredicate, args
+	}
+	return where + " AND " + retrievalModeExclusionPredicate, args
+}
+
 func buildConfigWhere(query ConfigListQuery) (string, []interface{}) {
 	clauses := []string{}
 	args := []interface{}{}
@@ -517,6 +558,9 @@ func isSensitiveConfigKeyName(key string) bool {
 }
 
 func createConfigInTransaction(ctx context.Context, tx *sql.Tx, req ConfigMutationRequest) (ConfigItem, error) {
+	if isRetrievalModeTarget(req.Category, req.Key) {
+		return ConfigItem{}, ErrRetrievalModeCASRequired
+	}
 	isSensitive := isSensitiveConfigKeyName(req.Key)
 	if req.IsSensitive != nil {
 		isSensitive = *req.IsSensitive
@@ -553,6 +597,9 @@ func createConfigInTransaction(ctx context.Context, tx *sql.Tx, req ConfigMutati
 }
 
 func upsertConfigInTransaction(ctx context.Context, tx *sql.Tx, req ConfigMutationRequest) (ConfigItem, error) {
+	if isRetrievalModeTarget(req.Category, req.Key) {
+		return ConfigItem{}, ErrRetrievalModeCASRequired
+	}
 	row := tx.QueryRowContext(ctx, `
 		INSERT INTO admin_configs (
 			category,

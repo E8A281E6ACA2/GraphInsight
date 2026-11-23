@@ -22,6 +22,7 @@ from ..schemas.qa_traces import (
     QATraceQuery,
 )
 from core import get_logger
+from core.redaction import redact_prompt_text, redact_structure, redact_text
 from services.runtime_config import get_ai_cost_runtime_config
 
 logger = get_logger()
@@ -62,11 +63,20 @@ def _safe_int(value: Any, default: int = 0) -> int:
 class QATraceService:
     def create_trace(self, db: Session, payload: QATraceCreate) -> Optional[QATraceItem]:
         try:
+            safe_q = payload.question if str(payload.question or "").startswith("[REDACTED_TEXT ") else redact_prompt_text(payload.question)
+            safe_ans = None
+            if payload.answer_preview:
+                safe_ans = (
+                    payload.answer_preview
+                    if str(payload.answer_preview).startswith("[REDACTED_TEXT ")
+                    else redact_prompt_text(payload.answer_preview)
+                )
+            safe_err = redact_text(payload.error_message) if payload.error_message else None
             row = AdminQATrace(
                 trace_id=payload.trace_id,
                 qa_type=payload.qa_type,
                 status=payload.status,
-                question=payload.question[:4000],
+                question=safe_q[:4000],
                 operator_id=payload.operator_id,
                 tenant_id=payload.tenant_id,
                 project_id=payload.project_id,
@@ -76,11 +86,11 @@ class QATraceService:
                 latency_ms=payload.latency_ms,
                 retrieval_count=payload.retrieval_count,
                 citation_count=payload.citation_count,
-                answer_preview=(payload.answer_preview or "")[:2000] if payload.answer_preview else None,
-                retrieval_snapshot=_to_json_text(payload.retrieval_snapshot),
-                generation_snapshot=_to_json_text(payload.generation_snapshot),
-                response_snapshot=_to_json_text(payload.response_snapshot),
-                error_message=(payload.error_message or "")[:2000] if payload.error_message else None,
+                answer_preview=safe_ans[:2000] if safe_ans else None,
+                retrieval_snapshot=_to_json_text(redact_structure(payload.retrieval_snapshot)),
+                generation_snapshot=_to_json_text(redact_structure(payload.generation_snapshot)),
+                response_snapshot=_to_json_text(redact_structure(payload.response_snapshot)),
+                error_message=safe_err[:2000] if safe_err else None,
             )
             db.add(row)
             db.commit()

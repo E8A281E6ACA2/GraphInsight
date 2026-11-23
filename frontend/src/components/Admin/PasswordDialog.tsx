@@ -1,7 +1,7 @@
 /**
  * 修改密码对话框
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -22,6 +22,7 @@ import {
   CheckCircle,
   Cancel,
 } from '@mui/icons-material';
+import { getAdminSessionEpoch } from '../../utils/adminAuth';
 import { profileApi } from '../../services/adminService';
 import { getErrorMessage } from '../../utils/errorMessage';
 import AdminLoadingButton from './AdminLoadingButton';
@@ -33,7 +34,16 @@ interface PasswordDialogProps {
 }
 
 const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSuccess }) => {
-  const [formData, setFormData] = useState({
+  const active = useRef(false);
+ const generation = useRef(0);
+ const pending = useRef(false);
+ useEffect(() => {
+ active.current = open;
+ generation.current +=1;
+ pending.current = false;
+ return () => { active.current = false; generation.current +=1; };
+ }, [open]);
+ const [formData, setFormData] = useState({
     old_password: '',
     new_password: '',
     confirm_password: '',
@@ -67,6 +77,10 @@ const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSucces
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+ if (!active.current || pending.current) return;
+ const id = generation.current;
+ const epoch = getAdminSessionEpoch();
+ const current = () => active.current && id === generation.current && epoch === getAdminSessionEpoch();
     setError('');
     setSuccess(false);
 
@@ -92,7 +106,8 @@ const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSucces
       return;
     }
 
-    setLoading(true);
+    pending.current = true;
+ setLoading(true);
 
     try {
       await profileApi.changePassword({
@@ -101,19 +116,23 @@ const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSucces
         confirm_password: formData.confirm_password,
       });
 
-      setSuccess(true);
-      setTimeout(() => {
-        onSuccess?.();
-        handleClose();
-      }, 1500);
-    } catch (err: unknown) {
-      setError(getErrorMessage(err, '修改密码失败'));
+      if (!current()) return;
+ setSuccess(true);
+ onSuccess?.();
+ handleClose(true);
+ } catch (err: unknown) {
+      if (current()) setError(getErrorMessage(err, '修改密码失败'));
     } finally {
-      setLoading(false);
+      if (current()) { pending.current = false; setLoading(false); }
     }
   };
 
-  const handleClose = () => {
+  const handleClose = (force = false) => {
+ if (pending.current && !force) return;
+ generation.current +=1;
+ active.current = false;
+ pending.current = false;
+ setLoading(false);
     setFormData({
       old_password: '',
       new_password: '',
@@ -125,7 +144,7 @@ const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSucces
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={() => handleClose()} maxWidth="sm" fullWidth>
       <DialogTitle>修改密码</DialogTitle>
       <DialogContent>
         {error && (
@@ -254,7 +273,7 @@ const PasswordDialog: React.FC<PasswordDialogProps> = ({ open, onClose, onSucces
         </form>
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose} disabled={loading}>
+        <Button onClick={() => handleClose()} disabled={loading}>
           取消
         </Button>
         <AdminLoadingButton

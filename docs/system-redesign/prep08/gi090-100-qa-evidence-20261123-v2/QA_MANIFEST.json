@@ -1,0 +1,136 @@
+{
+  "stage": "Stage 12 Step 12C V2 Independent QA Verification",
+  "work_orders": [
+    "GI-WO-090.01",
+    "GI-WO-090.02",
+    "GI-WO-090.03",
+    "GI-WO-100.01",
+    "GI-WO-100.02",
+    "GI-WO-100.03"
+  ],
+  "verdict": "PASS_BOUNDED_STAGE12_090_100_OPS_E2E",
+  "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+  "closed_blockers": [
+    "BLOCKER-12C-01",
+    "BLOCKER-12C-02"
+  ],
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi090-100-ops-e2e",
+  "base_worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi070-02-audit-trace",
+  "authoritative_inputs": {
+    "GI_WO_090_100_OPS_AND_E2E_CONTRACT_V3_20261123.md": {
+      "bytes": 51696,
+      "sha256": "cdf19012eb2ff8a9b03b4163df3805c9f89d46d913499bb123538abe2b77fd7f"
+    },
+    "GI_WO_090_100_OPS_AND_E2E_CONTRACT_REVIEW_V3_20261123.md": {
+      "bytes": 8867,
+      "sha256": "3d5aecc92e6f50f81c6181d81819031ed945a73c30f3e0027fc83d02f4fade28"
+    },
+    "GI090_100_OPS_AND_E2E_IMPLEMENTATION_DELIVERY_V2.md": {
+      "bytes": 9861,
+      "sha256": "2917863d92635bb03d96592fd117c50db12c273a725e593f36d936e975b4d1d3"
+    },
+    "GI100_B01_B08_LAYERED_DELIVERY_CONCLUSION_V2_20261123.md": {
+      "bytes": 6673,
+      "sha256": "0763e3abb1c8c0034875dfd84db6570eb3cbd47923087ed5b3b351acb2cde7ef"
+    },
+    "gi090-100-author-evidence-20261123-v2/MANIFEST.json": {
+      "bytes": 18290,
+      "sha256": "57dcbbe1bc1110478913afa2c42bd5d972b0b92f518d416ab32922a85d52b6c1"
+    }
+  },
+  "repaired_files_verified": {
+    "backend/services/read_snapshot.py": {
+      "bytes": 21528,
+      "sha256": "00986348832409ca5b0eb0cb548b589b9576dd3918247cabca87da9e76fb2ed7"
+    },
+    "backend/tests/check_read_gates_and_projection_unit.py": {
+      "bytes": 30348,
+      "sha256": "58606c646b5cbbebbce6a5c834cbb75f9076a5e225d1a545ccc63c203755c9c4"
+    },
+    "backend/tests/check_ops_and_e2e_unit.py": {
+      "bytes": 36134,
+      "sha256": "99636a386779d4a2e9994ae70bced4210015c0057574ea53a6dfb539af57a4d1"
+    }
+  },
+  "v1_immutable_artifacts": {
+    "GI090_100_OPS_AND_E2E_IMPLEMENTATION_DELIVERY.md": {
+      "bytes": 11831,
+      "sha256": "4babed629448ed23a4fe6a7d901108162a469bfafc93ef8dea1a8906a7abb646"
+    },
+    "GI100_B01_B08_LAYERED_DELIVERY_CONCLUSION_20261123.md": {
+      "bytes": 5708,
+      "sha256": "369aeffddfae7ba000fecf3aae18762de2ac80dba85662ce87ca6482ea3670a8"
+    },
+    "GI090_100_OPS_AND_E2E_INDEPENDENT_QA.md": {
+      "bytes": 11302,
+      "sha256": "13818cbd70fa175ef4f842e7f239a3ab34bccf55292221570109259698abf8e4"
+    },
+    "gi090-100-author-evidence-20261123/MANIFEST.json": {
+      "bytes": 16157,
+      "sha256": "e086a5223d172bf55e329a3b236414387c52c50619ff80b850c0b0946c5b5d2b"
+    },
+    "gi090-100-qa-evidence-20261123/QA_MANIFEST.json": {
+      "bytes": 2853,
+      "sha256": "ae19a09bff1d1c5b5670f101bad53d4f9b44d241401c65749c63b7f31ef3c4f8"
+    }
+  },
+  "evidence_files_count": 14,
+  "evidence_files": {
+    "integrity-verification.json": {
+      "bytes": 15228,
+      "sha256": "ad0549c5cb4ea01f0cd8d5e24dc0233430dc0e11ea61ec1529814ec46ac90eb8"
+    },
+    "qa-cleanup-proof.json": {
+      "bytes": 1626,
+      "sha256": "8c7d457e57ddf7aae9e582cd9a5df1962284d35664d4108c5610082790a2eb94"
+    },
+    "qa-frontend-offline-and-tsc.log": {
+      "bytes": 5549,
+      "sha256": "0c92f3cc44a29150cba62bfa1576debbb12533e647be9b601255cdddf08bf1e2"
+    },
+    "qa-go-gateway.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "qa-go-gateway.stdout": {
+      "bytes": 4490,
+      "sha256": "8a656a5cad45325a1dfb5e8ba0abbab3781d7546a3435c8f1161f4d710804066"
+    },
+    "qa-go-test-race-offline.log": {
+      "bytes": 653,
+      "sha256": "9c68b05ceea3e7bedf35e295cd5e10ccea07b0512725b5dc08acbc3e83fdffdf"
+    },
+    "qa-host-preflight.json": {
+      "bytes": 107,
+      "sha256": "2c760b1aaee438a30241396d460cf4c8734d2e14c8859d9008af509a6f1cff98"
+    },
+    "qa-l2-real-pg.log": {
+      "bytes": 4722,
+      "sha256": "077d112dc2e9ffb35dc4bb0e2250c57c7ec0a2d81461b8de317092151e468dd6"
+    },
+    "qa-live-stage12-probes.json": {
+      "bytes": 588,
+      "sha256": "32ddd1bf0f198b96d08e0984b73bbf5206d3f0727b71e26478f73470d757ac79"
+    },
+    "qa-pg16-migrations-and-constraints.log": {
+      "bytes": 27747,
+      "sha256": "24b51fbed594939be5465d8dd0f76a03712ff02b0874170f6d213f94ab5ac5d2"
+    },
+    "qa-pg16-ops-baseline.log": {
+      "bytes": 2580,
+      "sha256": "7321771d4cc0cf9f2068bf8af9f7f4cdcbbedd6146f3156b98c98d368a0ed572"
+    },
+    "qa-python-offline-units-and-smoke.log": {
+      "bytes": 43289,
+      "sha256": "952f316c34fe952cce16d5089bce3cac5e6c981126dfdfb2b08365fa2de5640a"
+    },
+    "qa-python-stage12-ast-selfcheck.log": {
+      "bytes": 58,
+      "sha256": "59b80db40503cc0f2ec42005210b15d2ae70320fa763583a9e5d6d9ddea69eeb"
+    },
+    "qa-python-unified-boundary-guards.log": {
+      "bytes": 79786,
+      "sha256": "c7769d962e0e73d0d2beefe4407dd95c42c32ccc570935635d1b63860f485e26"
+    }
+  }
+}

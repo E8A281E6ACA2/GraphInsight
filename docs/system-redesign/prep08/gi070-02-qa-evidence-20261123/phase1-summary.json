@@ -1,0 +1,10 @@
+{
+  "phase1_statuses": [
+    401,
+    401,
+    401
+  ],
+  "phase1_spill_lines_before_append": 3,
+  "phase1_total_valid_prepped": 108,
+  "torn_tail_appended": true
+}

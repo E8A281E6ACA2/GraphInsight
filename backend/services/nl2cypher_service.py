@@ -7,7 +7,7 @@ M4（契约 §16 M4 / §12.3）：
 - 仅允许受限只读查询：包含写关键字（CREATE/MERGE/DELETE/SET/DROP/LOAD/CALL 等）直接拒绝；
 - LRU 缓存键包含 kb 作用域，避免跨 KB 复用同一条生成结果。
 """
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import json
 import re
 from functools import lru_cache
@@ -62,6 +62,7 @@ class NL2CypherService:
         context: Optional[Dict] = None,
         *,
         kb_ids: List[str],
+        pre_llm_check: Optional[Any] = None,
     ) -> Dict:
         """
         将自然语言转换为 Cypher 查询（M4：kb_ids 必填，生成查询强制注入作用域）
@@ -105,6 +106,9 @@ class NL2CypherService:
             # 构建 prompt
             prompt = await self._build_prompt(natural_language, context)
 
+            if pre_llm_check is not None:
+                pre_llm_check()
+
             # 调用 LLM
             response = await self._call_llm(prompt)
 
@@ -133,6 +137,8 @@ class NL2CypherService:
                 ],
             }
         except Exception as e:
+            if type(e).__name__ == "DelegationVerificationError":
+                raise
             import traceback
             print(f"[ERROR] NL2Cypher conversion failed: {e}")
             traceback.print_exc()

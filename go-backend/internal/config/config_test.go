@@ -75,3 +75,80 @@ func TestLoadResolvesDocumentStoragePath(t *testing.T) {
 		t.Fatalf("expected absolute document fallback path, got %q", cfg.DocumentStorageFallbackPath)
 	}
 }
+
+func TestLoadDefaultsRetrievalModeGatesClosed(t *testing.T) {
+	t.Setenv("RETRIEVAL_MODE_READ_GATE_OPEN", "")
+	t.Setenv("RETRIEVAL_MODE_WRITE_GATE_OPEN", "")
+
+	cfg := Load()
+
+	if cfg.RetrievalModeReadGateOpen {
+		t.Fatalf("expected RetrievalModeReadGateOpen default false")
+	}
+	if cfg.RetrievalModeWriteGateOpen {
+		t.Fatalf("expected RetrievalModeWriteGateOpen default false")
+	}
+}
+
+func TestLoadDefaultsAuthVersionEnforceTrue(t *testing.T) {
+	t.Setenv("AUTH_VERSION_ENFORCE", "")
+	cfg := Load()
+	if !cfg.AuthVersionEnforce {
+		t.Fatalf("expected AuthVersionEnforce default true")
+	}
+
+	t.Setenv("AUTH_VERSION_ENFORCE", "false")
+	cfgDisabled := Load()
+	if cfgDisabled.AuthVersionEnforce {
+		t.Fatalf("expected AuthVersionEnforce=false when env is false")
+	}
+
+	if (Config{}).AuthVersionEnforce {
+		t.Fatalf("expected zero-value Config{}.AuthVersionEnforce == false")
+	}
+}
+
+func TestLoadDefaultsInternalAuthConfig(t *testing.T) {
+	for _, key := range []string{
+		"INTERNAL_AUTH_ENFORCE",
+		"INTERNAL_SERVICE_SECRET",
+		"INTERNAL_DELEGATION_TTL_SECONDS",
+		"INTERNAL_DELEGATION_MAX_TTL_SECONDS",
+		"INTERNAL_AUTH_CLOCK_SKEW_SECONDS",
+		"INTERNAL_CLOCK_SKEW_SECONDS",
+		"SYSTEM_GOVERNANCE_ENABLED",
+	} {
+		t.Setenv(key, "")
+	}
+
+	cfg := Load()
+	if !cfg.InternalAuthEnforce {
+		t.Fatalf("expected InternalAuthEnforce default true")
+	}
+	if !cfg.SystemGovernanceEnabled {
+		t.Fatalf("expected SystemGovernanceEnabled default true")
+	}
+	if cfg.InternalDelegationTTLSeconds != 30 {
+		t.Fatalf("expected InternalDelegationTTLSeconds=30, got %d", cfg.InternalDelegationTTLSeconds)
+	}
+	if cfg.InternalDelegationMaxTTLSeconds != 60 {
+		t.Fatalf("expected InternalDelegationMaxTTLSeconds=60, got %d", cfg.InternalDelegationMaxTTLSeconds)
+	}
+	if cfg.InternalClockSkewSeconds != 5 {
+		t.Fatalf("expected InternalClockSkewSeconds=5, got %d", cfg.InternalClockSkewSeconds)
+	}
+	if (Config{}).InternalAuthEnforce {
+		t.Fatalf("expected zero-value Config{}.InternalAuthEnforce == false")
+	}
+	if (Config{}).SystemGovernanceEnabled {
+		t.Fatalf("expected zero-value Config{}.SystemGovernanceEnabled == false")
+	}
+
+	t.Setenv("INTERNAL_DELEGATION_TTL_SECONDS", "999")
+	t.Setenv("INTERNAL_DELEGATION_MAX_TTL_SECONDS", "999")
+	t.Setenv("INTERNAL_AUTH_CLOCK_SKEW_SECONDS", "99")
+	bounded := Load()
+	if bounded.InternalDelegationTTLSeconds != 60 || bounded.InternalDelegationMaxTTLSeconds != 60 || bounded.InternalClockSkewSeconds != 10 {
+		t.Fatalf("expected clamped bounds (60,60,10), got (%d,%d,%d)", bounded.InternalDelegationTTLSeconds, bounded.InternalDelegationMaxTTLSeconds, bounded.InternalClockSkewSeconds)
+	}
+}

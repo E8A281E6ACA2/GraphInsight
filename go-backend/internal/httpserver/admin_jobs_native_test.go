@@ -395,3 +395,149 @@ func TestReindexChunksRouteRejectsInvalidTargetsBeforeStore(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicAndAdminBuildGraphRejectsExplicitEmptyDocIDsAndPreservesOmitted(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	buildMux := func(store *fakeAdminJobStore, path string) *http.ServeMux {
+		mux := http.NewServeMux()
+		wakeClient := newProxyClientForTest(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":{"accepted":true}}`))
+		})
+		cfg := config.Config{AppName: "GraphInsight Go API", Version: "test", RBACEnforceBusinessAPI: false, AdminSecretKey: "test-secret"}
+		combined := &fakeUnifiedGraphBuildStore{
+			fakeAdminUserStore:   &fakeAdminUserStore{},
+			fakeAdminConfigStore: &fakeAdminConfigStore{},
+			fakeAdminLogStore:    &fakeAdminLogStore{},
+			fakeAdminJobStore:    store,
+		}
+		if strings.HasPrefix(path, "/api/v1/admin/") {
+			registerAdminControlPlaneRoutesWithContext(mux, cfg, logger, nil, nil, newAPIMetrics(10), wakeClient, nil, newSoftKBGuardForTest(logger), store)
+		} else {
+			registerRoutes(mux, cfg, logger, nil, nil, wakeClient, nil, nil, nil, combined)
+		}
+		return mux
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+	}{
+		{"public empty array", "/api/graph/build?kb_id=kb-a", `{"doc_ids":[]}`},
+		{"public whitespace array", "/api/graph/build?kb_id=kb-a", `{"doc_ids":["  ","\t"]}`},
+		{"public null doc_ids", "/api/graph/build?kb_id=kb-a", `{"doc_ids":null}`},
+		{"admin empty array", "/api/v1/admin/jobs/build-graph", `{"kb_id":"kb-a","payload":{"doc_ids":[]}}`},
+		{"admin whitespace array", "/api/v1/admin/jobs/build-graph", `{"kb_id":"kb-a","payload":{"doc_ids":[" "]}}`},
+		{"admin null doc_ids", "/api/v1/admin/jobs/build-graph", `{"kb_id":"kb-a","payload":{"doc_ids":null}}`},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &fakeAdminJobStore{createResult: adminstore.JobItem{ID: 1, JobType: "build_graph"}}
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+newAdminAuthRequestToken(t))
+			rec := httptest.NewRecorder()
+			buildMux(store, tc.path).ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d body=%s", rec.Code, rec.Body.String())
+			}
+			resp := decodeAdminJobResponse(t, rec)
+			data, ok := resp.Data.(map[string]interface{})
+			if !ok {
+				t.Fatalf("expected map data, got %#v", resp.Data)
+			}
+			if data["error_code"] != "INVALID_BODY" {
+				t.Fatalf("expected INVALID_BODY, got %#v", data["error_code"])
+			}
+			if data["detail"] != "EMPTY_DOC_IDS_NOT_ALLOWED" {
+				t.Fatalf("expected detail EMPTY_DOC_IDS_NOT_ALLOWED, got %#v", data["detail"])
+			}
+			if store.createReq.JobType != "" {
+				t.Fatalf("CreateJob must NOT be invoked on empty doc_ids, got %q", store.createReq.JobType)
+			}
+		})
+	}
+
+	// Omitted doc_ids preserves omission (does not inject empty doc_ids array)
+	omittedStore := &fakeAdminJobStore{createResult: adminstore.JobItem{ID: 81, JobType: "build_graph", Status: "pending", CreatedAt: time.Now().UTC()}}
+	omittedReq := httptest.NewRequest(http.MethodPost, "/api/graph/build?kb_id=kb-a", strings.NewReader(`{"force":false}`))
+	omittedReq.Header.Set("Content-Type", "application/json")
+	omittedRec := httptest.NewRecorder()
+	buildMux(omittedStore, "/api/graph/build").ServeHTTP(omittedRec, omittedReq)
+	if omittedRec.Code != http.StatusOK {
+		t.Fatalf("omitted doc_ids expected 200, got %d body=%s", omittedRec.Code, omittedRec.Body.String())
+	}
+	if _, hasKey := omittedStore.createReq.Payload["doc_ids"]; hasKey {
+		t.Fatalf("omitted doc_ids must NOT inject doc_ids key into payload, got %#v", omittedStore.createReq.Payload["doc_ids"])
+	}
+
+	// Deduplicates doc_ids preserving order
+	dedupStore := &fakeAdminJobStore{createResult: adminstore.JobItem{ID: 82, JobType: "build_graph", Status: "pending", CreatedAt: time.Now().UTC()}}
+	dedupReq := httptest.NewRequest(http.MethodPost, "/api/graph/build?kb_id=kb-a", strings.NewReader(`{"doc_ids":["doc-b"," doc-a ","doc-b"]}`))
+	dedupReq.Header.Set("Content-Type", "application/json")
+	dedupRec := httptest.NewRecorder()
+	buildMux(dedupStore, "/api/graph/build").ServeHTTP(dedupRec, dedupReq)
+	if dedupRec.Code != http.StatusOK {
+		t.Fatalf("dedup expected 200, got %d body=%s", dedupRec.Code, dedupRec.Body.String())
+	}
+	gotDocs, _ := dedupStore.createReq.Payload["doc_ids"].([]string)
+	if len(gotDocs) != 2 || gotDocs[0] != "doc-b" || gotDocs[1] != "doc-a" {
+		t.Fatalf("expected deduplicated [doc-b doc-a], got %#v", gotDocs)
+	}
+}
+
+func TestAdminJobRetryAndCancelForwardTargetDocIDs(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := &fakeAdminJobStore{
+		retryResult:  adminstore.JobItem{ID: 91, JobType: "build_graph", Status: "pending", CreatedAt: time.Now().UTC()},
+		cancelResult: adminstore.JobItem{ID: 91, JobType: "build_graph", Status: "cancelled", CreatedAt: time.Now().UTC()},
+	}
+	mux := http.NewServeMux()
+	wakeClient := newProxyClientForTest(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"message":"ok","data":{"accepted":true}}`))
+	})
+	registerAdminControlPlaneRoutesWithContext(mux, config.Config{RBACEnforceBusinessAPI: false, AdminSecretKey: "test-secret"}, logger, nil, nil, newAPIMetrics(10), wakeClient, nil, newSoftKBGuardForTest(logger), store)
+
+	rReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/91:retry", strings.NewReader(`{"target_doc_ids":["doc-b","doc-a"," doc-b "]}`))
+	rReq.Header.Set("Content-Type", "application/json")
+	rReq.Header.Set("Authorization", "Bearer "+newAdminAuthRequestToken(t))
+	rRec := httptest.NewRecorder()
+	mux.ServeHTTP(rRec, rReq)
+	if rRec.Code != http.StatusOK {
+		t.Fatalf("retry expected 200, got %d body=%s", rRec.Code, rRec.Body.String())
+	}
+	if len(store.retryReq.TargetDocIDs) != 2 || store.retryReq.TargetDocIDs[0] != "doc-b" || store.retryReq.TargetDocIDs[1] != "doc-a" {
+		t.Fatalf("expected TargetDocIDs forwarded cleanly, got %#v", store.retryReq.TargetDocIDs)
+	}
+
+	cReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/91:cancel", strings.NewReader(`{"target_doc_ids":["doc-c"]}`))
+	cReq.Header.Set("Content-Type", "application/json")
+	cReq.Header.Set("Authorization", "Bearer "+newAdminAuthRequestToken(t))
+	cRec := httptest.NewRecorder()
+	mux.ServeHTTP(cRec, cReq)
+	if cRec.Code != http.StatusOK {
+		t.Fatalf("cancel expected 200, got %d body=%s", cRec.Code, cRec.Body.String())
+	}
+	if len(store.cancelReq.TargetDocIDs) != 1 || store.cancelReq.TargetDocIDs[0] != "doc-c" {
+		t.Fatalf("expected cancel TargetDocIDs=[doc-c], got %#v", store.cancelReq.TargetDocIDs)
+	}
+
+	// Empty body remains valid
+	cEmptyReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/91:cancel", nil)
+	cEmptyReq.Header.Set("Authorization", "Bearer "+newAdminAuthRequestToken(t))
+	cEmptyRec := httptest.NewRecorder()
+	mux.ServeHTTP(cEmptyRec, cEmptyReq)
+	if cEmptyRec.Code != http.StatusOK {
+		t.Fatalf("empty body cancel expected 200, got %d body=%s", cEmptyRec.Code, cEmptyRec.Body.String())
+	}
+	if store.cancelReq.TargetDocIDs != nil {
+		t.Fatalf("expected nil TargetDocIDs on empty body, got %#v", store.cancelReq.TargetDocIDs)
+	}
+}

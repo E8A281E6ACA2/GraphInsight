@@ -23,8 +23,8 @@ def main() -> int:
     entity_calls: list[str | None] = []
     relation_calls: list[str | None] = []
 
-    with patch("services.document_graph_service.llm_entity_extractor.extract") as entity_extract, patch(
-        "services.document_graph_service.llm_relation_extractor.extract"
+    with patch("services.llm_entity_extractor.llm_entity_extractor.extract") as entity_extract, patch(
+        "services.llm_relation_extractor.llm_relation_extractor.extract"
     ) as relation_extract:
         entity_extract.side_effect = (
             lambda text, reasoning_profile=None, document_profile=None: entity_calls.append(reasoning_profile)

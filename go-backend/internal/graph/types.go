@@ -114,3 +114,91 @@ type DocumentGraphStats struct {
 	OrphanEntities int64 `json:"orphan_entities"`
 	Entities       int64 `json:"entities,omitempty"`
 }
+
+// SnapshotSourceAllowance checks whether (kbID, docID, generation) is authorized by the active ReadSnapshot.
+type SnapshotSourceAllowance interface {
+	AllowsSource(kbID string, docID string, generation int64) bool
+}
+
+// SourceFact captures per-source attribution metadata for §P4 shared-entity projection.
+type SourceFact struct {
+	KBID         string                 `json:"kb_id"`
+	DocumentID   string                 `json:"document_id"`
+	Generation   int64                  `json:"generation"`
+	SourceFactID string                 `json:"source_fact_id"`
+	Name         string                 `json:"name,omitempty"`
+	Type         string                 `json:"type,omitempty"`
+	Summary      string                 `json:"summary,omitempty"`
+	Description  string                 `json:"description,omitempty"`
+	Labels       []string               `json:"labels,omitempty"`
+	Tags         []string               `json:"tags,omitempty"`
+	Aliases      []string               `json:"aliases,omitempty"`
+	Properties   map[string]interface{} `json:"properties,omitempty"`
+}
+
+// ReadableSourceRef identifies a surviving source fact in deterministic order.
+type ReadableSourceRef struct {
+	KBID         string `json:"kb_id"`
+	DocumentID   string `json:"document_id"`
+	Generation   int64  `json:"generation"`
+	SourceFactID string `json:"source_fact_id"`
+}
+
+// AttributedEntity is a raw graph entity with per-source facts plus untrusted global fields.
+type AttributedEntity struct {
+	ID            string                 `json:"id"`
+	KBID          string                 `json:"kb_id"`
+	GlobalName    string                 `json:"global_name,omitempty"`
+	GlobalType    string                 `json:"global_type,omitempty"`
+	GlobalSummary string                 `json:"global_summary,omitempty"`
+	GlobalLabels  []string               `json:"global_labels,omitempty"`
+	Properties    map[string]interface{} `json:"properties,omitempty"`
+	SourceFacts   []SourceFact           `json:"source_facts"`
+}
+
+// AttributedRelation is a raw graph relation with per-source facts plus untrusted global fields.
+type AttributedRelation struct {
+	ID            string                 `json:"id"`
+	Source        string                 `json:"source"`
+	Target        string                 `json:"target"`
+	KBID          string                 `json:"kb_id"`
+	Type          string                 `json:"type,omitempty"`
+	GlobalSummary string                 `json:"global_summary,omitempty"`
+	Properties    map[string]interface{} `json:"properties,omitempty"`
+	SourceFacts   []SourceFact           `json:"source_facts"`
+}
+
+// AttributedGraphSubgraph is the raw subgraph payload returned by attributedGraphReadService.
+type AttributedGraphSubgraph struct {
+	Entities    []AttributedEntity   `json:"entities"`
+	Relations   []AttributedRelation `json:"relations"`
+	SampleQuery string               `json:"sampleQuery,omitempty"`
+}
+
+// ProjectedEntity represents an entity strictly derived from snapshot-readable SourceFacts.
+type ProjectedEntity struct {
+	ID              string                 `json:"id"`
+	KBID            string                 `json:"kb_id"`
+	Name            string                 `json:"name"`
+	Type            string                 `json:"type"`
+	Summary         string                 `json:"summary"`
+	Labels          []string               `json:"labels"`
+	Tags            []string               `json:"tags"`
+	Aliases         []string               `json:"aliases"`
+	Properties      map[string]interface{} `json:"properties"`
+	ReadableSources []ReadableSourceRef    `json:"readable_sources"`
+	SourceCount     int                    `json:"source_count"`
+}
+
+// ProjectedRelation represents a relation strictly derived from snapshot-readable SourceFacts.
+type ProjectedRelation struct {
+	ID              string                 `json:"id"`
+	Source          string                 `json:"source"`
+	Target          string                 `json:"target"`
+	KBID            string                 `json:"kb_id"`
+	Type            string                 `json:"type"`
+	Description     string                 `json:"description"`
+	Properties      map[string]interface{} `json:"properties"`
+	ReadableSources []ReadableSourceRef    `json:"readable_sources"`
+	SourceCount     int                    `json:"source_count"`
+}

@@ -1,7 +1,7 @@
 /**
  * 管理系统登录页
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   CardContent,
@@ -16,7 +16,7 @@ import { authApi } from '../../services/adminService';
 import AdminAuthLayout from '../../components/Admin/AdminAuthLayout';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
 import { getErrorMessage } from '../../utils/errorMessage';
-import { getPreferredAdminHome } from '../../utils/adminAuth';
+import { getAdminSessionEpoch, getPreferredAdminHome } from '../../utils/adminAuth';
 
 const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -25,19 +25,28 @@ const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const pending = useRef(false);
+ const mounted = useRef(false);
+ useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+ const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+ if (pending.current || !email.trim() || !password.trim()) return;
+ pending.current = true;
+ const epoch = getAdminSessionEpoch();
     setError('');
     setLoading(true);
 
     try {
-      await authApi.login({ username: email, password });
+      await authApi.login({ username: email, password }, () => mounted.current);
+ if (!mounted.current) return;
       navigate(getPreferredAdminHome());
     } catch (err: unknown) {
-      console.error('登录失败:', err);
+      if (!mounted.current || epoch !== getAdminSessionEpoch()) return;
       setError(getErrorMessage(err, '登录失败，请检查邮箱和密码'));
     } finally {
-      setLoading(false);
+      pending.current = false;
+ if (mounted.current) setLoading(false);
     }
   };
 

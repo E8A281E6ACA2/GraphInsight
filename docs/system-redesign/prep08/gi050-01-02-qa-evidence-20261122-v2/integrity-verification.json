@@ -1,0 +1,711 @@
+{
+  "top_docs": {
+    "contract_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_01_02_JOB_FENCING_AND_RECOVERY_CONTRACT_V2_20261122.md",
+      "bytes": 31706,
+      "expected_bytes": 31706,
+      "sha256": "9c7923fcf1166370de5018ded8c4d6943eb31ad38b7f0b5be22436d9466282c9",
+      "expected_sha256": "9c7923fcf1166370de5018ded8c4d6943eb31ad38b7f0b5be22436d9466282c9",
+      "ok": true
+    },
+    "contract_review_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_01_02_JOB_FENCING_CONTRACT_REVIEW_V2_20261122.md",
+      "bytes": 11540,
+      "expected_bytes": 11540,
+      "sha256": "24299f21c3ec36cd78b4329e750051b6cc6817ec712a2638bf4d69e6f0a9d4ad",
+      "expected_sha256": "24299f21c3ec36cd78b4329e750051b6cc6817ec712a2638bf4d69e6f0a9d4ad",
+      "ok": true
+    },
+    "author_delivery_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI050_01_02_JOB_FENCING_IMPLEMENTATION_DELIVERY.md",
+      "bytes": 7711,
+      "expected_bytes": 7711,
+      "sha256": "8325bf3aee291829900fca27764fdf5e3315248dc4ec0cd1fbced13d5cc7d755",
+      "expected_sha256": "8325bf3aee291829900fca27764fdf5e3315248dc4ec0cd1fbced13d5cc7d755",
+      "ok": true
+    },
+    "author_manifest_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122/MANIFEST.json",
+      "bytes": 13821,
+      "expected_bytes": 13821,
+      "sha256": "f793518a97d87ee5f800b8d00dbe2d2c956ffb085c4f6df1cbc97692063dec08",
+      "expected_sha256": "f793518a97d87ee5f800b8d00dbe2d2c956ffb085c4f6df1cbc97692063dec08",
+      "ok": true
+    },
+    "author_delivery_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI050_01_02_JOB_FENCING_IMPLEMENTATION_DELIVERY_V2.md",
+      "bytes": 4325,
+      "expected_bytes": 4325,
+      "sha256": "ccf3981a2364bbddc31b433d73b0345f546c624d6d952281aa332b7226f68e37",
+      "expected_sha256": "ccf3981a2364bbddc31b433d73b0345f546c624d6d952281aa332b7226f68e37",
+      "ok": true
+    },
+    "author_manifest_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/MANIFEST.json",
+      "bytes": 12922,
+      "expected_bytes": 12922,
+      "sha256": "654c45d804a325b98cc045ca42f87dd8e7f52e95a56b1c9ce51a6a8c59b245d0",
+      "expected_sha256": "654c45d804a325b98cc045ca42f87dd8e7f52e95a56b1c9ce51a6a8c59b245d0",
+      "ok": true
+    },
+    "qa_report_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI050_01_02_JOB_FENCING_INDEPENDENT_QA.md",
+      "bytes": 15852,
+      "expected_bytes": 15852,
+      "sha256": "8c10025415bb3550a75bd19314e3cd23118d088fa9afe2a5b244bc8849978263",
+      "expected_sha256": "8c10025415bb3550a75bd19314e3cd23118d088fa9afe2a5b244bc8849978263",
+      "ok": true
+    },
+    "qa_manifest_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-qa-evidence-20261122/QA_MANIFEST.json",
+      "bytes": 2315,
+      "expected_bytes": 2315,
+      "sha256": "c930119e032c0cd1f1514a63bb9035f0c05367443ba2791bdef4f3ff89e64d65",
+      "expected_sha256": "c930119e032c0cd1f1514a63bb9035f0c05367443ba2791bdef4f3ff89e64d65",
+      "ok": true
+    }
+  },
+  "v1_qa_files_preserved": [
+    {
+      "filename": "integrity-verification.json",
+      "bytes": 18778,
+      "sha256": "9aefb468ea3317c8f19400caa4bf659890a6b9da2190041343eedd8951c1f75c",
+      "ok": true
+    },
+    {
+      "filename": "qa-cleanup-proof.json",
+      "bytes": 500,
+      "sha256": "11bd4daacfd0c60d8ed960699a574d27a08e25141652a44fbfd476c7c60374ca",
+      "ok": true
+    },
+    {
+      "filename": "qa-frontend-offline-and-tsc.log",
+      "bytes": 4849,
+      "sha256": "ac2afa898bfc3ec4d823d4ccad5aa59d8edf14399e2a8eb475a6989e02fc6993",
+      "ok": true
+    },
+    {
+      "filename": "qa-go-gateway.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ok": true
+    },
+    {
+      "filename": "qa-go-gateway.stdout",
+      "bytes": 10621,
+      "sha256": "2866cc89949a7e95780ba0c7f93d726f55e50480313a2b1f71fe4a07d9be6655",
+      "ok": true
+    },
+    {
+      "filename": "qa-go-test-race-offline.log",
+      "bytes": 193898,
+      "sha256": "327354164350adec01153c0e2c39c074bbb8708989b2b8d9a5ee2dc47b908de0",
+      "ok": true
+    },
+    {
+      "filename": "qa-host-preflight.json",
+      "bytes": 95,
+      "sha256": "d95b185ef34ab0b534102055cbe4b6c1d9d5bc87f03df570a015ab6c34c586b5",
+      "ok": true
+    },
+    {
+      "filename": "qa-l2-real-pg-all5.log",
+      "bytes": 2632,
+      "sha256": "fc7e8710048a7bf83d2fce3f7067f145c20d505dda5065f539c15d6191396734",
+      "ok": true
+    },
+    {
+      "filename": "qa-live-job-fencing-probes.json",
+      "bytes": 2762,
+      "sha256": "94d9c96fdd0b28e1d1f58839f387407b3992522cc66fa7556d715aa935516622",
+      "ok": true
+    },
+    {
+      "filename": "qa-main-head-migration-cleanup-guard.log",
+      "bytes": 1506,
+      "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8",
+      "ok": true
+    },
+    {
+      "filename": "qa-pg16-migrations-cycle.log",
+      "bytes": 23418,
+      "sha256": "dcbab7c173d757c88cd77e1a728c654b8bb8fc388aaa45e4c87cc1ac28342ba2",
+      "ok": true
+    },
+    {
+      "filename": "qa-python-offline-units-and-smoke.log",
+      "bytes": 35538,
+      "sha256": "bc25b20ee8927d0ad63a1d50c61091f74226b6babe1779663d6e654951c8e8ea",
+      "ok": true
+    },
+    {
+      "filename": "qa-python-stage7-ast-selfcheck.log",
+      "bytes": 91,
+      "sha256": "4b943ceaec8bc7a5245ed0fb919f330e3bd1d2290bb082832d5c7b59bc176dee",
+      "ok": true
+    },
+    {
+      "filename": "qa-python-unified-boundary-guards.log",
+      "bytes": 77298,
+      "sha256": "535007e616b1ccc79fd41e1cd6e5cfc1ffd4598f55cb22d0aa6f584abe6da298",
+      "ok": true
+    },
+    {
+      "filename": "qa-runtime-config-boundary-comparison.log",
+      "bytes": 1004,
+      "sha256": "5fefef8ad3af1585c8b30cafd89e92d4b2f6e8710b060a811c7b2bfaa206e1da",
+      "ok": true
+    }
+  ],
+  "v1_manifest_entry_checks": [
+    {
+      "tag": "contract",
+      "bytes": 31706,
+      "sha256": "9c7923fcf1166370de5018ded8c4d6943eb31ad38b7f0b5be22436d9466282c9",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "contract_review",
+      "bytes": 11540,
+      "sha256": "24299f21c3ec36cd78b4329e750051b6cc6817ec712a2638bf4d69e6f0a9d4ad",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[0]",
+      "bytes": 18033,
+      "sha256": "f2c85e8e67fb2993192c18b7502bea8b7569353a736934752a369920508e8ced",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[1]",
+      "bytes": 11571,
+      "sha256": "34db8166e8abf2097c7f7574c47f4a63350b8d0ea79afdd8b96e5df116ed5986",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[2]",
+      "bytes": 3149,
+      "sha256": "9650324a7da84c74be0969f07e919ce8ff5d1467dbed9ae600a31ac48e088eba",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[3]",
+      "bytes": 120865,
+      "sha256": "a5b0071e4c5cedf206534511b435da553b0d620649d8b7f0fa68485d84e471e2",
+      "status": "repaired_v2_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[4]",
+      "bytes": 18655,
+      "sha256": "de4b4b954ebe750942530a7a548621ffa32d763ce32f5c99ee2ed8e527d0d294",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[5]",
+      "bytes": 9502,
+      "sha256": "24f83c8c0237bd95e8ae4201b166b0bd6fd4b67846180b55e2423b71f0c11178",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[6]",
+      "bytes": 10027,
+      "sha256": "e5613f3f823b3bf4c4f6c789b5654bedc5e026d5e1c6043cd41dd3920623b885",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[7]",
+      "bytes": 2930,
+      "sha256": "c88754f61972c5d819b8467723cab4e8745c0677864b75c873fa3c757e51fd25",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[8]",
+      "bytes": 24000,
+      "sha256": "0a84e2d1663e188955cf8f94495424caff505f9c485a73809c0d5c575aab6463",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[9]",
+      "bytes": 48167,
+      "sha256": "1ebb7f8431403bce53d6e3a1c61d313593aaeab55fb80ace7adb73fc46eb4153",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[10]",
+      "bytes": 7761,
+      "sha256": "9a36f0fd54ced9d126f00b232550aea74d0a9563b954d4acfcf7171b34779f1f",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[11]",
+      "bytes": 16792,
+      "sha256": "1cfd0aeab44045331cd83c986df181716ad0d65f265b4c1c1a268472896cf75f",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[12]",
+      "bytes": 44860,
+      "sha256": "d1800b363ce385883ac606b2528330df26e866102ab95aeb5cce07b757d74a87",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[13]",
+      "bytes": 25932,
+      "sha256": "d5ec570875e18cb545fd112c3d044e561e263d46f83404ff96465333b3dfb5cc",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[14]",
+      "bytes": 15887,
+      "sha256": "30914ad37b05a6ed2ac7d48e399f797c756f2fe52ac83a2187d2f334dbad9b9b",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "wt7_stage7_files[15]",
+      "bytes": 15917,
+      "sha256": "e8d785ef2167b30ce9443064697a620333c7b4e691b57f8267dad10ca0635107",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[0]",
+      "bytes": 9411,
+      "sha256": "f027034292bfea91c3ea9aa3aa0c9c33c93f23b0545393b9d981bd730d4a9959",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[1]",
+      "bytes": 94,
+      "sha256": "dd4b0f7eb531fdfdafdc2a8ffc57e2d0cc1b900cfeaeabe6df1ad14d933eadba",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[2]",
+      "bytes": 4273,
+      "sha256": "683c8cbaf11a78c8099c30a3ed3028f1d27f942295578fe59d229d3dfb1af29b",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[3]",
+      "bytes": 757,
+      "sha256": "4936993a535480563c3b303f903eb37b398094ac4ab433c6cc5827943aea6612",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[4]",
+      "bytes": 2047,
+      "sha256": "5bc761342a8902c70e54caf6e18a47a31a8b35be2250c6674f365fad68599366",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[5]",
+      "bytes": 2702,
+      "sha256": "5cb7ce011ed2315cd0b129eb278ad295f094f60be45f7fb751e3ee8e41f2d766",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[6]",
+      "bytes": 3443,
+      "sha256": "e97db2af396791d96b9cecc45180a0ac5d81c41d6309397eda1a9b422c3ddc4d",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[7]",
+      "bytes": 5344,
+      "sha256": "a7fa13f1fdfcb2b2a125226880eb5506822319083f4d29f9b80a13cd01fdc674",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[8]",
+      "bytes": 32832,
+      "sha256": "d87f7872a3821ecd0a9deb2851652f77b46afe9d61b6d88f2f396750be082640",
+      "status": "unchanged_v1_matched",
+      "ok": true
+    }
+  ],
+  "v2_manifest_entry_checks": [
+    {
+      "tag": "repaired_file",
+      "rel": "backend/admin/services/job_service.py",
+      "bytes": 120865,
+      "expected_bytes": 120865,
+      "sha256": "a5b0071e4c5cedf206534511b435da553b0d620649d8b7f0fa68485d84e471e2",
+      "expected_sha256": "a5b0071e4c5cedf206534511b435da553b0d620649d8b7f0fa68485d84e471e2",
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[0]",
+      "rel": "backend/admin/models.py",
+      "bytes": 18033,
+      "sha256": "f2c85e8e67fb2993192c18b7502bea8b7569353a736934752a369920508e8ced",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[1]",
+      "rel": "backend/admin/migrate_job_fencing_epoch.py",
+      "bytes": 11571,
+      "sha256": "34db8166e8abf2097c7f7574c47f4a63350b8d0ea79afdd8b96e5df116ed5986",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[2]",
+      "rel": "backend/admin/schemas/jobs.py",
+      "bytes": 3149,
+      "sha256": "9650324a7da84c74be0969f07e919ce8ff5d1467dbed9ae600a31ac48e088eba",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[3]",
+      "rel": "backend/services/reindex_queue.py",
+      "bytes": 18655,
+      "sha256": "de4b4b954ebe750942530a7a548621ffa32d763ce32f5c99ee2ed8e527d0d294",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[4]",
+      "rel": "backend/tests/check_job_worker_unit.py",
+      "bytes": 9502,
+      "sha256": "24f83c8c0237bd95e8ae4201b166b0bd6fd4b67846180b55e2423b71f0c11178",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[5]",
+      "rel": "backend/tests/check_migrate_job_fencing_epoch_rollback_unit.py",
+      "bytes": 10027,
+      "sha256": "e5613f3f823b3bf4c4f6c789b5654bedc5e026d5e1c6043cd41dd3920623b885",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[6]",
+      "rel": "backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 2930,
+      "sha256": "c88754f61972c5d819b8467723cab4e8745c0677864b75c873fa3c757e51fd25",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[7]",
+      "rel": "backend/tests/check_job_fencing_unit.py",
+      "bytes": 24000,
+      "sha256": "0a84e2d1663e188955cf8f94495424caff505f9c485a73809c0d5c575aab6463",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[8]",
+      "rel": "go-backend/internal/adminstore/jobs.go",
+      "bytes": 48167,
+      "sha256": "1ebb7f8431403bce53d6e3a1c61d313593aaeab55fb80ace7adb73fc46eb4153",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[9]",
+      "rel": "go-backend/internal/adminstore/jobs_test.go",
+      "bytes": 7761,
+      "sha256": "9a36f0fd54ced9d126f00b232550aea74d0a9563b954d4acfcf7171b34779f1f",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[10]",
+      "rel": "go-backend/internal/adminstore/reindex_queue.go",
+      "bytes": 16792,
+      "sha256": "1cfd0aeab44045331cd83c986df181716ad0d65f265b4c1c1a268472896cf75f",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[11]",
+      "rel": "go-backend/internal/httpserver/admin_jobs_native.go",
+      "bytes": 44860,
+      "sha256": "d1800b363ce385883ac606b2528330df26e866102ab95aeb5cce07b757d74a87",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[12]",
+      "rel": "go-backend/internal/httpserver/admin_jobs_native_test.go",
+      "bytes": 25932,
+      "sha256": "d5ec570875e18cb545fd112c3d044e561e263d46f83404ff96465333b3dfb5cc",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[13]",
+      "rel": "go-backend/internal/httpserver/internal_delegation_l2_pg_test.go",
+      "bytes": 15887,
+      "sha256": "30914ad37b05a6ed2ac7d48e399f797c756f2fe52ac83a2187d2f334dbad9b9b",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "unchanged_other_15[14]",
+      "rel": "go-backend/internal/httpserver/job_fencing_l2_realpg_test.go",
+      "bytes": 15917,
+      "sha256": "e8d785ef2167b30ce9443064697a620333c7b4e691b57f8267dad10ca0635107",
+      "matches_v1": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[0]",
+      "rel": "go-backend/internal/adminstore/config_offline_reader.go",
+      "bytes": 17689,
+      "sha256_wt6": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "sha256_wt7": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[1]",
+      "rel": "go-backend/internal/adminstore/config_authz_facts.go",
+      "bytes": 10492,
+      "sha256_wt6": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "sha256_wt7": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[2]",
+      "rel": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "bytes": 8600,
+      "sha256_wt6": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "sha256_wt7": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[3]",
+      "rel": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "bytes": 3321,
+      "sha256_wt6": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "sha256_wt7": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[4]",
+      "rel": "go-backend/internal/adminstore/client_test.go",
+      "bytes": 16501,
+      "sha256_wt6": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "sha256_wt7": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[5]",
+      "rel": "frontend/tests/identity-client-offline.test.cjs",
+      "bytes": 9995,
+      "sha256_wt6": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "sha256_wt7": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[6]",
+      "rel": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "bytes": 14470,
+      "sha256_wt6": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "sha256_wt7": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[7]",
+      "rel": "go-backend/internal/adminstore/configs.go",
+      "bytes": 18326,
+      "sha256_wt6": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "sha256_wt7": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[8]",
+      "rel": "go-backend/internal/adminstore/rbac_seed.go",
+      "bytes": 5919,
+      "sha256_wt6": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "sha256_wt7": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[0]",
+      "filename": "v2_ast_selfcheck.log",
+      "bytes": 87,
+      "expected_bytes": 87,
+      "sha256": "cdb299474cfc26d1f095881def5fdac27b4f7b09c7eb4360e95853f665018b79",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[1]",
+      "filename": "v2_go_offline_race.log",
+      "bytes": 756,
+      "expected_bytes": 756,
+      "sha256": "5f262208e244118d65e2dcb33cdae90970b1733a2606f4f6a8a69498b20ead4e",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[2]",
+      "filename": "v2_hygiene_and_parity.log",
+      "bytes": 2725,
+      "expected_bytes": 2725,
+      "sha256": "85393d001aa310c7b51801a2bf07aeea8c254e888953a14cb1f22127da6870e0",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[3]",
+      "filename": "v2_l2_realpg_5suites.log",
+      "bytes": 2701,
+      "expected_bytes": 2701,
+      "sha256": "e4ef9555b27b8060adb60af2408e64cb7af2bbb96aebdb24e16744947bbd2380",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[4]",
+      "filename": "v2_python_offline_suite.log",
+      "bytes": 31065,
+      "expected_bytes": 31065,
+      "sha256": "6fa7084bbb5083f98200269af7d7e280b7b8286232236ba9dc2ca14afecc9ea8",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[5]",
+      "filename": "v2_runtime_config_boundary.log",
+      "bytes": 145,
+      "expected_bytes": 145,
+      "sha256": "9251fcd358b63c1fdf5d5d1227e528dcb30ce2dde2bcf4709aa7d0fa6f5e066c",
+      "ok": true
+    },
+    {
+      "tag": "v2_evidence_logs[6]",
+      "filename": "v2_unified_boundary_guards.log",
+      "bytes": 76575,
+      "expected_bytes": 76575,
+      "sha256": "6662d815e66cedb2f9d813d30d72b3a5460df69190ab47f1555d1451b859de3e",
+      "ok": true
+    }
+  ],
+  "v2_manifest_entry_count": 32,
+  "wt7_vs_wt6_changed_files": [
+    "backend/admin/migrate_job_fencing_epoch.py",
+    "backend/admin/models.py",
+    "backend/admin/schemas/jobs.py",
+    "backend/admin/services/job_service.py",
+    "backend/services/reindex_queue.py",
+    "backend/tests/check_job_fencing_unit.py",
+    "backend/tests/check_job_worker_unit.py",
+    "backend/tests/check_migrate_job_fencing_epoch_rollback_unit.py",
+    "backend/tests/run_migration_rollback_smoke.py",
+    "go-backend/internal/adminstore/jobs.go",
+    "go-backend/internal/adminstore/jobs_test.go",
+    "go-backend/internal/adminstore/reindex_queue.go",
+    "go-backend/internal/httpserver/admin_jobs_native.go",
+    "go-backend/internal/httpserver/admin_jobs_native_test.go",
+    "go-backend/internal/httpserver/internal_delegation_l2_pg_test.go",
+    "go-backend/internal/httpserver/job_fencing_l2_realpg_test.go"
+  ],
+  "wt7_vs_wt6_delta_matches_16": true,
+  "frozen_files_verification": [
+    {
+      "path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "bytes": 17689,
+      "sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "bytes": 10492,
+      "sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "bytes": 8600,
+      "sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "bytes": 3321,
+      "sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/client_test.go",
+      "bytes": 16501,
+      "sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/configs.go",
+      "bytes": 18326,
+      "sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/rbac_seed.go",
+      "bytes": 5919,
+      "sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "bytes": 14470,
+      "sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "identical_to_wt6": true,
+      "ok": true
+    },
+    {
+      "path": "frontend/tests/identity-client-offline.test.cjs",
+      "bytes": 9995,
+      "sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "identical_to_wt6": true,
+      "ok": true
+    }
+  ],
+  "git_isolation": {
+    "wt7_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt7_status_count": 107,
+    "wt6_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt6_status_count": 98,
+    "wt5_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt5_status_count": 88,
+    "wt4_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt4_status_count": 52,
+    "wt3_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt3_status_count": 38,
+    "main_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "main_code_dirs_status": ""
+  },
+  "failures": [],
+  "ok": true
+}

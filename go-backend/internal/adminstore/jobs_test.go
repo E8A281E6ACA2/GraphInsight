@@ -197,6 +197,10 @@ func (f *populatedJobScanner) Scan(dest ...interface{}) error {
 		switch ptr := d.(type) {
 		case *int:
 			*ptr = 1
+		case *int64:
+			*ptr = 1
+		case *bool:
+			*ptr = false
 		case *string:
 			*ptr = "reindex_chunks"
 		case *sql.NullString:

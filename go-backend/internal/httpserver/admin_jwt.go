@@ -1,22 +1,40 @@
 package httpserver
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+
+	"graphinsight/go-backend/internal/adminstore"
 )
 
 var errAdminJWTInvalid = errors.New("invalid admin jwt")
 var errAdminJWTExpired = errors.New("expired admin jwt")
 
 type adminJWTClaims struct {
-	Subject   string
-	ExpiresAt time.Time
+	Subject        string
+	ExpiresAt      time.Time
+	UID            int64
+	HasUID         bool
+	AuthVersion    int64
+	HasAuthVersion bool
+}
+
+func (c adminJWTClaims) authVersionCheck(enforce bool) adminstore.AuthVersionCheck {
+	return adminstore.AuthVersionCheck{
+		Enforce:        enforce,
+		HasUID:         c.HasUID,
+		UID:            c.UID,
+		HasAuthVersion: c.HasAuthVersion,
+		AuthVersion:    c.AuthVersion,
+	}
 }
 
 type adminJWTVerifier struct {
@@ -31,16 +49,8 @@ func newAdminJWTVerifier(secret string) adminJWTVerifier {
 	}
 }
 
-func issueAdminJWT(subject string, secret string, expiresAt time.Time) (string, error) {
-	subject = strings.TrimSpace(subject)
-	if subject == "" {
-		return "", errAdminJWTInvalid
-	}
+func signAdminJWTPayload(payload map[string]interface{}, secret string) (string, error) {
 	header := map[string]string{"alg": "HS256", "typ": "JWT"}
-	payload := map[string]interface{}{
-		"sub": subject,
-		"exp": expiresAt.Unix(),
-	}
 	headerBytes, err := json.Marshal(header)
 	if err != nil {
 		return "", err
@@ -56,6 +66,50 @@ func issueAdminJWT(subject string, secret string, expiresAt time.Time) (string, 
 	_, _ = mac.Write([]byte(signingInput))
 	signaturePart := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	return signingInput + "." + signaturePart, nil
+}
+
+func issueAdminJWT(subject string, secret string, expiresAt time.Time) (string, error) {
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return "", errAdminJWTInvalid
+	}
+	return signAdminJWTPayload(map[string]interface{}{
+		"sub": subject,
+		"exp": expiresAt.Unix(),
+	}, secret)
+}
+
+func issueAdminJWTWithAuthVersion(subject string, userID int64, authVersion int64, secret string, expiresAt time.Time) (string, error) {
+	subject = strings.TrimSpace(subject)
+	if subject == "" || userID < 1 || authVersion < 1 {
+		return "", errAdminJWTInvalid
+	}
+	return signAdminJWTPayload(map[string]interface{}{
+		"sub": subject,
+		"uid": userID,
+		"av":  authVersion,
+		"exp": expiresAt.Unix(),
+	}, secret)
+}
+
+func parseStrictPositiveInt64Claim(raw json.RawMessage, field string) (int64, bool, error) {
+	if len(raw) == 0 {
+		return 0, false, nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0, false, fmt.Errorf("%w: empty %s", errAdminJWTInvalid, field)
+	}
+	for _, ch := range trimmed {
+		if ch < '0' || ch > '9' {
+			return 0, false, fmt.Errorf("%w: non-integer %s", errAdminJWTInvalid, field)
+		}
+	}
+	val, err := strconv.ParseInt(string(trimmed), 10, 64)
+	if err != nil || val < 1 {
+		return 0, false, fmt.Errorf("%w: invalid %s", errAdminJWTInvalid, field)
+	}
+	return val, true, nil
 }
 
 func (v adminJWTVerifier) verify(token string) (adminJWTClaims, error) {
@@ -96,15 +150,27 @@ func (v adminJWTVerifier) verify(token string) (adminJWTClaims, error) {
 		return adminJWTClaims{}, fmt.Errorf("%w: decode payload", errAdminJWTInvalid)
 	}
 	var payload struct {
-		Subject string      `json:"sub"`
-		Exp     interface{} `json:"exp"`
+		Subject     string          `json:"sub"`
+		Exp         interface{}     `json:"exp"`
+		UID         json.RawMessage `json:"uid"`
+		AuthVersion json.RawMessage `json:"av"`
 	}
-	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(payloadBytes))
+	dec.UseNumber()
+	if err := dec.Decode(&payload); err != nil {
 		return adminJWTClaims{}, fmt.Errorf("%w: parse payload", errAdminJWTInvalid)
 	}
 	subject := strings.TrimSpace(payload.Subject)
 	if subject == "" {
 		return adminJWTClaims{}, fmt.Errorf("%w: missing sub", errAdminJWTInvalid)
+	}
+	uid, hasUID, err := parseStrictPositiveInt64Claim(payload.UID, "uid")
+	if err != nil {
+		return adminJWTClaims{}, err
+	}
+	authVersion, hasAuthVersion, err := parseStrictPositiveInt64Claim(payload.AuthVersion, "av")
+	if err != nil {
+		return adminJWTClaims{}, err
 	}
 	expiresAt, err := parseJWTNumericDate(payload.Exp)
 	if err != nil {
@@ -119,8 +185,12 @@ func (v adminJWTVerifier) verify(token string) (adminJWTClaims, error) {
 	}
 
 	return adminJWTClaims{
-		Subject:   subject,
-		ExpiresAt: expiresAt,
+		Subject:        subject,
+		ExpiresAt:      expiresAt,
+		UID:            uid,
+		HasUID:         hasUID,
+		AuthVersion:    authVersion,
+		HasAuthVersion: hasAuthVersion,
 	}, nil
 }
 

@@ -24,6 +24,44 @@ if _env_override:
 _BASE_DIR = Path(__file__).resolve().parent
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    norm = raw.strip().lower()
+    if norm in {"1", "true", "yes", "on"}:
+        return True
+    if norm in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _clamp_int(raw: str | None, *, default: int, min_value: int, max_value: int) -> int:
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        parsed = int(str(raw).strip())
+    except ValueError:
+        return default
+    return max(min_value, min(max_value, parsed))
+
+
+def _resolve_verify_timeout_seconds() -> float:
+    raw_sec = os.getenv("INTERNAL_AUTH_VERIFY_TIMEOUT_SECONDS", "").strip()
+    if raw_sec:
+        try:
+            return max(0.1, min(10.0, float(raw_sec)))
+        except ValueError:
+            pass
+    raw_ms = os.getenv("INTERNAL_VERIFY_TIMEOUT_MS", "").strip()
+    if raw_ms:
+        try:
+            return max(0.1, min(10.0, float(raw_ms) / 1000.0))
+        except ValueError:
+            pass
+    return 1.5
+
+
 def _resolve_path(value: str, base_dir: Path) -> str:
     if not value:
         return str(base_dir)
@@ -159,6 +197,27 @@ class Settings:
         self.nl2cypher_enabled = os.getenv("NL2CYPHER_ENABLED", "true").lower() == "true"
         self.nl2cypher_cache_size = int(os.getenv("NL2CYPHER_CACHE_SIZE", "100"))
         self.nl2cypher_max_limit = int(os.getenv("NL2CYPHER_MAX_LIMIT", "100"))
+
+        # GI-WO-040.03: Go <-> Python internal delegation & service identity
+        self.admin_secret_key = os.getenv("ADMIN_SECRET_KEY", "your-secret-key-change-in-production")
+        self.internal_auth_enforce = _env_bool("INTERNAL_AUTH_ENFORCE", True)
+        self.internal_service_secret = os.getenv("INTERNAL_SERVICE_SECRET", "").strip()
+        self.internal_delegation_max_ttl_seconds = _clamp_int(
+            os.getenv("INTERNAL_DELEGATION_MAX_TTL_SECONDS") or os.getenv("INTERNAL_DELEGATION_TTL_SECONDS"),
+            default=60,
+            min_value=1,
+            max_value=60,
+        )
+        self.internal_auth_clock_skew_seconds = _clamp_int(
+            os.getenv("INTERNAL_AUTH_CLOCK_SKEW_SECONDS") or os.getenv("INTERNAL_CLOCK_SKEW_SECONDS"),
+            default=5,
+            min_value=0,
+            max_value=10,
+        )
+        self.go_internal_verify_url = os.getenv("GO_INTERNAL_VERIFY_URL", "").strip()
+        self.internal_auth_require_live_verify = _env_bool("INTERNAL_AUTH_REQUIRE_LIVE_VERIFY", True)
+        self.internal_auth_verify_timeout_seconds = _resolve_verify_timeout_seconds()
+        self.system_governance_enabled = _env_bool("SYSTEM_GOVERNANCE_ENABLED", True)
 
 
 @lru_cache()

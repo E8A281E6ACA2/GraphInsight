@@ -1,0 +1,33 @@
+{"time":"2026-11-23T03:27:37.755761853+08:00","level":"WARN","msg":"neo4j init failed, query endpoint will return 503","error":"verify neo4j connectivity failed: ConnectivityError: dial tcp 127.0.0.1:47373: connect: connection refused"}
+{"time":"2026-11-23T03:27:37.793735812+08:00","level":"INFO","msg":"go api starting","addr":"127.0.0.1:53789","service":"GraphInsight Go API","version":"0.1.0"}
+{"time":"2026-11-23T03:27:37.835108967+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37664"}
+{"time":"2026-11-23T03:27:37.933487409+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37674"}
+{"time":"2026-11-23T03:27:41.421418613+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":25,"remote_addr":"127.0.0.1:37684"}
+{"time":"2026-11-23T03:27:41.429233485+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":200,"duration_ms":6,"remote_addr":"127.0.0.1:37688"}
+{"time":"2026-11-23T03:27:41.435688668+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":409,"duration_ms":5,"remote_addr":"127.0.0.1:37690"}
+{"time":"2026-11-23T03:27:41.442536806+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":5,"remote_addr":"127.0.0.1:37706"}
+{"time":"2026-11-23T03:27:41.447418739+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":200,"duration_ms":4,"remote_addr":"127.0.0.1:37716"}
+{"time":"2026-11-23T03:27:41.451076809+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:37726"}
+{"time":"2026-11-23T03:27:41.454781109+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":401,"duration_ms":0,"remote_addr":"127.0.0.1:37738"}
+{"time":"2026-11-23T03:27:41.460055937+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":4,"remote_addr":"127.0.0.1:37742"}
+{"time":"2026-11-23T03:27:41.464660315+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":3,"remote_addr":"127.0.0.1:37752"}
+{"time":"2026-11-23T03:27:41.523549501+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":401,"duration_ms":1,"remote_addr":"127.0.0.1:37764"}
+{"time":"2026-11-23T03:27:41.526203586+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":400,"duration_ms":1,"remote_addr":"127.0.0.1:37772"}
+{"time":"2026-11-23T03:27:41.528338196+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":400,"duration_ms":1,"remote_addr":"127.0.0.1:37774"}
+{"time":"2026-11-23T03:27:41.531598384+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":403,"duration_ms":2,"remote_addr":"127.0.0.1:37784"}
+{"time":"2026-11-23T03:27:41.534259532+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-does-not-exist/events","status":404,"duration_ms":1,"remote_addr":"127.0.0.1:37798"}
+{"time":"2026-11-23T03:27:41.541900198+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":400,"duration_ms":6,"remote_addr":"127.0.0.1:37802"}
+{"time":"2026-11-23T03:27:41.75432938+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":200,"duration_ms":211,"remote_addr":"127.0.0.1:37816"}
+{"time":"2026-11-23T03:27:41.762773201+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":410,"duration_ms":4,"remote_addr":"127.0.0.1:37830"}
+{"time":"2026-11-23T03:27:41.768968482+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-1ebcd180e8c22d26eafb42c56e7195c0/events","status":410,"duration_ms":3,"remote_addr":"127.0.0.1:37838"}
+{"time":"2026-11-23T03:27:41.77375912+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":3,"remote_addr":"127.0.0.1:37848"}
+{"time":"2026-11-23T03:27:41.780041493+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-810156532ab7561ccc79ce168bb7a937/events","status":500,"duration_ms":4,"remote_addr":"127.0.0.1:37864"}
+{"time":"2026-11-23T03:27:41.784328697+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":3,"remote_addr":"127.0.0.1:37870"}
+{"time":"2026-11-23T03:27:41.898867877+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":6,"remote_addr":"127.0.0.1:37884"}
+{"time":"2026-11-23T03:27:41.909506529+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":7,"remote_addr":"127.0.0.1:37898"}
+{"time":"2026-11-23T03:27:42.115045414+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-3809c9c99131c7beded89315bff9a923/events","status":200,"duration_ms":168,"remote_addr":"127.0.0.1:37900"}
+{"time":"2026-11-23T03:27:42.123012878+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations","status":201,"duration_ms":3,"remote_addr":"127.0.0.1:37914"}
+{"time":"2026-11-23T03:27:42.148256256+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/docqa/generations/gen-3809c9c99131c7beded89315bff9a923:cancel","status":401,"duration_ms":1,"remote_addr":"127.0.0.1:37928"}
+{"time":"2026-11-23T03:27:42.152760361+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/docqa/generations/gen-5709d7d37b3ed907fd2b0ab9ffd552fd/events","status":401,"duration_ms":1,"remote_addr":"127.0.0.1:37942"}
+{"time":"2026-11-23T03:27:44.254239591+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-23T03:27:44.254359789+08:00","level":"INFO","msg":"go api shutting down"}

@@ -1,0 +1,76 @@
+{
+  "stage": "Stage 12 (GI-WO-090.01..03, GI-WO-100.01..03)",
+  "verdict": "FAIL_STAGE12_090_100_OPS_E2E",
+  "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+  "report_file": {
+    "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI090_100_OPS_AND_E2E_INDEPENDENT_QA.md",
+    "bytes": 11302,
+    "sha256": "13818cbd70fa175ef4f842e7f239a3ab34bccf55292221570109259698abf8e4"
+  },
+  "evidence_files": {
+    "integrity-verification.json": {
+      "bytes": 26092,
+      "sha256": "e29499e2b864100f19920fe2e2dc805716b6ef097bad0c25980fbaa52bccfca4"
+    },
+    "qa-cleanup-proof.json": {
+      "bytes": 186,
+      "sha256": "c72d8c1c2214941415faefab401774eec69e29aaaf0f477a19db2b025b494da4"
+    },
+    "qa-frontend-offline-and-tsc.log": {
+      "bytes": 5757,
+      "sha256": "79599d2be732b29b28fafaac56d94455613af6acef282b5e7d817c3d8b4f7ed0"
+    },
+    "qa-go-gateway.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "qa-go-gateway.stdout": {
+      "bytes": 14669,
+      "sha256": "7649e2b496a3bddb844c34926d3f25ec548e788875024b430cf966e78ecdecdc"
+    },
+    "qa-go-test-httpserver-l2-realpg.log": {
+      "bytes": 4507,
+      "sha256": "a82948a9b7af4e11c4896c5aac9d8b08999d89d279e95a191b699bc111548506"
+    },
+    "qa-go-test-race-offline.log": {
+      "bytes": 200813,
+      "sha256": "4a1135cb9b457dcaf12c7a96737ef843f41374cad5c9081a2d929fd1e008826f"
+    },
+    "qa-host-preflight.json": {
+      "bytes": 106,
+      "sha256": "c9b99ec784c6d77d3fee9160a352f36e617c51e9abd5539838213e35dc02519d"
+    },
+    "qa-l2-real-pg-all12.log": {
+      "bytes": 3375,
+      "sha256": "65dfd92c671ebd897b53bd81381ad64d3ff2f9662db3ef74f753734727e5a0ff"
+    },
+    "qa-live-stage12-probes.json": {
+      "bytes": 3762,
+      "sha256": "e1b91e1c91728fb35f115357331011b7b26e01f85c2fb17d70e01e419081e58a"
+    },
+    "qa-main-head-migration-cleanup-direct.log": {
+      "bytes": 1506,
+      "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+    },
+    "qa-pg16-migrations-and-constraints.log": {
+      "bytes": 36991,
+      "sha256": "a80e2c22b50feb83927e34aa4c7c9763d813aee032913eb0744c3a07a3286606"
+    },
+    "qa-python-offline-units-and-smoke.log": {
+      "bytes": 28907,
+      "sha256": "d5abe2786f77d16bff48a1e0326366fba584e1f28a194f4df61e9056e9124bba"
+    },
+    "qa-python-stage12-ast-selfcheck.log": {
+      "bytes": 64,
+      "sha256": "e9f7b2f8cce39ba779f26f8ec32227c02eeaf8b567b4a0373796a8d261f56fb6"
+    },
+    "qa-python-unified-boundary-guards.log": {
+      "bytes": 76470,
+      "sha256": "c65566a228365e1c6640de75454494202f0000db07a7d73d3bcce06b82a2529c"
+    },
+    "qa-wt12-migration-cleanup-direct.log": {
+      "bytes": 1650,
+      "sha256": "2498db07656ed41d90d3e59192562981d62df3c313be2ba9db6fc3c9d7a59e1d"
+    }
+  }
+}

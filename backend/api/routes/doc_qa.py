@@ -11,7 +11,9 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from api.internal_delegation import DelegationVerificationError, delegation_error_response, verify_delegation_live
 from core import error_response, get_logger, success_response
+from core.redaction import redact_prompt_text
 from core.exceptions import KnowledgeScopeError
 from core.observability import get_qa_observability
 from services.doc_qa_service import doc_qa_service
@@ -127,7 +129,7 @@ def _build_citations(result: Dict[str, Any]) -> List[CitationItem]:
                 )
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("构造引用摘要失败", context={"error": str(exc), "item": item})
+            logger.warning("构造引用摘要失败", context={"error": str(exc), "doc_id": item.get("doc_id") if isinstance(item, dict) else None})
     return citations
 
 
@@ -140,6 +142,13 @@ def handle_doc_qa(
     scope: SearchTarget,
 ) -> Dict[str, Any]:
     started_at = time.perf_counter()
+    pre_llm_check = lambda: verify_delegation_live(
+        request,
+        checkpoint="pre_llm",
+        kb_ids=scope.kb_ids,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+    )
     try:
         result = doc_qa_service.answer(
             payload.question,
@@ -148,6 +157,7 @@ def handle_doc_qa(
             conversation_history=[item.model_dump() for item in payload.conversation_history],
             kb_ids=scope.kb_ids,
             document_ids=scope.document_ids,
+            pre_llm_check=pre_llm_check,
         )
         if isinstance(result.get("trace"), dict):
             generation = result["trace"].setdefault("generation", {})
@@ -156,7 +166,7 @@ def handle_doc_qa(
         response = DocQAResponse(answer=result.get("answer", ""), citations=citations)
         logger.info(
             "文档问答请求",
-            context={"question": payload.question, "citations": len(citations), "kb_ids": scope.kb_ids},
+            context={"question_summary": redact_prompt_text(payload.question), "citations": len(citations), "kb_ids": scope.kb_ids},
         )
         qa_metrics.record_qa(
             qa_type="docqa",
@@ -176,6 +186,31 @@ def handle_doc_qa(
             scope=scope,
         )
         return success_response(data=response.model_dump(), message="ok")
+    except DelegationVerificationError as exc:
+        logger.warning(
+            "文档问答委托校验被拒绝",
+            context={"error_code": exc.error_code, "kb_ids": scope.kb_ids},
+        )
+        qa_metrics.record_qa(
+            qa_type="docqa",
+            success=False,
+            citation_count=0,
+            duration_ms=round((time.perf_counter() - started_at) * 1000, 3),
+            error=exc.error_code,
+        )
+        record_qa_trace(
+            db,
+            request=request,
+            operator_id=operator_id,
+            qa_type="docqa",
+            question=payload.question,
+            top_k=payload.top_k,
+            started_at=started_at,
+            status="failed",
+            error=exc.error_code,
+            scope=scope,
+        )
+        return delegation_error_response(exc)
     except KnowledgeScopeError as exc:
         logger.warning(
             "文档问答作用域被拒绝",
@@ -239,6 +274,13 @@ def handle_deep_research(
     scope: SearchTarget,
 ) -> Dict[str, Any]:
     started_at = time.perf_counter()
+    pre_llm_check = lambda: verify_delegation_live(
+        request,
+        checkpoint="pre_llm",
+        kb_ids=scope.kb_ids,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+    )
     try:
         result = doc_qa_service.deep_research(
             payload.question,
@@ -247,6 +289,7 @@ def handle_deep_research(
             reasoning_profile=payload.reasoning_profile,
             kb_ids=scope.kb_ids,
             document_ids=scope.document_ids,
+            pre_llm_check=pre_llm_check,
         )
         if isinstance(result.get("trace"), dict):
             generation = result["trace"].setdefault("generation", {})
@@ -265,7 +308,7 @@ def handle_deep_research(
         logger.info(
             "文档深度调研请求",
             context={
-                "question": payload.question,
+                "question_summary": redact_prompt_text(payload.question),
                 "sub_questions": len(response.sub_questions),
                 "citations": len(citations),
                 "kb_ids": scope.kb_ids,
@@ -319,6 +362,31 @@ def handle_deep_research(
             error_code=exc.error_code,
             details=exc.details,
         )
+    except DelegationVerificationError as exc:
+        logger.warning(
+            "深度调研委托校验被拒绝",
+            context={"error_code": exc.error_code, "kb_ids": scope.kb_ids},
+        )
+        qa_metrics.record_qa(
+            qa_type="deep_research",
+            success=False,
+            citation_count=0,
+            duration_ms=round((time.perf_counter() - started_at) * 1000, 3),
+            error=exc.error_code,
+        )
+        record_qa_trace(
+            db,
+            request=request,
+            operator_id=operator_id,
+            qa_type="deep_research",
+            question=payload.question,
+            top_k=payload.top_k,
+            started_at=started_at,
+            status="failed",
+            error=exc.error_code,
+            scope=scope,
+        )
+        return delegation_error_response(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error("文档深度调研失败", context={"error": str(exc)})
         qa_metrics.record_qa(
@@ -344,8 +412,11 @@ def handle_deep_research(
 
 
 def handle_doc_qa_health(*, probe_llm: bool = False, request: Request | None = None, internal: bool = False):
+    pre_llm_check = None
+    if internal and probe_llm and request is not None:
+        pre_llm_check = lambda: verify_delegation_live(request, checkpoint="pre_llm")
     try:
-        result = doc_qa_service.diagnose(probe_llm=probe_llm)
+        result = doc_qa_service.diagnose(probe_llm=probe_llm, pre_llm_check=pre_llm_check)
         status_value = _docqa_health_status(result)
         result["status"] = status_value
         result["checks"] = {
@@ -363,6 +434,8 @@ def handle_doc_qa_health(*, probe_llm: bool = False, request: Request | None = N
             },
         )
         return success_response(data=result, message=status_value)
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     except Exception as exc:  # noqa: BLE001
         logger.error(
             "内部文档问答健康检查失败" if internal else "文档问答健康检查失败",

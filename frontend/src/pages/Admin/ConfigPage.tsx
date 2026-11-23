@@ -39,7 +39,19 @@ import {
 	} from '@mui/icons-material';
 import { useSearchParams } from 'react-router-dom';
 import { configApi } from '../../services/adminService';
-import type { ConfigItem, ConfigCategory, ConnectionTestResult, ModelCatalogItem } from '../../types/admin';
+import {
+  createRetrievalModeController,
+  initialRetrievalModeState,
+  type RetrievalModeState,
+} from '../../services/retrievalMode';
+import type {
+  ConfigItem,
+  ConfigCategory,
+  ConnectionTestResult,
+  ModelCatalogItem,
+  RetrievalModeValue,
+} from '../../types/admin';
+import { getAdminSessionEpoch, getAdminToken, useAdminSessionEpoch } from '../../utils/adminAuth';
 import AdminLayout from '../../components/Admin/AdminLayout';
 import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
@@ -84,7 +96,6 @@ interface FormValues {
   ai_service_max_tokens: string;
   ai_service_temperature: string;
   // Retrieval / Embedding / Vector Store
-  retrieval_mode: string;
   retrieval_rrf_k: string;
   retrieval_candidate_multiplier: string;
   retrieval_graph_enabled: string;
@@ -145,7 +156,6 @@ const AI_SERVICE_FIELD_CONFIGS: Array<{ field: keyof FormValues; key: string }> 
 ];
 
 const RETRIEVAL_FIELD_CONFIGS: Array<{ field: keyof FormValues; category: ConfigCategory; key: string }> = [
-  { field: 'retrieval_mode', category: 'retrieval', key: 'mode' },
   { field: 'retrieval_rrf_k', category: 'retrieval', key: 'rrf_k' },
   { field: 'retrieval_candidate_multiplier', category: 'retrieval', key: 'candidate_multiplier' },
   { field: 'retrieval_graph_enabled', category: 'retrieval', key: 'graph_enabled' },
@@ -244,7 +254,6 @@ const buildFormValuesFromConfigs = (configs: Record<ConfigCategory, Record<strin
     ai_service_graph_extract_complex_reasoning_profile: configs.ai_service?.graph_extract_complex_reasoning_profile?.value || 'balanced',
     ai_service_max_tokens: configs.ai_service?.max_tokens?.value || '',
     ai_service_temperature: configs.ai_service?.temperature?.value || '',
-    retrieval_mode: configs.retrieval?.mode?.value || 'keyword',
     retrieval_rrf_k: configs.retrieval?.rrf_k?.value || '60',
     retrieval_candidate_multiplier: configs.retrieval?.candidate_multiplier?.value || '6',
     retrieval_graph_enabled: configs.retrieval?.graph_enabled?.value || 'true',
@@ -315,6 +324,18 @@ const ConfigPage: React.FC = () => {
   const [testingVectorStore, setTestingVectorStore] = useState(false);
   const [vectorStoreTestResult, setVectorStoreTestResult] = useState<ConnectionTestResult | null>(null);
   const [testingDocumentParser, setTestingDocumentParser] = useState(false);
+  const adminSessionEpoch = useAdminSessionEpoch();
+  const [retrievalModeState, setRetrievalModeState] = useState<RetrievalModeState>(() => initialRetrievalModeState());
+  const [discardUnknownDialogOpen, setDiscardUnknownDialogOpen] = useState(false);
+  const retrievalModeControllerRef = useRef<ReturnType<typeof createRetrievalModeController> | null>(null);
+  if (!retrievalModeControllerRef.current) {
+    retrievalModeControllerRef.current = createRetrievalModeController({
+      api: configApi,
+      getSessionEpoch: getAdminSessionEpoch,
+      getToken: getAdminToken,
+      onChange: (nextState) => setRetrievalModeState(nextState),
+    });
+  }
   
   // 使用受控表单值，避免刷新时重置
   const [formValues, setFormValues] = useState<FormValues>({
@@ -333,7 +354,6 @@ const ConfigPage: React.FC = () => {
     ai_service_graph_extract_complex_reasoning_profile: 'balanced',
     ai_service_max_tokens: '',
     ai_service_temperature: '',
-    retrieval_mode: 'keyword',
     retrieval_rrf_k: '60',
     retrieval_candidate_multiplier: '6',
     retrieval_graph_enabled: 'true',
@@ -404,6 +424,19 @@ const ConfigPage: React.FC = () => {
 
   useEffect(() => {
     loadConfigs();
+  }, []);
+
+  useEffect(() => {
+    const controller = retrievalModeControllerRef.current;
+    if (!controller) return;
+    controller.syncSession();
+    void controller.load();
+  }, [adminSessionEpoch]);
+
+  useEffect(() => {
+    return () => {
+      retrievalModeControllerRef.current?.dispose();
+    };
   }, []);
 
   useEffect(() => {
@@ -546,7 +579,6 @@ const ConfigPage: React.FC = () => {
         ai_service_graph_extract_complex_reasoning_profile: { category: 'ai_service' as ConfigCategory, key: 'graph_extract_complex_reasoning_profile' },
         ai_service_max_tokens: { category: 'ai_service' as ConfigCategory, key: 'max_tokens' },
         ai_service_temperature: { category: 'ai_service' as ConfigCategory, key: 'temperature' },
-        retrieval_mode: { category: 'retrieval', key: 'mode' },
         retrieval_rrf_k: { category: 'retrieval', key: 'rrf_k' },
         retrieval_candidate_multiplier: { category: 'retrieval', key: 'candidate_multiplier' },
         retrieval_graph_enabled: { category: 'retrieval', key: 'graph_enabled' },
@@ -643,7 +675,7 @@ const ConfigPage: React.FC = () => {
       setFormValues(buildFormValuesFromConfigs(configs));
     }
     setDirtyFields(new Set());
-    setMessage('已重置所有未保存的更改');
+    setMessage('已重置其他配置的未保存更改；检索模式独立保存');
   };
 
   const handleTest = async (type: 'neo4j' | 'ai_service') => {
@@ -1079,7 +1111,7 @@ const ConfigPage: React.FC = () => {
                       id: 'retrieval-strategy',
                       title: '检索策略',
                       icon: <ManageSearchOutlined fontSize="small" />,
-                      summary: `${formValues.retrieval_mode} · 图谱扩展 ${formValues.retrieval_graph_enabled === 'true' ? '开' : '关'}`,
+                      summary: `${retrievalModeState.authoritative ? retrievalModeState.authoritative.value : '待独立加载'} · 图谱扩展 ${formValues.retrieval_graph_enabled === 'true' ? '开' : '关'}`,
                     },
                     {
                       id: 'embedding-vector-store',
@@ -1421,21 +1453,160 @@ const ConfigPage: React.FC = () => {
                     </Stack>
                   </Stack>
                   <Box id="embedding-vector-store" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 2, scrollMarginTop: 120 }}>
-                    <TextField
-                      fullWidth
-                      select
-                      label="检索模式"
-                      SelectProps={{ native: true }}
-                      value={formValues.retrieval_mode}
-                      onChange={(e) => handleFormChange('retrieval_mode', e.target.value)}
-                      onBlur={() => handleSaveField('retrieval', 'mode', 'retrieval_mode')}
-                      helperText="keyword 保持旧全文检索；hybrid 同时使用全文和向量；graph_hybrid 再加入图谱扩展"
+                    <Box
+                      id="retrieval-mode-independent-cas"
+                      sx={(theme) => ({
+                        gridColumn: { xs: 'span 1', md: 'span 2' },
+                        p: 2,
+                        border: `1px solid ${theme.palette.divider}`,
+                        borderRadius: 1.5,
+                        bgcolor: theme.palette.background.default,
+                        display: 'grid',
+                        gap: 1.5,
+                      })}
                     >
-                      <option value="keyword">keyword</option>
-                      <option value="vector">vector</option>
-                      <option value="hybrid">hybrid</option>
-                      <option value="graph_hybrid">graph_hybrid</option>
-                    </TextField>
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }}>
+                        <Stack spacing={0.25}>
+                          <Typography variant="subtitle2">检索模式（独立版本控制）</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {retrievalModeState.authoritative
+                              ? `当前已保存设置：${retrievalModeState.authoritative.value} (version ${retrievalModeState.authoritative.version}) · 仅展示持久化设置，不承诺运行态已生效`
+                              : retrievalModeState.loadStatus === 'empty'
+                                ? '当前未找到持久化 retrieval/mode 配置 (404)，已禁止保存'
+                                : retrievalModeState.loading
+                                  ? '正在独立读取 retrieval/mode...'
+                                  : '尚未取得权威检索模式基线，已禁止保存'}
+                          </Typography>
+                        </Stack>
+                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            disabled={retrievalModeState.saving || retrievalModeState.loading}
+                            onClick={() => void retrievalModeControllerRef.current?.load()}
+                          >
+                            刷新
+                          </Button>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            color="warning"
+                            disabled={retrievalModeState.saving || !retrievalModeState.dirty}
+                            onClick={() => {
+                              if (retrievalModeState.unknownCommit) {
+                                setDiscardUnknownDialogOpen(true);
+                              } else {
+                                void retrievalModeControllerRef.current?.discardDraft();
+                              }
+                            }}
+                          >
+                            丢弃本键草稿
+                          </Button>
+                          <AdminLoadingButton
+                            size="small"
+                            variant="contained"
+                            loading={retrievalModeState.saving}
+                            disabled={
+                              retrievalModeState.saving ||
+                              retrievalModeState.loading ||
+                              !retrievalModeState.editBaseline ||
+                              !retrievalModeState.draftValue ||
+                              Boolean(retrievalModeState.conflict && !retrievalModeState.conflict.confirmedResubmit) ||
+                              Boolean(retrievalModeState.unknownCommit && !retrievalModeState.unknownConfirmedResubmit)
+                            }
+                            onClick={() => void retrievalModeControllerRef.current?.save()}
+                            label="保存检索模式"
+                            loadingLabel="保存中..."
+                          />
+                        </Stack>
+                      </Stack>
+
+                      <TextField
+                        fullWidth
+                        select
+                        label="检索模式"
+                        SelectProps={{ native: true }}
+                        disabled={
+                          retrievalModeState.saving ||
+                          retrievalModeState.loading ||
+                          !retrievalModeState.authoritative
+                        }
+                        value={retrievalModeState.draftValue ?? ''}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          if (
+                            nextVal === 'keyword' ||
+                            nextVal === 'vector' ||
+                            nextVal === 'hybrid' ||
+                            nextVal === 'graph_hybrid'
+                          ) {
+                            retrievalModeControllerRef.current?.selectDraft(nextVal as RetrievalModeValue);
+                          }
+                        }}
+                        helperText="keyword 保持旧全文检索；hybrid 同时使用全文和向量；graph_hybrid 再加入图谱扩展（需点击“保存检索模式”显式提交）"
+                      >
+                        {!retrievalModeState.draftValue && <option value="" disabled>请先刷新加载</option>}
+                        <option value="keyword">keyword</option>
+                        <option value="vector">vector</option>
+                        <option value="hybrid">hybrid</option>
+                        <option value="graph_hybrid">graph_hybrid</option>
+                      </TextField>
+
+                      {retrievalModeState.statusMessage && !retrievalModeState.unknownCommit && (
+                        <Alert severity="success">
+                          {retrievalModeState.statusMessage}
+                        </Alert>
+                      )}
+
+                      {(retrievalModeState.unknownCommit || retrievalModeState.priorUnknownCommit) && (
+                        <Alert
+                          severity="warning"
+                          action={
+                            retrievalModeState.unknownCommit && retrievalModeState.editBaseline && !retrievalModeState.unknownConfirmedResubmit ? (
+                              <Button
+                                size="small"
+                                color="inherit"
+                                disabled={retrievalModeState.saving}
+                                onClick={() => retrievalModeControllerRef.current?.confirmUnknownResubmit()}
+                              >
+                                确认另发新命令
+                              </Button>
+                            ) : undefined
+                          }
+                        >
+                          {retrievalModeState.unknownCommit
+                            ? '保存结果待核实（上次保存结果未能核实，草稿已保留；可先刷新查看当前设置，确认后才可另发新命令）'
+                            : '上次保存结果未能核实（本轮新命令已确认保存，历史未知操作不做归因）'}
+                        </Alert>
+                      )}
+
+                      {retrievalModeState.conflict && (
+                        <Alert
+                          severity="warning"
+                          action={
+                            retrievalModeState.editBaseline && !retrievalModeState.conflict.confirmedResubmit ? (
+                              <Button
+                                size="small"
+                                color="inherit"
+                                disabled={retrievalModeState.saving}
+                                onClick={() => retrievalModeControllerRef.current?.confirmConflictResubmit()}
+                              >
+                                确认使用最新基线覆盖保存
+                              </Button>
+                            ) : undefined
+                          }
+                        >
+                          配置版本已变更：当前权威值 {retrievalModeState.conflict.persisted ? `${retrievalModeState.conflict.persisted.value} (v${retrievalModeState.conflict.persisted.version})` : '未知'}，本地草稿 {retrievalModeState.conflict.draftValue}。
+                        </Alert>
+                      )}
+
+                      {retrievalModeState.error && !retrievalModeState.unknownCommit && !retrievalModeState.conflict && (
+                        <Alert severity="error">
+                          {retrievalModeState.error.message}
+                          {retrievalModeState.error.trace_id ? ` [trace_id: ${retrievalModeState.error.trace_id}]` : ''}
+                        </Alert>
+                      )}
+                    </Box>
                     <TextField
                       fullWidth
                       select
@@ -2035,6 +2206,27 @@ const ConfigPage: React.FC = () => {
 	      >
 	        <Alert severity="success">{message}</Alert>
 	      </Snackbar>
+
+      <Dialog open={discardUnknownDialogOpen} onClose={() => setDiscardUnknownDialogOpen(false)}>
+        <DialogTitle>丢弃检索模式草稿</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            仅丢弃本地草稿，不代表上次保存失败或成功。确认后将重新读取当前持久化设置，“上次保存结果未能核实”提示仍会保留。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDiscardUnknownDialogOpen(false)}>取消</Button>
+          <Button
+            color="warning"
+            onClick={() => {
+              setDiscardUnknownDialogOpen(false);
+              void retrievalModeControllerRef.current?.discardDraft();
+            }}
+          >
+            确认丢弃本地草稿
+          </Button>
+        </DialogActions>
+      </Dialog>
 
 	      <Dialog
 	        open={modelPickerOpen}

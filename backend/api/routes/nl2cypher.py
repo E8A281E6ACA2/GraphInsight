@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
+from api.internal_delegation import DelegationVerificationError, delegation_error_response, verify_delegation_live
 from services.nl2cypher_service import NL2CypherService
 from services.scope_contract import SearchTarget
 
@@ -36,13 +37,23 @@ async def execute_nl2cypher(
     if not nl_request.natural_language or not nl_request.natural_language.strip():
         raise HTTPException(status_code=400, detail="自然语言查询不能为空")
 
+    pre_llm_check = lambda: verify_delegation_live(
+        http_request,
+        checkpoint="pre_llm",
+        kb_ids=scope.kb_ids,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+    )
     try:
         nl2cypher_service = NL2CypherService()
         result = await nl2cypher_service.convert(
             nl_request.natural_language,
             nl_request.context,
             kb_ids=scope.kb_ids,
+            pre_llm_check=pre_llm_check,
         )
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     except ServiceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
 

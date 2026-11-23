@@ -4,9 +4,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from api.internal_access import require_go_capability_request
+from api.internal_access import (
+    require_go_capability_request,
+    resolve_request_scope,
+    verify_delegation_scope_binding,
+)
+from api.internal_delegation import (
+    DelegationVerificationError,
+    delegation_error_response,
+    load_internal_auth_config,
+)
 from core import error_response, success_response
-from core.exceptions import KnowledgeScopeError
+from core.exceptions import ErrorCode, KnowledgeScopeError
 from services.retrieval_orchestrator import retrieval_orchestrator
 
 internal_router = APIRouter()
@@ -24,11 +33,24 @@ async def internal_vector_delete_doc(
     payload: VectorDeleteDocRequest,
     request: Request,
 ):
-    denied = require_go_capability_request(request)
+    denied = require_go_capability_request(
+        request,
+        allowed_planes_perms={"user": "kb:delete"},
+    )
     if denied is not None:
         return denied
     try:
+        scope = resolve_request_scope(request, payload)
+        if load_internal_auth_config().enforce and (not scope.tenant_id or not scope.project_id):
+            raise KnowledgeScopeError(
+                ErrorCode.KB_SCOPE_REQUIRED,
+                message="vector/delete-doc 必须携带权威 tenant_id 与 project_id",
+                details={"kb_id": scope.kb_ids},
+            )
+        verify_delegation_scope_binding(request, scope)
         deleted = retrieval_orchestrator.delete_doc(payload.doc_id, payload.kb_id)
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     except KnowledgeScopeError as exc:
         return error_response(
             message=exc.message,

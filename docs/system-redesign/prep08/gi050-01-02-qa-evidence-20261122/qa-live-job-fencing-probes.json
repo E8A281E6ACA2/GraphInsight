@@ -1,0 +1,113 @@
+{
+  "probes": {
+    "J1_barrier_claim_reclaim_and_stale_fence": {
+      "ok": true,
+      "job_barrier_winners": [
+        [
+          "qa-W1",
+          1
+        ]
+      ],
+      "target_barrier_winners": [
+        [
+          "qa-W2",
+          1,
+          1
+        ]
+      ],
+      "reclaimed_jobs": 1,
+      "reclaimed_targets": 1,
+      "w2_reclaim_job_epoch": 2,
+      "w2_reclaim_target_epoch": 2,
+      "stale_w1_mutations_all_false": true
+    },
+    "J2_pg_clock_boundary_and_heartbeat_exit": {
+      "ok": true,
+      "valid_p_lt_l_renew": true,
+      "reclaim_skipped_while_valid": 0,
+      "boundary_p_ge_l_renew": false,
+      "heartbeat_exited_cleanly": true,
+      "lease_lost_event_set": true,
+      "reclaimed_epoch_preserved_and_next_epoch": 2,
+      "stale_finish_and_fail_zero_rows": true
+    },
+    "J3_timeout_isolation_and_legitimate_timeout": {
+      "ok": true,
+      "case_a_stale_fail_fenced_returned": [
+        false
+      ],
+      "case_a_final_parent_state": [
+        "succeeded",
+        2
+      ],
+      "case_b_legitimate_p_lt_l_status": "failed",
+      "case_b_timeout_error_recorded": true
+    },
+    "J4_batch_retry_max_cancel_and_auth_revoke": {
+      "ok": true,
+      "selective_retry_status": 200,
+      "post_retry_parent": [
+        "pending",
+        2,
+        1,
+        4
+      ],
+      "post_retry_target_b_pending_epoch": 1,
+      "post_claim_target_b_epoch": 2,
+      "max_retries_status": 400,
+      "max_retries_error": "JOB_MAX_RETRIES_REACHED",
+      "max_retries_counters_unchanged": true,
+      "duplicate_cancel_statuses": [
+        200,
+        200
+      ],
+      "auth_revoke_exec_calls": 0,
+      "auth_revoke_job_status": "failed",
+      "auth_revoke_token_revoked": true
+    },
+    "J5_empty_doc_ids_dedup_mixed_and_reindex_reset": {
+      "ok": true,
+      "empty_doc_ids_statuses": [
+        400,
+        400,
+        400,
+        400,
+        400,
+        400
+      ],
+      "omitted_doc_ids_status": 201,
+      "dedup_target_doc_ids": [
+        "d1",
+        "d2"
+      ],
+      "mixed_outcome": "partial_success",
+      "mixed_status": "failed",
+      "batch_expansion_rejected": true,
+      "reindex_reset_state": [
+        "pending",
+        false,
+        3,
+        2,
+        3
+      ]
+    },
+    "J6_check_jobs_api_live_smoke": {
+      "ok": true,
+      "exit_code": 0,
+      "output_lines": [
+        "KB_SCOPE_READY script=check_jobs_api.py kb_id=kb-alpha source=discover",
+        "CREATE_JOB status=201",
+        "LIST_JOB status=200",
+        "GET_JOB status=200",
+        "CANCEL_JOB status=200",
+        "JOB_TERMINAL state=cancelled error=None",
+        "RETRY_JOB status=400",
+        "JOBS_API_SMOKE_OK"
+      ]
+    }
+  },
+  "ports": {
+    "pg": 47329,
+    "go": 55013
+  }
+}

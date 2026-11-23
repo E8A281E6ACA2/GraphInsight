@@ -149,7 +149,30 @@ async def startup_event():
     print(f"API 文档: http://{settings.api_host}:{settings.api_port}/docs")
     print(f"Admin Config Mode: {BUILD_TAG} (ai_service upsert enabled)")
 
-    # 初始化管理系统数据库
+    # 初始化管理系统数据库 (O1: OPS_STARTUP_READONLY=true 时严禁执行 init_db() DDL/DML 或隐式修复)
+    startup_readonly = os.getenv("OPS_STARTUP_READONLY", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if startup_readonly:
+        from admin.database import SessionLocal
+        from admin.services import job_service
+        from services.ops_switchover_service import validate_startup_protocol_compatibility
+
+        db = SessionLocal()
+        try:
+            expected_proto = int(os.getenv("OPS_EXPECTED_PROTOCOL_VERSION", "1") or "1")
+            expected_reader = int(os.getenv("OPS_EXPECTED_READER_VERSION", "1") or "1")
+            expected_schema = os.getenv("OPS_EXPECTED_SCHEMA_VERSION", "").strip() or None
+            validate_startup_protocol_compatibility(
+                db,
+                expected_protocol_version=expected_proto,
+                expected_reader_version=expected_reader,
+                expected_schema_version=expected_schema,
+            )
+        finally:
+            db.close()
+        job_service.start_background_worker()
+        print("管理系统只读启动协议校验通过")
+        return
+
     try:
         from admin.database import init_db
         from admin.services import job_service
@@ -165,7 +188,9 @@ async def shutdown_event():
     """应用关闭事件"""
     try:
         from admin.services import job_service
-        job_service.stop_background_worker()
+        from services.ops_drain_service import graceful_drain_worker_and_close
+
+        graceful_drain_worker_and_close(job_service)
     except Exception as exc:
         print(f"警告: 后台任务 worker 停止失败: {str(exc)}")
     print("GraphInsight API 关闭")

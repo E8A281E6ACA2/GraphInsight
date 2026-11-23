@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"graphinsight/go-backend/internal/adminstore"
+	"graphinsight/go-backend/internal/authz"
 	"graphinsight/go-backend/internal/scope"
 )
 
@@ -24,6 +25,12 @@ import (
 type qaScopeAuthorizer interface {
 	AuthorizedKBIDs(ctx context.Context, subject string, permissions ...string) ([]string, bool, error)
 }
+
+type qaScopeAuthVersionAuthorizer interface {
+	AuthorizedKBIDsWithAuthVersion(ctx context.Context, subject string, check adminstore.AuthVersionCheck, permissions ...string) ([]string, bool, error)
+}
+
+var _ qaScopeAuthVersionAuthorizer = (*adminstore.Client)(nil)
 
 // resolveQARequestScope 解析问答/检索请求的 kb 作用域：header/query 与 body
 // （payload 解码出的 kb_id/kb_ids）三来源严格一致（契约 §3.2）。
@@ -61,15 +68,41 @@ func (g businessPermissionGuard) authorizeQAEffectiveKBIDs(
 		WriteJSON(w, http.StatusUnauthorized, "缺少认证凭证", map[string]string{"error_code": "UNAUTHORIZED"})
 		return nil, false
 	}
-	authorizer, ok := g.adminStore.(qaScopeAuthorizer)
-	if !ok {
-		g.logger.Error("admin store does not support kb scope authorization, fail closed", "permission", permission)
-		writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "AUTHZ_UNAVAILABLE")
-		WriteJSON(w, http.StatusServiceUnavailable, "授权服务不可用", map[string]string{"error_code": "AUTHZ_UNAVAILABLE"})
-		return nil, false
+	var authorized []string
+	var allKBs bool
+	var err error
+	if check, hasCheck := authVersionCheckFromContext(r.Context()); hasCheck && check.Active() {
+		vAuthorizer, ok := g.adminStore.(qaScopeAuthVersionAuthorizer)
+		if !ok {
+			g.logger.Error("admin store does not support auth_version kb scope authorization, fail closed", "permission", permission)
+			writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "AUTHZ_UNAVAILABLE")
+			WriteJSON(w, http.StatusServiceUnavailable, "授权服务不可用", map[string]string{"error_code": "AUTHZ_UNAVAILABLE"})
+			return nil, false
+		}
+		authorized, allKBs, err = vAuthorizer.AuthorizedKBIDsWithAuthVersion(r.Context(), subject, check, permission)
+	} else {
+		authorizer, ok := g.adminStore.(qaScopeAuthorizer)
+		if !ok {
+			g.logger.Error("admin store does not support kb scope authorization, fail closed", "permission", permission)
+			writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "AUTHZ_UNAVAILABLE")
+			WriteJSON(w, http.StatusServiceUnavailable, "授权服务不可用", map[string]string{"error_code": "AUTHZ_UNAVAILABLE"})
+			return nil, false
+		}
+		authorized, allKBs, err = authorizer.AuthorizedKBIDs(r.Context(), subject, permission)
 	}
-	authorized, allKBs, err := authorizer.AuthorizedKBIDs(r.Context(), subject, permission)
 	if err != nil {
+		if errors.Is(err, authz.ErrTokenRevoked) {
+			writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "TOKEN_REVOKED")
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+			return nil, false
+		}
+		if errors.Is(err, authz.ErrUnauthorized) {
+			writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "INVALID_TOKEN")
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})
+			return nil, false
+		}
 		// KB 边界 fail-closed：无法解析授权集合时不得降级放行跨 KB 范围。
 		g.logger.Error("resolve authorized kb ids failed, fail closed", "permission", permission, "error", err.Error())
 		writeQAAuthzRejectionAudit(r, g.logger, logStore, permission, target, "AUTHZ_UNAVAILABLE")
@@ -111,6 +144,9 @@ func (g businessPermissionGuard) authorizeQAKBScopedRequest(
 	target, scopeErr := resolveQARequestScope(r, bodyKBID, bodyKBIDs)
 	if scopeErr != nil {
 		writeQAScopeRejectionAudit(r, g.logger, logStore, permission, scopeErr)
+		if _, ok := logStore.(auditRejectionLedgerWriter); !ok {
+			g.emitRejectionAudit(r, permission, "authz_denied", "kb_scope", "rejected", scopeErr.Code, scopeErr.Code, optionalIntHeader(r, "x-auth-user-id"), r.Header.Get("x-auth-user-name"), nil, nil)
+		}
 		writeScopeError(w, scopeErr)
 		return nil, nil, false
 	}
@@ -195,6 +231,34 @@ func writeQAAuthzRejectionAudit(
 	if err := logStore.RecordBusinessAudit(r.Context(), request); err != nil {
 		logger.Warn("write qa scope denial audit failed", "permission", permission, "error", err.Error())
 	}
+	if rw, ok := logStore.(auditRejectionLedgerWriter); ok {
+		var kbPtr *string
+		if len(target.KBIDs) == 1 {
+			k := target.KBIDs[0]
+			kbPtr = &k
+		}
+		ec := errorCode
+		outcome := "rejected"
+		if status == "denied_soft_allow" {
+			outcome = "denied_soft_allow"
+		}
+		_ = rw.RecordRejectionAudit(r.Context(), adminstore.AuditEventRequest{
+			TraceID:      request.TraceID,
+			ActorID:      request.OperatorID,
+			ActorSubject: scopeStringPtr(r.Header.Get("x-auth-user-name")),
+			TenantID:     request.TenantID,
+			ProjectID:    request.ProjectID,
+			KBID:         kbPtr,
+			Action:       "authz_denied",
+			Resource:     "kb_scope",
+			ResourceID:   kbPtr,
+			Outcome:      outcome,
+			ErrorCode:    &ec,
+			SourcePlane:  "go_control",
+			DeliveryMode: "independent_tx",
+			Details:      request.Details,
+		})
+	}
 }
 
 // writeQAScopeRejectionAudit 记录作用域解析拒绝（KB_SCOPE_REQUIRED / KB_CROSS_SCOPE /
@@ -226,5 +290,24 @@ func writeQAScopeRejectionAudit(
 	}
 	if err := logStore.RecordBusinessAudit(r.Context(), request); err != nil {
 		logger.Warn("write qa scope rejection audit failed", "permission", permission, "error", err.Error())
+	}
+	if rw, ok := logStore.(auditRejectionLedgerWriter); ok {
+		ec := scopeErr.Code
+		_ = rw.RecordRejectionAudit(r.Context(), adminstore.AuditEventRequest{
+			TraceID:      request.TraceID,
+			ActorID:      request.OperatorID,
+			ActorSubject: scopeStringPtr(r.Header.Get("x-auth-user-name")),
+			TenantID:     request.TenantID,
+			ProjectID:    request.ProjectID,
+			KBID:         request.KBID,
+			Action:       "authz_denied",
+			Resource:     "kb_scope",
+			ResourceID:   request.KBID,
+			Outcome:      "rejected",
+			ErrorCode:    &ec,
+			SourcePlane:  "go_control",
+			DeliveryMode: "independent_tx",
+			Details:      request.Details,
+		})
 	}
 }

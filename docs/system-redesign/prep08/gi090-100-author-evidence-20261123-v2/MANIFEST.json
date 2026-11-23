@@ -1,0 +1,488 @@
+{
+  "stage": "Stage 12 Step 12B V2",
+  "work_orders": [
+    "GI-WO-090.01",
+    "GI-WO-090.02",
+    "GI-WO-090.03",
+    "GI-WO-100.01",
+    "GI-WO-100.02",
+    "GI-WO-100.03"
+  ],
+  "generated_at_utc": "2026-11-23T09:03:02Z",
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi090-100-ops-e2e",
+  "base_worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi070-02-audit-trace",
+  "base_head_commit": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+  "authoritative_inputs": {
+    "contract_v3": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_090_100_OPS_AND_E2E_CONTRACT_V3_20261123.md",
+      "bytes": 51696,
+      "sha256": "cdf19012eb2ff8a9b03b4163df3805c9f89d46d913499bb123538abe2b77fd7f"
+    },
+    "review_v3": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_090_100_OPS_AND_E2E_CONTRACT_REVIEW_V3_20261123.md",
+      "bytes": 8867,
+      "sha256": "3d5aecc92e6f50f81c6181d81819031ed945a73c30f3e0027fc83d02f4fade28"
+    },
+    "qa_v1_report": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI090_100_OPS_AND_E2E_INDEPENDENT_QA.md",
+      "bytes": 11302,
+      "sha256": "13818cbd70fa175ef4f842e7f239a3ab34bccf55292221570109259698abf8e4"
+    },
+    "v1_delivery": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI090_100_OPS_AND_E2E_IMPLEMENTATION_DELIVERY.md",
+      "bytes": 11831,
+      "sha256": "4babed629448ed23a4fe6a7d901108162a469bfafc93ef8dea1a8906a7abb646"
+    },
+    "v1_manifest": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi090-100-author-evidence-20261123/MANIFEST.json",
+      "bytes": 16157,
+      "sha256": "e086a5223d172bf55e329a3b236414387c52c50619ff80b850c0b0946c5b5d2b"
+    }
+  },
+  "v2_closed_blockers": [
+    "BLOCKER-12C-01",
+    "BLOCKER-12C-02"
+  ],
+  "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+  "scope_note": "V2 surgical repair closes BLOCKER-12C-01 and BLOCKER-12C-02 in backend/services/read_snapshot.py (open_read_snapshot enforces m.delete_epoch == doc_row.delete_epoch in both current and manifest_ids replay paths, plus AllowedDocumentSnapshot.delete_epoch sourced from m.delete_epoch) alongside Go go-backend/internal/adminstore/read_snapshot.go and regression tests in backend/tests/check_read_gates_and_projection_unit.py and backend/tests/check_ops_and_e2e_unit.py.",
+  "frozen_and_readonly_parity": {
+    "go-backend/internal/adminstore/config_offline_reader.go": {
+      "bytes": 17689,
+      "sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/config_authz_facts.go": {
+      "bytes": 10492,
+      "sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/retrieval_mode_cas.go": {
+      "bytes": 8600,
+      "sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/httpserver/retrieval_mode_input.go": {
+      "bytes": 3321,
+      "sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/client_test.go": {
+      "bytes": 16501,
+      "sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "identical_to_wt11": true
+    },
+    "frontend/tests/identity-client-offline.test.cjs": {
+      "bytes": 9995,
+      "sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/httpserver/admin_identity_contract_test.go": {
+      "bytes": 14470,
+      "sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/configs.go": {
+      "bytes": 18326,
+      "sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/rbac_seed.go": {
+      "bytes": 5919,
+      "sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "identical_to_wt11": true
+    },
+    "go-backend/internal/adminstore/config_global_authz.go": {
+      "bytes": 9748,
+      "sha256": "ac7766b55ba61f3f1a61a2225150081f84f9383bb5b78696df5394d6c73190b7",
+      "identical_to_wt11": true
+    },
+    "backend/api/routes/doc_qa_internal.py": {
+      "bytes": 4437,
+      "sha256": "8e88dd0df1bb669c41055fd17e15de9b1b7c2ccb58a3404ddee35818f82e91de",
+      "identical_to_wt11": true
+    },
+    "backend/api/route_registry.py": {
+      "bytes": 949,
+      "sha256": "0c6e04643577d0c7d0247e22438c5369b675e7c6ef553fdf394805de1906f455",
+      "identical_to_wt11": true
+    },
+    "backend/admin/api/route_registry.py": {
+      "bytes": 965,
+      "sha256": "5c5dd4a1135742a7f818761549bcd51bf632f50e252f3ba441ad3297f641a08b",
+      "identical_to_wt11": true
+    },
+    "backend/tests/check_python_internal_route_inventory_unit.py": {
+      "bytes": 1557,
+      "sha256": "b1fd5d22ef1323b854bdd42618b578000be90ee289eb84bbb23441edfe566a2d",
+      "identical_to_wt11": true
+    },
+    "backend/services/quality_evaluator.py": {
+      "bytes": 24677,
+      "sha256": "36eebe3132fe82c37c29f24948efc074676f92d0f55bc3e99fe25b3a9f0f7804",
+      "identical_to_wt11": true
+    },
+    "frontend/src/services/generationSession.ts": {
+      "bytes": 12999,
+      "sha256": "ecc5685ef150340a8138f17bd872285667aad56a39ee1b32c087f7c74a2710c9",
+      "identical_to_wt11": true
+    },
+    "frontend/src/services/docQa.ts": {
+      "bytes": 10528,
+      "sha256": "8eeed51db41c14a631859d7b9939ed8ba369995ebe61c8ab88a1b6b2800c1209",
+      "identical_to_wt11": true
+    }
+  },
+  "deliverables": {
+    "backend/admin/migrate_ops_control_plane.py": {
+      "bytes": 7396,
+      "sha256": "8758156a58e8c0520321eab2459be8e8473735d851765613735b60d3d00bb1c4",
+      "change_type": "new"
+    },
+    "backend/admin/models.py": {
+      "bytes": 32894,
+      "sha256": "c5f03b7df00960018456a1d86f859cdcd47eab707dc223dbf33d51f3e334ea0b",
+      "change_type": "modified"
+    },
+    "backend/admin/services/job_service.py": {
+      "bytes": 122087,
+      "sha256": "6073c9daab0f82499ceb796354f8587a45bdd7c60ef1db40a80d4b275a00a8b8",
+      "change_type": "modified"
+    },
+    "backend/main.py": {
+      "bytes": 8444,
+      "sha256": "15ffeb8c53a0e4901c697f4b23a750f2bea751a703d3f3214cfdb2709b93e8eb",
+      "change_type": "modified"
+    },
+    "backend/services/generation_service.py": {
+      "bytes": 42094,
+      "sha256": "bf53229cc1ab3faf83b69ed6a55486fcd450f3451c6d1424f0215dad90f99df7",
+      "change_type": "modified"
+    },
+    "backend/services/ops_drain_service.py": {
+      "bytes": 8641,
+      "sha256": "5a64d511e8c1c8e5ba1823a2315c9fbb2190364ae68696851718a5aceceecd06",
+      "change_type": "new"
+    },
+    "backend/services/ops_reconcile_supervisor.py": {
+      "bytes": 11917,
+      "sha256": "eaa46a4f3590601869f580e7bccd7e037322fb268eccec5b7e5292c2186ddc98",
+      "change_type": "new"
+    },
+    "backend/services/ops_switchover_service.py": {
+      "bytes": 19956,
+      "sha256": "1dba778d636840d813342a41a9024be803995f345e73eed7f67a56f8fecd564d",
+      "change_type": "new"
+    },
+    "backend/services/publication_service.py": {
+      "bytes": 58327,
+      "sha256": "fdb444d282d2aac8bc00065255798858a55dfbd1474c715c432976d8e0e736af",
+      "change_type": "modified"
+    },
+    "backend/services/read_snapshot.py": {
+      "bytes": 21528,
+      "sha256": "00986348832409ca5b0eb0cb548b589b9576dd3918247cabca87da9e76fb2ed7",
+      "change_type": "modified"
+    },
+    "backend/tests/check_migrate_ops_control_plane_rollback_unit.py": {
+      "bytes": 6865,
+      "sha256": "fad875ce77ea4fa5fee9804bf57d927c81c83b69079ceead225fac51cb1575e5",
+      "change_type": "new"
+    },
+    "backend/tests/check_ops_and_e2e_unit.py": {
+      "bytes": 36134,
+      "sha256": "99636a386779d4a2e9994ae70bced4210015c0057574ea53a6dfb539af57a4d1",
+      "change_type": "new"
+    },
+    "backend/tests/check_read_gates_and_projection_unit.py": {
+      "bytes": 30348,
+      "sha256": "58606c646b5cbbebbce6a5c834cbb75f9076a5e225d1a545ccc63c203755c9c4",
+      "change_type": "modified"
+    },
+    "backend/tests/run_migration_rollback_smoke.py": {
+      "bytes": 3350,
+      "sha256": "be5b04ad20dc219a751ab1a957bd6827cf8f57ebeaf387216126ced310c3f1bd",
+      "change_type": "modified"
+    },
+    "frontend/tests/e2e-journey-state-offline.test.cjs": {
+      "bytes": 9030,
+      "sha256": "6b02c206f4a0b28bf87b342cb4e226371f434ae243fdbff87a8a4ed3270e1a5a",
+      "change_type": "new"
+    },
+    "go-backend/internal/adminstore/client.go": {
+      "bytes": 33525,
+      "sha256": "db6fb20420774dd803061507f58f4315856dc41ae5f69f8df37aa330604d463b",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/configs_audited.go": {
+      "bytes": 10289,
+      "sha256": "7225a60d3985f7a759a259909287d9ccae94d9a72ef35c92245cbd7b1b16a220",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/document_registry.go": {
+      "bytes": 16396,
+      "sha256": "b65e5bc31eeb3dbc49e3d1f6937b0c533d9465e93ad3da5274651f96d0ea0421",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/document_staging.go": {
+      "bytes": 31700,
+      "sha256": "d21e5929b223cfcdce19c530e074df2bd3f1f9d3f690f76fa34b2c604dfd2a79",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/generations.go": {
+      "bytes": 45958,
+      "sha256": "ad1484499eb339fd024c541086a3221bd8ee28e176715c44fb03b04b66e74e93",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/jobs.go": {
+      "bytes": 51472,
+      "sha256": "0532db45bbe7d377df53874a34ffcaf281301830239fdd09fd5d5a278eb9ac5c",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/knowledge_bases.go": {
+      "bytes": 26611,
+      "sha256": "2b865f83bbe8d1c38b6504795717ecafb27daceaa8c08e1600cba73a751a04e0",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/logs.go": {
+      "bytes": 18230,
+      "sha256": "290377e8642fa2f8a43a4a8dd9571dc56e1ae5ad3da4c81f873fa41f98073b7b",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/ops_lifecycle.go": {
+      "bytes": 6041,
+      "sha256": "346bdafb98b50a493fdf631bf9b28b5f32032faa3d796dfa189a33117e0ff30c",
+      "change_type": "new"
+    },
+    "go-backend/internal/adminstore/ops_lifecycle_test.go": {
+      "bytes": 1082,
+      "sha256": "7b88c7380d3352fa0d091f85fb1af95a881fd38c78e8776092de2c3cc487716f",
+      "change_type": "new"
+    },
+    "go-backend/internal/adminstore/rbac_bindings.go": {
+      "bytes": 12401,
+      "sha256": "eec181a595b657b5421ee7e21223f9ae06d25fdceef8ddf773bcf96c87e424bd",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/read_snapshot.go": {
+      "bytes": 18113,
+      "sha256": "ea81afda952e51bfd301251f543112d7fb5fec9e75f3a141c23641af3b7c8af5",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/reindex_queue.go": {
+      "bytes": 17770,
+      "sha256": "e1336e06557e15472a300ed585820f501fc71f9be8fcc3c0a1e709b0f397e44e",
+      "change_type": "modified"
+    },
+    "go-backend/internal/adminstore/users.go": {
+      "bytes": 45627,
+      "sha256": "045ca590d4cc4b29734674e811d614631f37f30ccfe9f220901980651cd1c983",
+      "change_type": "modified"
+    },
+    "go-backend/internal/app/app.go": {
+      "bytes": 1816,
+      "sha256": "bdc375714bfc2fe79538a07e256f8777faba79a18f3c290e986a6ec5f254b4db",
+      "change_type": "modified"
+    },
+    "go-backend/internal/app/app_test.go": {
+      "bytes": 832,
+      "sha256": "018e679b0d6672e7aa9dea2555d2cce5c747d4150409a9a5d275fb9f078df8e2",
+      "change_type": "new"
+    },
+    "go-backend/internal/config/config.go": {
+      "bytes": 9204,
+      "sha256": "9906d202454d88aa1aafbe372459cc6cac128e8a850949795ca6fc5659ac479f",
+      "change_type": "modified"
+    },
+    "go-backend/internal/httpserver/generations_native.go": {
+      "bytes": 31581,
+      "sha256": "4afcf8fde7b76f8a10a5fa068fa810fc30abf8eb92a3fe01e24b600a5ef69e5a",
+      "change_type": "modified"
+    },
+    "go-backend/internal/httpserver/handlers.go": {
+      "bytes": 90115,
+      "sha256": "641edef2889460454b5fd722e533ddff8c67e49d8ba69fff75b325a038fb6081",
+      "change_type": "modified"
+    },
+    "go-backend/internal/httpserver/ops_e2e_l2_realpg_test.go": {
+      "bytes": 34125,
+      "sha256": "d60c17bdcec7aec65af5c71d2ded6b63b7e12d014b3d2a219a1dd1b586b8a7d9",
+      "change_type": "new"
+    },
+    "go-backend/internal/httpserver/retrieval_mode_http.go": {
+      "bytes": 17255,
+      "sha256": "34c9794a9e0442d7cf019c688b7f948bee9163f3ee67d15cf0554af9a5292a22",
+      "change_type": "modified"
+    },
+    "go-backend/internal/httpserver/server.go": {
+      "bytes": 7418,
+      "sha256": "799897da42a45cc6055587a52511f69feba5752c0af9fb7770eb252506979451",
+      "change_type": "modified"
+    },
+    "go-backend/internal/httpserver/server_test.go": {
+      "bytes": 7604,
+      "sha256": "2ad90e5e497e15fce12ad1ba4c9d8525e4201f43e0e5d71a1ce46e420e0ddf85",
+      "change_type": "new"
+    }
+  },
+  "evidence_logs": {
+    "boundary_and_freeze_parity.log": {
+      "bytes": 666,
+      "sha256": "f726a8aeeccc0b5b537110d4db7b324e49c9c5092b66bccd69acd217079d14aa"
+    },
+    "cmd_api_live_probes.log": {
+      "bytes": 273,
+      "sha256": "397422ef6de4ab6e517d169dc75ac5dc70474a755d99aacd4397f96f6ead74dd"
+    },
+    "frontend_all_offline.log": {
+      "bytes": 5409,
+      "sha256": "993653e408e59f4d43535b4bc679c29beb6a7c09a2957e60c5dfb665f3e6cd56"
+    },
+    "frontend_tsc.log": {
+      "bytes": 248,
+      "sha256": "8257801775a67c0e399927d362579c0d5f04a0622b4d5314ca91e2949837827a"
+    },
+    "go_l2_realpg_race.log": {
+      "bytes": 4571,
+      "sha256": "e1e0be0955b55d39941db0912f61e74dfe066619dbe9d9e44b625213d2afcbfc"
+    },
+    "go_offline_race.log": {
+      "bytes": 718,
+      "sha256": "acf1b6a9d6f916f9951d25517af5be09d6394f68430aff8a748097a575aa3d26"
+    },
+    "pg16_migrate_1.log": {
+      "bytes": 6348,
+      "sha256": "a3899a898bd6e4628b49884eabcd7cb2605b23a44604877c095be02a5adfaec6"
+    },
+    "pg16_migrate_2_idem.log": {
+      "bytes": 6332,
+      "sha256": "02db3b419e6a99271c5376e5eaba3da6a113fbf0c18857968cb13ccceebb71d6"
+    },
+    "pg16_migrate_3_reapply.log": {
+      "bytes": 6348,
+      "sha256": "736ed0005bb69294220a45cdf30d7ef6651f0f1f1237f1288fb65fb892e1bae3"
+    },
+    "pg16_rollback.log": {
+      "bytes": 5413,
+      "sha256": "1a7f1fca283bab01f6fddb3be4de1c6dbb71a40e23f7a011ffaf8d79cddd0cf1"
+    },
+    "pg16_schema_verify.log": {
+      "bytes": 3410,
+      "sha256": "4a21cf4c47685a6048c42ccd3564ed03fa684c130e5e0441f8733cff60a654b1"
+    },
+    "py_ops_e2e_unit.log": {
+      "bytes": 91,
+      "sha256": "d8fdac1e41c99514af322603bebbfbb011c8f7850434e96dfe0d49d2ee971537"
+    },
+    "py_pg16_ops_baseline.log": {
+      "bytes": 3492,
+      "sha256": "ac8dd573ff2dec13200ef85aec4b521f2bf260d41128761e3a77531274e30b44"
+    },
+    "py_rollback_smoke.log": {
+      "bytes": 3256,
+      "sha256": "ab7cba11a6b73a5f9658c4b28e6f5d0350f91f98a128d66be377b3a10b88f004"
+    },
+    "py_stage5_11_units.log": {
+      "bytes": 4140,
+      "sha256": "e9592d065c8c5696e44017196a47587d6732eac87dd028f5420da99e6c80854c"
+    },
+    "py_unified_guards.log": {
+      "bytes": 76099,
+      "sha256": "3f76d20c6442b44d9359d2b34765ced7719540b0050f5bdecb85ffd5f303e4fd"
+    }
+  },
+  "verified_metrics": {
+    "go_offline_race_packages_passed": 9,
+    "go_l2_realpg_top_level_tests_passed": 17,
+    "go_l2_realpg_suites_passed": 12,
+    "go_l2_realpg_nl2cypher_tests_passed": 5,
+    "go_l2_realpg_skips": 0,
+    "go_l2_realpg_fails": 0,
+    "py_migration_rollback_smoke": {
+      "total": 16,
+      "failed": 0
+    },
+    "py_ops_e2e_unit": "CHECK_OPS_AND_E2E_UNIT_OK",
+    "py_stage5_11_units_passed": 11,
+    "py_unified_boundary_guards": {
+      "total": 30,
+      "passed": 29,
+      "failed": 1,
+      "preexisting_only": [
+        "check_test_stack_reindex.py",
+        "check_test_stack_services.py"
+      ]
+    },
+    "py_pg16_migrations_verified": 8,
+    "py_pg16_restore_non_resurrection": {
+      "pg_dialect": "postgresql",
+      "py_resurrected_current": false,
+      "py_resurrected_replay": false,
+      "old_blocked_after_rebuild": true
+    },
+    "frontend_offline_tests": {
+      "total": 22,
+      "passed": 22,
+      "failed": 0
+    },
+    "frontend_tsc_errors": {
+      "tsconfig.json": 0,
+      "tsconfig.app.json": 0,
+      "tsconfig.node.json": 0,
+      "tsbuildinfo_files": 0
+    },
+    "cmd_api_live_probes": {
+      "gw_exit": 0,
+      "stderr_bytes": 0,
+      "data_races": 0,
+      "py_resurrected_current": false,
+      "py_resurrected_replay": false,
+      "gen_state": "failed",
+      "error_code": "GENERATION_LOST",
+      "generation_epoch": 2,
+      "ev_cnt": 1,
+      "aud_cnt": 1,
+      "canary_ledger": 0,
+      "canary_admin_logs": 0
+    },
+    "capacity_probe_baseline": {
+      "total_requests": 40,
+      "error_count": 2,
+      "error_rate": 0.05,
+      "p50_ms": 0.443,
+      "p95_ms": 25.001,
+      "p99_ms": 25.001,
+      "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED"
+    },
+    "quality_suite_baseline": {
+      "cases_total": 6,
+      "cases_passed": 6,
+      "dimension_rates": {
+        "case_pass_rate": 1.0,
+        "resource_rate": 1.0,
+        "version_rate": 1.0,
+        "auth_rate": 1.0,
+        "support_rate": 1.0,
+        "valid_rate": 1.0
+      },
+      "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+      "unverified_dimensions": [
+        "signed_corpus_thresholds",
+        "live_llm_evaluation",
+        "latency_cost_slo"
+      ]
+    }
+  },
+  "hygiene_and_cleanup": {
+    "wt11_status_entries": 160,
+    "wt12_status_entries": 174,
+    "main_code_dirty_entries": 0,
+    "stage12_containers": "NONE",
+    "stage12_processes": "NONE",
+    "tsbuildinfo_files_in_wt12": 0,
+    "wt12_app_log_bytes": {
+      "logs/app.log": 0,
+      "backend/logs/app.log": 0,
+      "go-backend/logs/app.log": 0
+    }
+  }
+}

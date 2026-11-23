@@ -13,7 +13,7 @@ kb_id/tenant_id/project_id + 显式 targets（设计 §8.2/§15.2）。
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from config import get_settings
 from core import ValidationException, get_logger
@@ -87,19 +87,39 @@ def require_payload_scope(payload: Dict[str, Any]) -> Dict[str, str]:
     return normalized
 
 
-def execute_job(*, job_id: int, job_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+class JobAuthorizationRevokedError(PermissionError):
+    """Raised when worker delegation verification fails; non-retriable."""
+
+    def __init__(self, message: str, *, reason_code: str = "AUTHORIZATION_REVOKED") -> None:
+        super().__init__(message)
+        self.error_code = "AUTHORIZATION_REVOKED"
+        self.reason_code = reason_code
+
+
+def execute_job(
+    *,
+    job_id: int,
+    job_type: str,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     if job_type == "build_graph":
-        return execute_build_graph(job_id=job_id, payload=payload)
+        return execute_build_graph(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     if job_type == "clear_kb":
-        return execute_clear_kb(job_id=job_id, payload=payload)
+        return execute_clear_kb(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     if job_type == "reindex_chunks":
-        return execute_reindex_chunks(job_id=job_id, payload=payload)
+        return execute_reindex_chunks(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     if job_type == "reindex":
-        return execute_reindex(job_id=job_id, payload=payload)
+        return execute_reindex(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     raise ValidationException(f"任务类型暂不支持执行: {job_type}")
 
 
-def execute_build_graph(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+def execute_build_graph(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     # 作用域强制点：payload 缺 kb_id/tenant_id/project_id 时在执行任何工作前失败
     scope = require_payload_scope(payload)
     force = _to_bool(payload.get("force"), False)
@@ -128,6 +148,7 @@ def execute_build_graph(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, An
             reasoning_profile=reasoning_profile,
             complex_extraction=complex_extraction,
             parser_provider=parser_provider or None,
+            verify_checkpoint=verify_checkpoint,
         )
     except Exception:
         try:
@@ -197,7 +218,12 @@ def execute_build_graph(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, An
     }
 
 
-def execute_reindex_chunks(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+def execute_reindex_chunks(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     """重建 chunk 的 Neo4j/Milvus 投影（设计 §8.2）。
 
     与 `execute_reindex` 严格区分：后者只重建 Neo4j 全文索引（基础设施操作、不带知识
@@ -206,7 +232,7 @@ def execute_reindex_chunks(*, job_id: int, payload: Dict[str, Any]) -> Dict[str,
     scope = require_payload_scope(payload)
     from services.chunk_projection_reindex import reindex_chunks
 
-    return reindex_chunks(job_id=job_id, payload=payload, scope=scope)
+    return reindex_chunks(job_id=job_id, payload=payload, scope=scope, verify_checkpoint=verify_checkpoint)
 
 
 def _remove_empty_dirs(root: Path) -> int:
@@ -232,7 +258,12 @@ def _remove_empty_dirs(root: Path) -> int:
     return removed
 
 
-def execute_clear_kb(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+def execute_clear_kb(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     """清空单个知识库：注册表文件 + 图谱 + 向量 + 解析产物，全部限定在目标 KB 内。"""
     scope = require_payload_scope(payload)
     kb_id = scope["kb_id"]
@@ -251,6 +282,8 @@ def execute_clear_kb(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
     removed_files = 0
     removed_errors: List[str] = []
     storage_root = document_registry.resolve_kb_storage_root(kb_row)
+    if verify_checkpoint is not None:
+        verify_checkpoint("pre_file_delete")
     for doc in document_registry.list_kb_documents(kb_id):
         try:
             file_path = document_registry.resolve_document_file_path(doc, kb_row)
@@ -267,6 +300,8 @@ def execute_clear_kb(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
 
     graph_stats = None
     if purge_graph:
+        if verify_checkpoint is not None:
+            verify_checkpoint("pre_graph_clear")
         # clear_document_graph 内部同时清理该 KB 的向量（orchestrator.clear）与解析产物
         graph_stats = DocumentGraphService().clear_document_graph(kb_id)
 
@@ -286,7 +321,12 @@ def execute_clear_kb(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def execute_reindex(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+def execute_reindex(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     """重建 Neo4j 全文索引。
 
     注意：这是基础设施操作（索引投影），不携带知识数据作用域；
@@ -312,6 +352,8 @@ def execute_reindex(*, job_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             before_state = []
 
+        if verify_checkpoint is not None:
+            verify_checkpoint("pre_index_ddl")
         session.run(f"DROP INDEX {index_name} IF EXISTS")
         session.run(f"CREATE FULLTEXT INDEX {index_name} IF NOT EXISTS FOR (c:Chunk) ON EACH [c.text]")
 

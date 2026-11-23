@@ -64,7 +64,7 @@ class Harness:
 
     def use_db(self, name: str) -> str:
         url = f"sqlite:///{(self.tmp / name).as_posix()}"
-        self.env_file.write_text(f"ADMIN_DATABASE_URL={url}\n", encoding="utf-8")
+        self.env_file.write_text(f"ADMIN_DATABASE_URL={url}\nINTERNAL_AUTH_ENFORCE=false\n", encoding="utf-8")
         return url
 
     def _base_env(self) -> dict:

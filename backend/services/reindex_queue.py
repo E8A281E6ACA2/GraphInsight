@@ -170,6 +170,8 @@ def _reset_failed_job(conn, *, job_id: int, trace_id: str) -> None:
             "UPDATE admin_jobs SET status = 'pending', retry_count = retry_count + 1, "
             "started_at = NULL, finished_at = NULL, error_message = NULL, result = NULL, "
             "claimed_by = NULL, claim_expires_at = NULL, last_heartbeat_at = NULL, "
+            "cancel_requested = FALSE, run_round = COALESCE(run_round, 1) + 1, "
+            "version = COALESCE(version, 1) + 1, "
             "trace_id = COALESCE(NULLIF(:trace_id, ''), trace_id) "
             "WHERE id = :job_id"
         ),
@@ -184,6 +186,8 @@ def _reset_cancelled_job(conn, *, job_id: int, trace_id: str) -> None:
             "UPDATE admin_jobs SET status = 'pending', retry_count = 0, "
             "started_at = NULL, finished_at = NULL, error_message = NULL, result = NULL, "
             "claimed_by = NULL, claim_expires_at = NULL, last_heartbeat_at = NULL, "
+            "cancel_requested = FALSE, run_round = COALESCE(run_round, 1) + 1, "
+            "version = COALESCE(version, 1) + 1, "
             "trace_id = COALESCE(NULLIF(:trace_id, ''), trace_id) "
             "WHERE id = :job_id"
         ),

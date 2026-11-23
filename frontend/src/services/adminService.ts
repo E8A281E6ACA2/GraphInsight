@@ -51,13 +51,20 @@ import type {
   QATraceStatus,
   QATraceType,
   RetrievalDiagnosticsResult,
+  RetrievalModeValue,
+  RetrievalModeItem,
+  RetrievalModeOperationError,
 } from '../types/admin';
 import { API_BASE_URL } from '../utils/apiBase';
-import { clearAdminSession, setAdminToken, syncPreferredAdminHome } from '../utils/adminAuth';
+import { clearAdminSession, getAdminSessionEpoch, getAdminToken, setAdminToken, syncPreferredAdminHome } from '../utils/adminAuth';
 
 // ============================================================
 // Axios 实例配置
 // ============================================================
+
+const requestEpochs = new WeakMap<object, number>();
+const requestTokens = new WeakMap<object, string | null>();
+let loginGeneration =0;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -70,7 +77,10 @@ const apiClient = axios.create({
 // 请求拦截器 - 添加 token
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('admin_token');
+    requestEpochs.set(config, getAdminSessionEpoch());
+ // Logout carries only its captured identity, never a newer session token.
+ const token = config.url === '/api/v1/admin/auth/logout' ? null : getAdminToken();
+ requestTokens.set(config, token);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -91,7 +101,8 @@ apiClient.interceptors.response.use(
   (error: AxiosError) => {
     const requestUrl = error.config?.url || '';
     const isLoginRequest = requestUrl.includes('/api/v1/admin/auth/login');
-    if (error.response?.status === 401 && !isLoginRequest) {
+ const isLogoutRequest = requestUrl === '/api/v1/admin/auth/logout';
+    if (error.response?.status ===401 && !isLoginRequest && !isLogoutRequest && error.config && requestEpochs.get(error.config) === getAdminSessionEpoch() && requestTokens.get(error.config) === getAdminToken()) {
       // Token 过期或无效，清除并跳转到登录页
       clearAdminSession();
       window.location.href = '/admin/login';
@@ -105,15 +116,42 @@ apiClient.interceptors.response.use(
 // ============================================================
 
 interface ApiError {
-  message: string;
-  code?: number;
-  details?: unknown;
-  trace_id?: string;
+ message: string;
+ code?: number;
+ error_code?: string;
+ trace_id?: string;
 }
 
-type ApiErrorEnvelope = ApiResponse<unknown> & {
-  error?: unknown;
+type ApiErrorEnvelope = ApiResponse<{ error_code?: string }>;
+
+// Never reflect arbitrary response messages, request bodies or Axios objects.
+const errorMessages: Record<string, string> = {
+ INVALID_BODY: '请求参数不合法',
+ INVALID_CREDENTIALS: '邮箱或密码错误',
+ USER_DISABLED: '账号已停用',
+ UNAUTHORIZED: '请先登录后再操作',
+ INVALID_TOKEN: '登录状态无效，请重新登录',
+ TOKEN_EXPIRED: '登录已过期，请重新登录',
+ INVALID_PASSWORD: '当前密码不正确',
+ PERMISSION_DENIED: '当前账号权限不足',
+ USER_CONFLICT: '用户信息冲突',
+ ADMIN_STORE_UNAVAILABLE: '身份数据服务暂不可用，请稍后重试',
+ AUTHZ_UNAVAILABLE: '权限服务暂不可用，请稍后重试',
+ AUTHZ_POLICY_UNAVAILABLE: '授权策略暂不可用，请稍后重试',
+ TOKEN_ISSUE_FAILED: '登录凭证签发失败，请稍后重试',
+ VERSION_CONFLICT: '配置版本已变更，请核对最新设置后再确认保存',
+ UNKNOWN_COMMIT: '保存结果待核实',
+ CONFIG_CAS_REQUIRED: '此配置仅支持带版本的单项更新',
+ INVALID_SCOPE: '全局配置接口不支持作用域参数',
+ NOT_FOUND: '配置不存在',
 };
+
+function safeApiError(code?: number, category?: unknown, trace?: unknown): ApiError {
+ const error_code = typeof category === 'string' && Object.hasOwn(errorMessages, category) ? category : undefined;
+ const trace_id = typeof trace === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(trace) ? trace : undefined;
+ const message = error_code ? errorMessages[error_code] : '请求失败，请重试';
+ return { code, error_code, trace_id, message: trace_id ? `${message} [trace_id: ${trace_id}]` : message };
+}
 
 type ConfigValueMap = Record<string, unknown>;
 
@@ -155,7 +193,7 @@ function stableStringify(value: unknown): string {
 }
 
 function readCacheKey(url: string, config?: AxiosRequestConfig): string {
-  return `${url}|${stableStringify(config?.params || {})}`;
+  return `${getAdminSessionEpoch()}|${url}|${stableStringify(config?.params || {})}`;
 }
 
 function clearAdminReadCache() {
@@ -204,84 +242,81 @@ async function cachedGetData<T>(
 }
 
 function extractApiData<T>(response: { data: ApiResponse<T> }): T {
-  const payload = response.data;
-  if (!payload) {
-    throw { message: '响应为空' } as ApiError;
-  }
-  if (typeof payload.code === 'number' && payload.code >= 400) {
-    throw {
-      message: payload.trace_id
-        ? `${payload.message || '请求失败'} [trace_id: ${payload.trace_id}]`
-        : (payload.message || '请求失败'),
-      code: payload.code,
-      details: (payload as ApiErrorEnvelope).error,
-      trace_id: payload.trace_id,
-    } as ApiError;
-  }
-  if (typeof payload.data === 'undefined') {
-    throw {
-      message: payload.message || '响应缺少 data 字段',
-      code: payload.code,
-      details: payload,
-      trace_id: payload.trace_id,
-    } as ApiError;
-  }
-  return payload.data;
+ const payload = response.data;
+ if (!payload || typeof payload.data === 'undefined') throw safeApiError();
+ if (typeof payload.code === 'number' && payload.code >=400) {
+ throw safeApiError(payload.code, (payload.data as { error_code?: unknown } | null)?.error_code, payload.trace_id);
+ }
+ return payload.data;
 }
 
 function handleApiError(error: unknown): never {
-  console.error('API 错误处理:', error);
-
-  if (error && typeof error === 'object' && !axios.isAxiosError(error) && 'message' in error) {
-    const businessError = error as Partial<ApiError>;
-    const normalized = {
-      message: String(businessError.message || '未知错误'),
-      code: businessError.code,
-      trace_id: businessError.trace_id,
-      details: businessError.details,
-    };
-    console.error('标准化业务错误:', normalized);
-    throw error as ApiError;
-  }
-
-  if (axios.isAxiosError(error)) {
-    const axiosError = error as AxiosError<ApiErrorEnvelope>;
-    const traceId =
-      axiosError.response?.data?.trace_id ||
-      (axiosError.response?.headers?.['x-trace-id'] as string | undefined);
-    const rawMessage = axiosError.response?.data?.message || axiosError.message || '请求失败';
-    const message = traceId ? `${rawMessage} [trace_id: ${traceId}]` : rawMessage;
-    const apiError: ApiError = {
-      message,
-      code: axiosError.response?.status,
-      details: axiosError.response?.data,
-      trace_id: traceId,
-    };
-    console.error('Axios 错误:', {
-      ...apiError,
-      request: {
-        method: axiosError.config?.method,
-        baseURL: axiosError.config?.baseURL,
-        url: axiosError.config?.url,
-      },
-      response: {
-        status: axiosError.response?.status,
-        data: axiosError.response?.data,
-      },
-    });
-    throw apiError;
-  }
-
-  const unknownError = { message: '未知错误', details: error };
-  console.error('未知错误:', unknownError);
-  throw unknownError;
+ if (axios.isAxiosError<ApiErrorEnvelope>(error)) {
+ throw safeApiError(error.response?.status, error.response?.data?.data?.error_code,
+ error.response?.data?.trace_id || error.response?.headers?.['x-trace-id']);
+ }
+ const value = error as Partial<ApiError> | null;
+ throw safeApiError(value?.code, value?.error_code, value?.trace_id);
 }
 
-// ============================================================
-// 认证 API
-// ============================================================
+async function identityGet<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+ return extractApiData(await apiClient.get<ApiResponse<T>>(url, config));
+}
+
+function requireProfile(data: ProfileInfo): ProfileInfo {
+ if (!data || !Number.isInteger(data.id) || data.id <=0 || typeof data.username !== 'string'
+ || !data.username || typeof data.email !== 'string' || typeof data.is_active !== 'boolean'
+ || typeof data.created_at !== 'string' || typeof data.login_count !== 'number') throw safeApiError();
+ for (const value of [data.full_name, data.phone, data.avatar, data.last_login, data.last_login_ip]) {
+ if (value != null && typeof value !== 'string') throw safeApiError();
+ }
+ if (data.preferred_home_path != null && typeof data.preferred_home_path !== 'string') throw safeApiError();
+ return data;
+}
+
+export function bindingScopeError(payload: Pick<BindingCreateRequest, 'scope_type' | 'tenant_id' | 'project_id' | 'kb_id'>): string {
+ if (payload.scope_type === 'tenant' && !payload.tenant_id?.trim()) return '请输入 Tenant ID';
+ if (payload.scope_type === 'project' && !payload.project_id?.trim()) return '请输入 Project ID';
+ if (payload.scope_type === 'kb' && !payload.kb_id?.trim()) return '请输入 Knowledge Base ID';
+ return '';
+}
+
+function requireBindings(data: unknown, userId?: number): BindingItem[] {
+ if (!Array.isArray(data)) throw safeApiError();
+ for (const binding of data) {
+ if (!binding || !Number.isInteger(binding.id) || binding.id <=0
+ || !Number.isInteger(binding.user_id) || binding.user_id <=0
+ || (userId !== undefined && binding.user_id !== userId)
+ || !Number.isInteger(binding.role_id) || binding.role_id <=0
+ || typeof binding.role_name !== 'string' || !binding.role_name
+ || !['global', 'tenant', 'project', 'kb'].includes(binding.scope_type)
+ || typeof binding.created_at !== 'string') throw safeApiError();
+ for (const field of ['username', 'email', 'tenant_id', 'project_id', 'kb_id', 'expires_at']) {
+ if (!Object.hasOwn(binding, field) || (binding[field] !== null && typeof binding[field] !== 'string')) throw safeApiError();
+ }
+ if (!Object.hasOwn(binding, 'created_by') || (binding.created_by !== null && !Number.isInteger(binding.created_by))) throw safeApiError();
+ }
+ return data;
+}
 
 export const authApi = {
+ async login(data: LoginRequest, isCurrent: () => boolean = () => true): Promise<LoginResponseData> {
+ const generation = ++loginGeneration;
+ const epoch = getAdminSessionEpoch();
+ try {
+ const result = extractApiData(await apiClient.post<ApiResponse<LoginResponseData>>('/api/v1/admin/auth/login', data));
+ if (!result || typeof result.token !== 'string' || !result.token || !result.user
+ || !Number.isInteger(result.user.id) || result.user.id <=0
+ || typeof result.user.username !== 'string' || typeof result.expires_in !== 'number') throw safeApiError();
+ if (generation !== loginGeneration || epoch !== getAdminSessionEpoch() || !isCurrent()) throw safeApiError();
+ clearAdminReadCache();
+ setAdminToken(result.token);
+ syncPreferredAdminHome(result.user.preferred_home_path);
+ return result;
+ } catch (error) {
+ handleApiError(error);
+ }
+ },
   /**
    * 注册 - 使用邮箱注册
    */
@@ -292,75 +327,41 @@ export const authApi = {
         data
       );
 
-      if (typeof response.data?.code === 'number' && response.data.code >= 400) {
-        throw {
-          message: response.data.message || '注册失败',
-          code: response.data.code,
-          details: (response.data as ApiErrorEnvelope).error,
-        };
-      }
+      const result = extractApiData(response);
+ if (!result || !result.user) throw safeApiError();
+ return result;
+ } catch (error) {
+ handleApiError(error);
+ }
+ },
 
-      // 确保返回有效数据
-      if (!response.data.data) {
-        throw new Error('注册响应数据格式错误');
-      }
-
-      return response.data.data;
-    } catch (error) {
-      console.error('注册 API 错误:', error);
-      handleApiError(error);
-    }
-  },
-
-  /**
-   * 登录
-   */
-  async login(data: LoginRequest): Promise<LoginResponseData> {
-    try {
-      const response = await apiClient.post<ApiResponse<LoginResponseData>>(
-        '/api/v1/admin/auth/login',
-        data
-      );
-
-      if (typeof response.data?.code === 'number' && response.data.code >= 400) {
-        throw {
-          message: response.data.message || '登录失败',
-          code: response.data.code,
-          details: (response.data as ApiErrorEnvelope).error,
-        };
-      }
-
-      // 保存 token
-      if (response.data.data?.token) {
-        setAdminToken(response.data.data.token);
-      }
-      syncPreferredAdminHome(response.data.data?.user?.preferred_home_path);
-
-      return response.data.data!;
-    } catch (error) {
-      handleApiError(error);
-    }
-  },
-
-  /**
+ /**
    * 登出
    */
   async logout(): Promise<void> {
-    try {
-      await apiClient.post('/api/v1/admin/auth/logout');
-      clearAdminSession();
-    } catch {
-      // 即使失败也清除本地 token
-      clearAdminSession();
-    }
-  },
+ // Capture before clearing; the audit request must retain only the old identity.
+ const token = getAdminToken();
+ clearAdminReadCache();
+ clearAdminSession();
+ try {
+ await apiClient.post('/api/v1/admin/auth/logout', undefined, {
+ headers: token ? { Authorization: `Bearer ${token}` } : {},
+ });
+ } catch {
+ // Local logout is final even if the audit request fails or times out.
+ // No finally cleanup: a late result must not erase a newer identity.
+ }
+ },
 
-  /**
-   * 获取当前用户信息
-   */
-  async getCurrentUser(): Promise<UserInfo> {
+ /** 获取当前用户信息 */
+ async getCurrentUser(): Promise<UserInfo> {
     try {
-      const data = await cachedGetData<UserInfo>('/api/v1/admin/auth/me', undefined, { ttlMs: 3000 });
+      const epoch = getAdminSessionEpoch();
+ const data = await identityGet<UserInfo>('/api/v1/admin/auth/me');
+ // me and Profile share the signed UserItem projection; a success shell alone
+ // cannot establish a verified identity. Validate without changing null fields.
+ requireProfile(data as ProfileInfo);
+ if (epoch !== getAdminSessionEpoch()) throw safeApiError();
       syncPreferredAdminHome(data?.preferred_home_path);
       return data;
     } catch (error) {
@@ -386,6 +387,344 @@ export const authApi = {
 
 // 配置分类类型
 export type ConfigCategory = 'neo4j' | 'ai_service' | 'nl2cypher' | 'retrieval' | 'embedding' | 'vector_store' | 'document_parser';
+
+const RETRIEVAL_MODE_VALUES = new Set<RetrievalModeValue>(['keyword', 'vector', 'hybrid', 'graph_hybrid']);
+const RETRIEVAL_MODE_ALLOWED_KEYS = new Set([
+  'id',
+  'category',
+  'key',
+  'value',
+  'is_sensitive',
+  'is_encrypted',
+  'updated_by',
+  'updated_at',
+  'version',
+]);
+const RETRIEVAL_MODE_MAX_VERSION = 2147483647;
+const TRACE_HEX_32_RE = /^[0-9a-f]{32}$/;
+const RFC3339_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isPositiveSafeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
+function isValidRFC3339Timestamp(raw: unknown, requireUTC: boolean): raw is string {
+  if (typeof raw !== 'string') return false;
+  const m = RFC3339_RE.exec(raw);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  const offset = m[8];
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
+  const maxDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day < 1 || day > maxDay) return false;
+  if (m[9]) {
+    const offH = Number(m[10]);
+    const offM = Number(m[11]);
+    if (offH > 23 || offM > 59) return false;
+  }
+  if (requireUTC && offset !== 'Z' && offset !== '+00:00' && offset !== '-00:00') {
+    return false;
+  }
+  return Number.isFinite(Date.parse(raw));
+}
+
+function readHeaderCaseInsensitive(headers: unknown, targetName: string): string | undefined {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const maybeGetter = (headers as { get?: (name: string) => unknown }).get;
+  if (typeof maybeGetter === 'function') {
+    const val = maybeGetter.call(headers, targetName);
+    if (typeof val === 'string') return val;
+  }
+  const lowerTarget = targetName.toLowerCase();
+  for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+    if (k.toLowerCase() === lowerTarget && typeof v === 'string') {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+class RetrievalModeValidationSentinel extends Error {
+  constructor() {
+    super('RETRIEVAL_MODE_RESPONSE_INVALID');
+    this.name = 'RetrievalModeValidationSentinel';
+  }
+}
+
+export function isRetrievalModeValue(value: unknown): value is RetrievalModeValue {
+  return typeof value === 'string' && RETRIEVAL_MODE_VALUES.has(value as RetrievalModeValue);
+}
+
+export function validateRetrievalModeResponse(
+  httpStatus: number,
+  headers: Record<string, unknown> | unknown,
+  body: unknown,
+  expectedPut?: {
+    baselineId: number;
+    value: RetrievalModeValue;
+    expectedVersion: number;
+    actorId?: number;
+  }
+): RetrievalModeItem {
+  if (httpStatus !== 200 || !isPlainRecord(body)) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  if (body.code !== 200) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  const expectedMsg = expectedPut ? '更新成功' : '获取成功';
+  if (body.message !== expectedMsg) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  if (!isValidRFC3339Timestamp(body.timestamp, true)) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  const rawHeaderTrace = readHeaderCaseInsensitive(headers, 'x-trace-id');
+  const headerTrace = typeof rawHeaderTrace === 'string' ? rawHeaderTrace.trim() : '';
+  if (!TRACE_HEX_32_RE.test(headerTrace) || body.trace_id !== headerTrace) {
+    throw new RetrievalModeValidationSentinel();
+  }
+
+  const data = body.data;
+  if (!isPlainRecord(data)) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  for (const key of Object.keys(data)) {
+    if (!RETRIEVAL_MODE_ALLOWED_KEYS.has(key)) {
+      throw new RetrievalModeValidationSentinel();
+    }
+  }
+  for (const reqKey of ['id', 'category', 'key', 'value', 'is_sensitive', 'is_encrypted', 'updated_at', 'version']) {
+    if (!Object.hasOwn(data, reqKey)) {
+      throw new RetrievalModeValidationSentinel();
+    }
+  }
+  if (
+    !isPositiveSafeInt(data.id) ||
+    data.category !== 'retrieval' ||
+    data.key !== 'mode' ||
+    !isRetrievalModeValue(data.value) ||
+    data.is_sensitive !== false ||
+    data.is_encrypted !== false ||
+    !isPositiveSafeInt(data.version) ||
+    data.version > RETRIEVAL_MODE_MAX_VERSION
+  ) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  if (Object.hasOwn(data, 'updated_by') && !isPositiveSafeInt(data.updated_by)) {
+    throw new RetrievalModeValidationSentinel();
+  }
+  if (data.updated_at !== null && !isValidRFC3339Timestamp(data.updated_at, false)) {
+    throw new RetrievalModeValidationSentinel();
+  }
+
+  if (expectedPut) {
+    if (
+      data.id !== expectedPut.baselineId ||
+      data.value !== expectedPut.value ||
+      data.version !== expectedPut.expectedVersion + 1
+    ) {
+      throw new RetrievalModeValidationSentinel();
+    }
+    if (expectedPut.actorId !== undefined && data.updated_by !== expectedPut.actorId) {
+      throw new RetrievalModeValidationSentinel();
+    }
+  }
+
+  const item: RetrievalModeItem = {
+    id: data.id,
+    category: 'retrieval',
+    key: 'mode',
+    value: data.value,
+    is_sensitive: false,
+    is_encrypted: false,
+    updated_at: data.updated_at,
+    version: data.version,
+  };
+  if (Object.hasOwn(data, 'updated_by')) {
+    item.updated_by = data.updated_by as number;
+  }
+  return item;
+}
+
+const RETRIEVAL_MODE_STATUS_CODES: Record<number, Set<string>> = {
+  400: new Set(['INVALID_BODY', 'INVALID_SCOPE']),
+  401: new Set(['UNAUTHORIZED', 'INVALID_TOKEN', 'TOKEN_EXPIRED']),
+  403: new Set(['PERMISSION_DENIED']),
+  404: new Set(['NOT_FOUND']),
+  409: new Set(['VERSION_CONFLICT', 'CONFIG_CAS_REQUIRED']),
+  503: new Set(['ADMIN_STORE_UNAVAILABLE', 'AUTHZ_POLICY_UNAVAILABLE', 'UNKNOWN_COMMIT']),
+};
+
+export function classifyRetrievalModeFailure(
+  op: 'get' | 'put',
+  err: unknown
+): RetrievalModeOperationError {
+  if (
+    isPlainRecord(err) &&
+    typeof err.kind === 'string' &&
+    typeof err.message === 'string' &&
+    ['unknown_commit', 'conflict', 'not_found', 'invalid_body', 'unauthorized', 'forbidden', 'invalid_scope', 'unavailable'].includes(err.kind)
+  ) {
+    const safeTrace = typeof err.trace_id === 'string' && TRACE_HEX_32_RE.test(err.trace_id) ? err.trace_id : undefined;
+    const safeCode = typeof err.code === 'number' && Number.isSafeInteger(err.code) ? err.code : undefined;
+    const safeErrCode = typeof err.error_code === 'string' && Object.hasOwn(errorMessages, err.error_code) ? err.error_code : undefined;
+    if (op === 'get' && err.kind === 'unknown_commit') {
+      return { kind: 'unavailable', message: '配置数据服务不可用', code: safeCode, error_code: 'ADMIN_STORE_UNAVAILABLE', trace_id: safeTrace };
+    }
+    return {
+      kind: err.kind as RetrievalModeOperationError['kind'],
+      message: err.message,
+      code: safeCode,
+      error_code: safeErrCode,
+      trace_id: safeTrace,
+    };
+  }
+
+  if (axios.isAxiosError(err) && err.response) {
+    const status = err.response.status;
+    const rawHeaderTrace = readHeaderCaseInsensitive(err.response.headers, 'x-trace-id');
+    const headerTrace = typeof rawHeaderTrace === 'string' ? rawHeaderTrace.trim() : '';
+    const env = err.response.data;
+    const envObj = isPlainRecord(env) ? env : null;
+    const envData = envObj && isPlainRecord(envObj.data) ? envObj.data : null;
+    const envErrorCode = envData && typeof envData.error_code === 'string' ? envData.error_code : undefined;
+    const envTrace = envObj ? envObj.trace_id : undefined;
+
+    let safeTrace: string | undefined;
+    let traceConsistent = true;
+    if (headerTrace !== '') {
+      if (TRACE_HEX_32_RE.test(headerTrace) && envTrace === headerTrace) {
+        safeTrace = headerTrace;
+      } else {
+        traceConsistent = false;
+      }
+    } else if (envTrace !== undefined) {
+      traceConsistent = false;
+    }
+
+    const allowedForStatus = RETRIEVAL_MODE_STATUS_CODES[status];
+    const shellConsistent =
+      envObj !== null &&
+      envObj.code === status &&
+      envErrorCode !== undefined &&
+      Boolean(allowedForStatus && allowedForStatus.has(envErrorCode)) &&
+      traceConsistent;
+
+    if (!shellConsistent) {
+      if (op === 'put') {
+        return { kind: 'unknown_commit', message: '保存结果待核实', code: status, trace_id: safeTrace };
+      }
+      return {
+        kind: 'unavailable',
+        message: '配置数据服务不可用',
+        code: status,
+        error_code: 'ADMIN_STORE_UNAVAILABLE',
+        trace_id: safeTrace,
+      };
+    }
+
+    if (status === 409) {
+      return {
+        kind: 'conflict',
+        code: 409,
+        error_code: envErrorCode,
+        message: errorMessages[envErrorCode!] || '配置版本已变更',
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 404) {
+      return {
+        kind: 'not_found',
+        code: 404,
+        error_code: 'NOT_FOUND',
+        message: errorMessages.NOT_FOUND,
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 400 && envErrorCode === 'INVALID_BODY') {
+      return {
+        kind: 'invalid_body',
+        code: 400,
+        error_code: 'INVALID_BODY',
+        message: errorMessages.INVALID_BODY,
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 400 && envErrorCode === 'INVALID_SCOPE') {
+      return {
+        kind: 'invalid_scope',
+        code: 400,
+        error_code: 'INVALID_SCOPE',
+        message: errorMessages.INVALID_SCOPE,
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 401) {
+      return {
+        kind: 'unauthorized',
+        code: 401,
+        error_code: envErrorCode,
+        message: errorMessages[envErrorCode!] || errorMessages.UNAUTHORIZED,
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 403) {
+      return {
+        kind: 'forbidden',
+        code: 403,
+        error_code: 'PERMISSION_DENIED',
+        message: errorMessages.PERMISSION_DENIED,
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 503 && envErrorCode === 'UNKNOWN_COMMIT') {
+      if (op === 'put') {
+        return {
+          kind: 'unknown_commit',
+          code: 503,
+          error_code: 'UNKNOWN_COMMIT',
+          message: '保存结果待核实',
+          trace_id: safeTrace,
+        };
+      }
+      return {
+        kind: 'unavailable',
+        code: 503,
+        error_code: 'ADMIN_STORE_UNAVAILABLE',
+        message: '配置数据服务不可用',
+        trace_id: safeTrace,
+      };
+    }
+    if (status === 503) {
+      return {
+        kind: 'unavailable',
+        code: 503,
+        error_code: envErrorCode,
+        message: errorMessages[envErrorCode!] || '配置数据服务不可用',
+        trace_id: safeTrace,
+      };
+    }
+  }
+
+  if (op === 'put') {
+    return { kind: 'unknown_commit', message: '保存结果待核实' };
+  }
+  return {
+    kind: 'unavailable',
+    message: '配置数据服务不可用',
+    error_code: 'ADMIN_STORE_UNAVAILABLE',
+  };
+}
 
 export const configApi = {
   /**
@@ -455,6 +794,11 @@ export const configApi = {
    * 更新配置
    */
   async update(category: ConfigCategory, key: string, value: string): Promise<ConfigItem> {
+    const normCat = String(category ?? '').trim().toLowerCase();
+    const normKey = String(key ?? '').trim().toLowerCase();
+    if (normCat === 'retrieval' && normKey === 'mode') {
+      throw safeApiError(409, 'CONFIG_CAS_REQUIRED');
+    }
     try {
       const response = await apiClient.put<ApiResponse<ConfigItem>>(
         `/api/v1/admin/config/${category}/${key}`,
@@ -463,6 +807,66 @@ export const configApi = {
       return extractApiData(response);
     } catch (error) {
       handleApiError(error);
+    }
+  },
+
+  async getRetrievalMode(): Promise<RetrievalModeItem> {
+    try {
+      const response = await apiClient.get<ApiResponse<RetrievalModeItem>>(
+        '/api/v1/admin/config/retrieval/mode',
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+      return validateRetrievalModeResponse(
+        typeof response?.status === 'number' ? response.status : 0,
+        response?.headers,
+        response?.data
+      );
+    } catch (error) {
+      throw classifyRetrievalModeFailure('get', error);
+    }
+  },
+
+  async updateRetrievalMode(params: {
+    value: RetrievalModeValue;
+    expected_version: number;
+    baseline_id: number;
+    actor_id?: number;
+  }): Promise<RetrievalModeItem> {
+    if (
+      !isRetrievalModeValue(params?.value) ||
+      !isPositiveSafeInt(params?.expected_version) ||
+      params.expected_version > RETRIEVAL_MODE_MAX_VERSION ||
+      !isPositiveSafeInt(params?.baseline_id)
+    ) {
+      throw {
+        kind: 'invalid_body',
+        code: 400,
+        error_code: 'INVALID_BODY',
+        message: errorMessages.INVALID_BODY,
+      } satisfies RetrievalModeOperationError;
+    }
+    try {
+      const response = await apiClient.put<ApiResponse<RetrievalModeItem>>(
+        '/api/v1/admin/config/retrieval/mode',
+        {
+          value: params.value,
+          expected_version: params.expected_version,
+        },
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+      return validateRetrievalModeResponse(
+        typeof response?.status === 'number' ? response.status : 0,
+        response?.headers,
+        response?.data,
+        {
+          baselineId: params.baseline_id,
+          value: params.value,
+          expectedVersion: params.expected_version,
+          actorId: params.actor_id,
+        }
+      );
+    } catch (error) {
+      throw classifyRetrievalModeFailure('put', error);
     }
   },
 
@@ -532,7 +936,6 @@ export const configApi = {
       }
       return { models: fallbackModels, catalog: [] };
     } catch (error) {
-      console.error('获取模型列表 API 错误:', error);
       handleApiError(error);
     }
   },
@@ -691,9 +1094,10 @@ export const profileApi = {
    */
   async getProfile(): Promise<ProfileInfo> {
     try {
-      const data = await cachedGetData<ProfileInfo>('/api/v1/admin/profile', undefined, { ttlMs: 3000 });
-      syncPreferredAdminHome(data?.preferred_home_path);
-      return data;
+      const epoch = getAdminSessionEpoch();
+ const data = requireProfile(await identityGet<ProfileInfo>('/api/v1/admin/profile'));
+ if (epoch !== getAdminSessionEpoch()) throw safeApiError();
+           return data;
     } catch (error) {
       handleApiError(error);
     }
@@ -703,13 +1107,16 @@ export const profileApi = {
    * 更新个人资料
    */
   async updateProfile(data: ProfileUpdateRequest): Promise<ProfileInfo> {
+ const epoch = getAdminSessionEpoch();
     try {
       const response = await apiClient.put<ApiResponse<ProfileInfo>>(
         '/api/v1/admin/profile',
         data
       );
-      syncPreferredAdminHome(response.data.data?.preferred_home_path);
-      return response.data.data!;
+      const updated = requireProfile(extractApiData(response));
+ if (epoch !== getAdminSessionEpoch()) throw safeApiError();
+ syncPreferredAdminHome(updated.preferred_home_path);
+ return updated;
     } catch (error) {
       handleApiError(error);
     }
@@ -720,10 +1127,10 @@ export const profileApi = {
    */
   async changePassword(data: PasswordChangeRequest): Promise<void> {
     try {
-      await apiClient.put('/api/v1/admin/profile/password', {
+      extractApiData(await apiClient.put('/api/v1/admin/profile/password', {
         old_password: data.old_password,
         new_password: data.new_password,
-      });
+ }));
     } catch (error) {
       handleApiError(error);
     }
@@ -737,7 +1144,7 @@ export const profileApi = {
 export const rbacApi = {
   async getRoles(): Promise<RoleItem[]> {
     try {
-      return await cachedGetData<RoleItem[]>('/api/v1/admin/rbac/roles', undefined, { ttlMs: 5000 });
+      return await identityGet<RoleItem[]>('/api/v1/admin/rbac/roles');
     } catch (error) {
       handleApiError(error);
     }
@@ -753,19 +1160,20 @@ export const rbacApi = {
 
   async getBindings(params?: { user_id?: number }): Promise<BindingItem[]> {
     try {
-      return await cachedGetData<BindingItem[]>('/api/v1/admin/rbac/bindings', { params });
+      return requireBindings(await identityGet<unknown>('/api/v1/admin/rbac/bindings', { params }), params?.user_id);
     } catch (error) {
       handleApiError(error);
     }
   },
 
   async createBinding(payload: BindingCreateRequest): Promise<BindingItem> {
+ if (bindingScopeError(payload)) throw safeApiError(400, 'INVALID_BODY');
     try {
       const response = await apiClient.post<ApiResponse<BindingItem>>(
         '/api/v1/admin/rbac/bindings',
         payload
       );
-      return response.data.data!;
+      return extractApiData(response);
     } catch (error) {
       handleApiError(error);
     }
@@ -773,7 +1181,7 @@ export const rbacApi = {
 
   async deleteBinding(bindingId: number): Promise<void> {
     try {
-      await apiClient.delete(`/api/v1/admin/rbac/bindings/${bindingId}`);
+      extractApiData(await apiClient.delete(`/api/v1/admin/rbac/bindings/${bindingId}`));
     } catch (error) {
       handleApiError(error);
     }
@@ -793,7 +1201,7 @@ export const usersApi = {
     department?: string;
   }): Promise<PaginatedData<AdminUserItem>> {
     try {
-      return await cachedGetData<PaginatedData<AdminUserItem>>('/api/v1/admin/users', { params });
+      return await identityGet<PaginatedData<AdminUserItem>>('/api/v1/admin/users', { params });
     } catch (error) {
       handleApiError(error);
     }

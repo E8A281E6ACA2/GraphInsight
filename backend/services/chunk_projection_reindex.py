@@ -511,7 +511,13 @@ def _status_kwargs(item: Dict[str, Any], graph_state: str, vector_state: str) ->
     return kwargs
 
 
-def reindex_chunks(*, job_id: int, payload: Dict[str, Any], scope: Dict[str, str]) -> Dict[str, Any]:
+def reindex_chunks(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    scope: Dict[str, str],
+    verify_checkpoint: Optional[Any] = None,
+) -> Dict[str, Any]:
     """消费一个 reindex_chunks job：按 targets 重建 chunk 投影并回写状态。"""
     kb_id = scope["kb_id"]
     targets = _normalize_targets(payload.get("targets"))
@@ -621,11 +627,15 @@ def reindex_chunks(*, job_id: int, payload: Dict[str, Any], scope: Dict[str, str
     # 能力未配置时不写索引，状态由 _resolve_state/_resolve_vector_state 落 skipped（§8.4）
     graph_write = [item for item in graph_items if capabilities["graph"]]
     vector_write = [item for item in vector_items if capabilities["vector"]]
+    if graph_write and verify_checkpoint is not None:
+        verify_checkpoint("pre_projection_write")
     graph_outcome = _write_neo4j_projection(kb_id, graph_write) if graph_write else {}
 
     vector_blocked = ""
     vector_outcome: Dict[str, str] = {}
     if vector_write:
+        if verify_checkpoint is not None:
+            verify_checkpoint("pre_projection_write")
         # P1-1 修复：这里**不再**用 `has_content_revision_field()`（只看 primary）做前置拦截——
         # 那会让 legacy v2 在还没走到统一入口时就被拒，S1 路径永远不可达。判据统一交给
         # `_write_milvus_projection` → `vector_store.upsert_chunks`（唯一写入契约）：

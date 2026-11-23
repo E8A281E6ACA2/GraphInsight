@@ -10,9 +10,11 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
+    CheckConstraint,
     UniqueConstraint,
     Index,
 )
+from sqlalchemy import text
 from sqlalchemy.sql import func
 from .database import Base
 
@@ -35,6 +37,8 @@ class AdminUser(Base):
 
     # 状态
     is_active = Column(Boolean, default=True)
+    # 令牌吊销代际版本（N-040.02，无二级索引以保留 SQLite 回滚能力）
+    auth_version = Column(BigInteger, nullable=False, default=1, server_default="1")
 
     # 登录信息
     last_login = Column(DateTime(timezone=True))
@@ -44,6 +48,10 @@ class AdminUser(Base):
     # 时间戳
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("auth_version >= 1", name="chk_admin_users_auth_version_positive"),
+    )
 
 
 class AdminConfig(Base):
@@ -179,6 +187,8 @@ class AdminJob(Base):
     retry_count = Column(Integer, nullable=False, default=0)
     max_retries = Column(Integer, nullable=False, default=3)
     requested_by = Column(Integer, ForeignKey("admin_users.id"), nullable=True, index=True)
+    requested_auth_version = Column(BigInteger, nullable=True)
+    execution_plane = Column(String(20), nullable=False, default="user", server_default=text("'user'"))
     trace_id = Column(String(100), nullable=True, index=True)
     claimed_by = Column(String(100), nullable=True, index=True)
     claim_expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
@@ -187,6 +197,43 @@ class AdminJob(Base):
     finished_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    # GI-WO-050.01/02 fencing & recovery columns (NO index=True, NO CheckConstraint in ORM metadata: ADV-6A-04)
+    claim_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    run_round = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    cancel_requested = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+
+
+class AdminJobTarget(Base):
+    """Frozen per-document batch targets for build_graph / target-aware jobs (GI-WO-050.01/02)."""
+    __tablename__ = "admin_job_targets"
+
+    id = Column(Integer, primary_key=True)
+    job_id = Column(Integer, ForeignKey("admin_jobs.id", ondelete="CASCADE"), nullable=False)
+    kb_id = Column(String(100), nullable=False)
+    doc_id = Column(String(64), nullable=False)
+    state = Column(String(20), nullable=False, default="pending", server_default=text("'pending'"))
+    claim_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    attempt = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    claimed_by = Column(String(100), nullable=True)
+    claim_expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_heartbeat_at = Column(DateTime(timezone=True), nullable=True)
+    source_version = Column(BigInteger, nullable=True)
+    delete_epoch = Column(BigInteger, nullable=True)
+    expected_current_version = Column(BigInteger, nullable=True)
+    publication_ref = Column(String(128), nullable=True)
+    no_op = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    result = Column(Text, nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("job_id", "doc_id", name="uq_admin_job_targets_job_doc"),
+        Index("ix_admin_job_targets_job_state", "job_id", "state"),
+    )
 
 
 class KnowledgeBase(Base):
@@ -242,12 +289,55 @@ class KnowledgeBaseDocument(Base):
     error_summary = Column(Text)
     created_by = Column(Integer, ForeignKey("admin_users.id"), nullable=True)
     updated_by = Column(Integer, ForeignKey("admin_users.id"), nullable=True)
+    delete_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
         UniqueConstraint("kb_id", "sha256", "version", name="uq_kb_document_content_version"),
         Index("idx_kb_document_kb_status", "kb_id", "status"),
+    )
+
+
+class DocumentUploadStaging(Base):
+    """文档上传暂存与幂等绑定状态表（GI-WO-045.01 / 045.02）"""
+    __tablename__ = "document_upload_stagings"
+
+    id = Column(Integer, primary_key=True)
+    staging_id = Column(String(64), nullable=False, unique=True)
+    kb_id = Column(String(100), nullable=False)
+    tenant_id = Column(String(100), nullable=False)
+    project_id = Column(String(100), nullable=False)
+    principal_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    idempotency_key = Column(String(128), nullable=True)
+    request_fingerprint = Column(String(64), nullable=False)
+    original_name = Column(String(255), nullable=False)
+    staged_rel_path = Column(String(500), nullable=False)
+    size = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    sha256 = Column(String(64), nullable=False)
+    state = Column(String(20), nullable=False, default="staged", server_default=text("'staged'"))
+    state_epoch = Column(BigInteger, nullable=False, default=1, server_default=text("1"))
+    bound_doc_id = Column(String(64), nullable=True)
+    cleaner_owner = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('staged', 'bound', 'abandoned', 'collectible', 'collected')",
+            name="chk_doc_upload_staging_state",
+        ),
+        CheckConstraint("state_epoch >= 1", name="chk_doc_upload_staging_state_epoch"),
+        Index("idx_doc_upload_staging_kb_state", "kb_id", "state"),
+        Index(
+            "uq_doc_upload_staging_kb_idem_bound",
+            "kb_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL AND state = 'bound'"),
+            sqlite_where=text("idempotency_key IS NOT NULL AND state = 'bound'"),
+        ),
     )
 
 
@@ -279,4 +369,278 @@ class AdminQATrace(Base):
     __table_args__ = (
         Index("idx_admin_qa_trace_type_created", "qa_type", "created_at"),
         Index("idx_admin_qa_trace_status_created", "status", "created_at"),
+    )
+
+
+class DocumentPublication(Base):
+    """Per-document authoritative current published generation pointer (GI-WO-050.03..07)."""
+    __tablename__ = "document_publications"
+
+    id = Column(Integer, primary_key=True)
+    kb_id = Column(String(100), nullable=False)
+    doc_id = Column(String(64), nullable=False)
+    current_generation = Column(BigInteger, nullable=False)
+    current_manifest_id = Column(String(128), nullable=False)
+    current_source_version = Column(BigInteger, nullable=True)
+    current_delete_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    current_revision_digest = Column(String(64), nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("kb_id", "doc_id", name="uq_doc_pub_kb_doc"),
+    )
+
+
+class PublicationManifest(Base):
+    """Immutable generation publication manifest & multi-leg GC state (GI-WO-050.03..07)."""
+    __tablename__ = "publication_manifests"
+
+    manifest_id = Column(String(128), primary_key=True)
+    kb_id = Column(String(100), nullable=False)
+    doc_id = Column(String(64), nullable=False)
+    generation = Column(BigInteger, nullable=False)
+    job_id = Column(Integer, ForeignKey("admin_jobs.id", ondelete="SET NULL"), nullable=True)
+    target_claim_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    worker_id = Column(String(100), nullable=True)
+    staging_id = Column(String(64), nullable=True)
+    source_version = Column(BigInteger, nullable=True)
+    delete_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    expected_current_generation = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    chunk_revision_set_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    revision_digest = Column(String(64), nullable=False)
+    config_version = Column(String(128), nullable=True)
+    graph_namespace = Column(String(128), nullable=False)
+    vector_namespace = Column(String(128), nullable=True)
+    file_key = Column(String(255), nullable=False)
+    graph_required = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    vector_required = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    graph_status = Column(String(32), nullable=False, default="pending", server_default=text("'pending'"))
+    vector_status = Column(String(32), nullable=False, default="pending", server_default=text("'pending'"))
+    readability_receipt_json = Column(Text, nullable=True)
+    state = Column(String(32), nullable=False, default="staging", server_default=text("'staging'"))
+    idempotency_key = Column(String(128), nullable=True)
+    legal_hold = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    history_hold = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    retention_until = Column(DateTime(timezone=True), nullable=True)
+    retired_at = Column(DateTime(timezone=True), nullable=True)
+    cleaning_claimed_by = Column(String(100), nullable=True)
+    cleaning_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    full_purged = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    gc_legs_json = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("kb_id", "doc_id", "generation", name="uq_pub_manifest_kb_doc_gen"),
+        Index(
+            "uq_pub_manifest_kb_doc_idem",
+            "kb_id",
+            "doc_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index("ix_pub_manifest_kb_doc_state", "kb_id", "doc_id", "state"),
+    )
+
+
+class PublicationReaderPin(Base):
+    """Finite lease pin protecting an old publication generation during long-running QA reads."""
+    __tablename__ = "publication_reader_pins"
+
+    pin_id = Column(String(128), primary_key=True)
+    manifest_id = Column(String(128), ForeignKey("publication_manifests.manifest_id", ondelete="CASCADE"), nullable=False)
+    kb_id = Column(String(100), nullable=False)
+    doc_id = Column(String(64), nullable=False)
+    generation = Column(BigInteger, nullable=False)
+    reader_id = Column(String(128), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    released_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_pub_pin_manifest_active", "manifest_id", "released_at", "expires_at"),
+    )
+
+
+class PublicationGCLedger(Base):
+    """Per-leg persistent reconciliation state for retired publication manifests."""
+    __tablename__ = "publication_gc_ledger"
+
+    id = Column(Integer, primary_key=True)
+    manifest_id = Column(String(128), ForeignKey("publication_manifests.manifest_id", ondelete="CASCADE"), nullable=False)
+    leg = Column(String(32), nullable=False)
+    artifact_key = Column(String(255), nullable=False)
+    status = Column(String(32), nullable=False, default="pending", server_default=text("'pending'"))
+    attempts = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    last_error = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("manifest_id", "leg", name="uq_pub_gc_ledger_manifest_leg"),
+    )
+
+
+class DocQAGeneration(Base):
+    """Persistent DocQA generation lifecycle record (GI-WO-060.01..06)."""
+    __tablename__ = "docqa_generations"
+
+    generation_id = Column(String(128), primary_key=True)
+    stream_id = Column(String(128), nullable=False)
+    parent_generation_id = Column(String(128), nullable=True)
+    attempt = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    is_regenerate = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    principal_id = Column(Integer, ForeignKey("admin_users.id", ondelete="CASCADE"), nullable=False)
+    auth_version = Column(BigInteger, nullable=False)
+    tenant_id = Column(String(100), nullable=True)
+    project_id = Column(String(100), nullable=True)
+    kb_id = Column(String(100), nullable=False)
+    idempotency_key = Column(String(128), nullable=True)
+    request_fingerprint = Column(String(128), nullable=False)
+    state = Column(String(32), nullable=False, default="accepted", server_default=text("'accepted'"))
+    error_code = Column(String(64), nullable=True)
+    error_message = Column(Text, nullable=True)
+    generation_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    claimed_by = Column(String(128), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_progress_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    no_progress_deadline = Column(DateTime(timezone=True), nullable=False)
+    absolute_deadline = Column(DateTime(timezone=True), nullable=False)
+    evidence_manifest_json = Column(Text, nullable=True)
+    final_answer = Column(Text, nullable=True)
+    final_citations_json = Column(Text, nullable=True)
+    retention_until = Column(DateTime(timezone=True), nullable=True)
+    min_available_seq = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    trace_id = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("stream_id", name="uq_docqa_gen_stream_id"),
+        Index(
+            "uq_docqa_gen_scope_idem",
+            "principal_id",
+            "kb_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_docqa_gen_state_lease",
+            "state",
+            "lease_expires_at",
+            "no_progress_deadline",
+            "absolute_deadline",
+        ),
+    )
+
+
+class DocQAStreamEvent(Base):
+    """Persist-before-send replay log for DocQA SSE streams (GI-WO-060.02..05)."""
+    __tablename__ = "docqa_stream_events"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    generation_id = Column(String(128), ForeignKey("docqa_generations.generation_id", ondelete="CASCADE"), nullable=False)
+    stream_id = Column(String(128), nullable=False)
+    seq = Column(Integer, nullable=False)
+    kind = Column(String(32), nullable=False)
+    payload_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    generation_epoch = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    quarantined = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("stream_id", "seq", name="uq_docqa_stream_events_stream_seq"),
+        Index(
+            "uq_docqa_stream_events_terminal",
+            "stream_id",
+            unique=True,
+            postgresql_where=text("kind IN ('completed', 'failed', 'cancelled')"),
+            sqlite_where=text("kind IN ('completed', 'failed', 'cancelled')"),
+        ),
+        Index("ix_docqa_stream_events_gen_seq", "generation_id", "quarantined", "seq"),
+    )
+
+
+class AdminAuditEventLedger(Base):
+    """Fail-closed business action & durable rejection audit ledger (GI-WO-070.02)."""
+    __tablename__ = "audit_event_ledger"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    event_id = Column(String(128), nullable=False)
+    trace_id = Column(String(100), nullable=True)
+    # Deliberately no FK to admin_users(id) so deleted/unknown/unauthenticated rejections never fail with PG 23503.
+    actor_id = Column(Integer, nullable=True)
+    actor_subject = Column(String(255), nullable=True)
+    actor_auth_version = Column(BigInteger, nullable=True)
+    scope_type = Column(String(32), nullable=False, default="global", server_default=text("'global'"))
+    tenant_id = Column(String(100), nullable=True)
+    project_id = Column(String(100), nullable=True)
+    kb_id = Column(String(100), nullable=True)
+    action = Column(String(100), nullable=False)
+    resource = Column(String(100), nullable=False)
+    resource_id = Column(String(128), nullable=True)
+    outcome = Column(String(32), nullable=False)
+    error_code = Column(String(64), nullable=True)
+    source_plane = Column(String(32), nullable=False, default="go_control", server_default=text("'go_control'"))
+    delivery_mode = Column(String(32), nullable=False, default="same_tx", server_default=text("'same_tx'"))
+    details_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    occurred_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    persisted_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("event_id", name="uq_audit_event_ledger_event_id"),
+        Index("ix_audit_event_ledger_trace_occurred", "trace_id", "occurred_at"),
+        Index("ix_audit_event_ledger_action_outcome", "action", "outcome", "occurred_at"),
+        Index("ix_audit_event_ledger_scope_occurred", "kb_id", "resource", "occurred_at"),
+        Index("ix_audit_event_ledger_actor_occurred", "actor_id", "occurred_at"),
+    )
+
+
+class AdminAuditEventConsumption(Base):
+    """Consumer-scoped idempotent terminal effect guard for audit events (F-U01-01)."""
+    __tablename__ = "audit_event_consumptions"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    consumer_id = Column(String(128), nullable=False)
+    event_id = Column(String(128), nullable=False)
+    outcome = Column(String(32), nullable=False, default="applied", server_default=text("'applied'"))
+    effect_hash = Column(String(64), nullable=True)
+    consumed_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("consumer_id", "event_id", name="uq_audit_event_consumptions_consumer_event"),
+        Index("ix_audit_event_consumptions_event_id", "event_id"),
+    )
+
+
+class AdminOpsProtocolState(Base):
+    """Controlled protocol switchover, write freeze & compatibility state (GI-WO-090.01)."""
+    __tablename__ = "ops_protocol_state"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    state_key = Column(String(64), nullable=False, default="default", server_default=text("'default'"))
+    protocol_version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    schema_version = Column(String(64), nullable=False, default="stage12_ops_v1", server_default=text("'stage12_ops_v1'"))
+    switchover_state = Column(String(32), nullable=False, default="active", server_default=text("'active'"))
+    write_freeze = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    min_reader_version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    frozen_pre_digest = Column(String(64), nullable=True)
+    frozen_post_digest = Column(String(64), nullable=True)
+    last_error_code = Column(String(64), nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("state_key", name="uq_ops_protocol_state_key"),
+        CheckConstraint("protocol_version >= 1", name="ck_ops_protocol_state_protocol_version"),
+        CheckConstraint("min_reader_version >= 1", name="ck_ops_protocol_state_min_reader_version"),
+        CheckConstraint(
+            "switchover_state IN ('active', 'migrating', 'write_frozen', 'reconciling', 'rolled_back', 'aborted')",
+            name="ck_ops_protocol_state_switchover_state",
+        ),
     )

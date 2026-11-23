@@ -628,16 +628,16 @@ export interface PermissionItem {
 export interface BindingItem {
   id: number;
   user_id: number;
-  username?: string;
-  email?: string;
+  username: string | null;
+  email: string | null;
   role_id: number;
   role_name: string;
   scope_type: ScopeType;
-  tenant_id?: string;
-  project_id?: string;
-  kb_id?: string;
-  expires_at?: string;
-  created_by?: number;
+  tenant_id: string | null;
+  project_id: string | null;
+  kb_id: string | null;
+  expires_at: string | null;
+  created_by: number | null;
   created_at: string;
 }
 
@@ -837,15 +837,15 @@ export interface ProfileInfo {
   id: number;
   username: string;
   email: string;
-  full_name?: string;
-  phone?: string;
-  avatar?: string;
-  preferred_home_path?: '/admin/dashboard' | '/workspace';
+  full_name?: string | null;
+  phone?: string | null;
+  avatar?: string | null;
+  preferred_home_path?: string | null;
   is_active: boolean;
   created_at: string;
-  last_login?: string;
+  last_login?: string | null;
   login_count: number;
-  last_login_ip?: string;
+  last_login_ip?: string | null;
 }
 
 /**
@@ -865,4 +865,54 @@ export interface PasswordChangeRequest {
   old_password: string;
   new_password: string;
   confirm_password: string;
+}
+
+// ============================================================
+// 单键 retrieval/mode CAS 相关类型 (GI-WO-070.01)
+// ============================================================
+
+export type RetrievalModeValue = 'keyword' | 'vector' | 'hybrid' | 'graph_hybrid';
+
+export interface RetrievalModeItem {
+  id: number;
+  category: 'retrieval';
+  key: 'mode';
+  value: RetrievalModeValue;
+  is_sensitive: false;
+  is_encrypted: false;
+  updated_by?: number;
+  updated_at: string | null;
+  version: number;
+}
+
+export type RetrievalModeErrorCode =
+  | 'INVALID_BODY'
+  | 'NOT_FOUND'
+  | 'VERSION_CONFLICT'
+  | 'ADMIN_STORE_UNAVAILABLE'
+  | 'UNKNOWN_COMMIT'
+  | 'CONFIG_CAS_REQUIRED'
+  | 'AUTHZ_POLICY_UNAVAILABLE'
+  | 'INVALID_SCOPE'
+  | 'UNAUTHORIZED'
+  | 'INVALID_TOKEN'
+  | 'TOKEN_EXPIRED'
+  | 'PERMISSION_DENIED';
+
+export type RetrievalModeFailureKind =
+  | 'unknown_commit'
+  | 'conflict'
+  | 'not_found'
+  | 'invalid_body'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'invalid_scope'
+  | 'unavailable';
+
+export interface RetrievalModeOperationError {
+  kind: RetrievalModeFailureKind;
+  message: string;
+  code?: number;
+  error_code?: string;
+  trace_id?: string;
 }

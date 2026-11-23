@@ -1,0 +1,143 @@
+{
+  "manifest_id": "gi070-02-qa-evidence-20261123",
+  "stage": "Stage 11 Step 11C Independent QA (GI-WO-070.02)",
+  "qa_identity": "gi_independent_qa (antigravity:fcedd2b9-4b44-4afb-859a-457efa82ee5e)",
+  "generated_at_utc": "2026-11-23T03:35:15Z",
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi070-02-audit-trace",
+  "verdict": "PASS_BOUNDED_STAGE11_070_02_AUDIT_TRACE",
+  "entry_count": 22,
+  "files": [
+    {
+      "filename": "integrity-verification.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/integrity-verification.json",
+      "bytes": 28327,
+      "sha256": "8966a74182617237869844c4f65dfc8bdf7742287544a64cb204f434e43d5a9d"
+    },
+    {
+      "filename": "phase1-summary.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/phase1-summary.json",
+      "bytes": 164,
+      "sha256": "17467c52035d4aec9b1c4105d8c723fe26d1acf565ba547d9578bfc243a0bf17"
+    },
+    {
+      "filename": "qa-cleanup-proof.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-cleanup-proof.json",
+      "bytes": 203,
+      "sha256": "1369fdbce80de76a343f55e3edc458a8f536c36169bb4ec6a7c6a9ea26f69943"
+    },
+    {
+      "filename": "qa-frontend-offline-and-tsc.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-frontend-offline-and-tsc.log",
+      "bytes": 5119,
+      "sha256": "2a5f9c39f9a8dfe84cc8db2fa2f138b7a20e31bf0a3cf9046c52a767f5b4d2c1"
+    },
+    {
+      "filename": "qa-go-gateway-phase1.stderr",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase1.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "qa-go-gateway-phase1.stdout",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase1.stdout",
+      "bytes": 2589,
+      "sha256": "b865881e758e7f6b6a95531b60deb2077a7e7afab9b08ae1e7891c94abfbaf17"
+    },
+    {
+      "filename": "qa-go-gateway-phase1b.stderr",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase1b.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "qa-go-gateway-phase1b.stdout",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase1b.stdout",
+      "bytes": 3292,
+      "sha256": "c1cd4983d86312a5bd54ceca3de0c051f6502031812e73601a8508f322f615ff"
+    },
+    {
+      "filename": "qa-go-gateway-phase2.stderr",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase2.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "qa-go-gateway-phase2.stdout",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-gateway-phase2.stdout",
+      "bytes": 8897,
+      "sha256": "c6fdcafb001898b8ea6e7e6593b9977e0bf010d608f844006cdd3d77a6a7d86a"
+    },
+    {
+      "filename": "qa-go-test-httpserver-l2-realpg.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-test-httpserver-l2-realpg.log",
+      "bytes": 4336,
+      "sha256": "9f4144ab6fe5104c0aafd1eda1a6126f99587038617e7c37bb5b8485b799c2be"
+    },
+    {
+      "filename": "qa-go-test-race-offline.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-go-test-race-offline.log",
+      "bytes": 199949,
+      "sha256": "d5199c275ef13da270ef6c402b1876a705efe2f8da087913d208d43c7ec9bb1d"
+    },
+    {
+      "filename": "qa-host-preflight.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-host-preflight.json",
+      "bytes": 149,
+      "sha256": "ae6c79446854c025b539b62d7b1f43b1df41d6a4b304b34af83bea75fd263926"
+    },
+    {
+      "filename": "qa-l2-real-pg-all11.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-l2-real-pg-all11.log",
+      "bytes": 4254,
+      "sha256": "a24d730b462f15bead7f6fd43a7c3d9f136b5482bdfc68715c6c8064ceaf0a4b"
+    },
+    {
+      "filename": "qa-live-audit-trace-probes.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-live-audit-trace-probes.json",
+      "bytes": 1580,
+      "sha256": "5233fbbc9e495411fa88eceff1586f9d0d6f979572cad90860a689b51e6c25e2"
+    },
+    {
+      "filename": "qa-live-probes-runner.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-live-probes-runner.py",
+      "bytes": 28729,
+      "sha256": "4b55e6e7bf5a518cd467bb0f70762541023a483f1ca819378522fdb8ba1f89c5"
+    },
+    {
+      "filename": "qa-main-head-migration-cleanup-direct.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-main-head-migration-cleanup-direct.log",
+      "bytes": 1506,
+      "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+    },
+    {
+      "filename": "qa-pg16-migrations-and-constraints.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-pg16-migrations-and-constraints.log",
+      "bytes": 43891,
+      "sha256": "33422802864acd764bed8c4ec102bf73929cca8c67e8c076b91e955ac96cf727"
+    },
+    {
+      "filename": "qa-python-cost-summary-unit.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-python-cost-summary-unit.log",
+      "bytes": 24,
+      "sha256": "58025ca58526e87bb962b09646b65a652abba672b279a1cc59fbb3d9dea2275c"
+    },
+    {
+      "filename": "qa-python-offline-units-and-smoke.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-python-offline-units-and-smoke.log",
+      "bytes": 28491,
+      "sha256": "2e69536bb9194aa69abaacf022e0ac5668a83416372138a0fb4c5fccd4fa25ff"
+    },
+    {
+      "filename": "qa-python-stage11-ast-selfcheck.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-python-stage11-ast-selfcheck.log",
+      "bytes": 88,
+      "sha256": "f661014516949831dc7375a9a60d4ebaaa28b681569cae5f17cf305a8f67d347"
+    },
+    {
+      "filename": "qa-python-unified-boundary-guards.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi070-02-qa-evidence-20261123/qa-python-unified-boundary-guards.log",
+      "bytes": 76496,
+      "sha256": "c18795b3aa5df8e13a6d2989186ba46bc95cbb6869a3f4e84e0bd4c977a22a86"
+    }
+  ]
+}

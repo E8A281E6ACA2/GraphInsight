@@ -23,8 +23,17 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.ResponseWriter.WriteHeader(status)
 }
 
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
 func Trace(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if traceID, ok := retrievalModeTraceFromContext(r.Context()); ok {
+			w.Header().Set(traceHeader, traceID)
+			next.ServeHTTP(w, r)
+			return
+		}
 		traceID := strings.TrimSpace(r.Header.Get(traceHeader))
 		if traceID == "" {
 			traceID = newTraceID()
@@ -68,12 +77,17 @@ func RequestLogging(logger *slog.Logger, next http.Handler, metricsOpt ...*apiMe
 		if metrics != nil {
 			metrics.Observe(r.Method, r.URL.Path, recorder.status, duration)
 		}
+		traceID := strings.TrimSpace(w.Header().Get(traceHeader))
+		if traceID == "" {
+			traceID = strings.TrimSpace(r.Header.Get(traceHeader))
+		}
 		logger.Info("request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", recorder.status,
 			"duration_ms", duration.Milliseconds(),
 			"remote_addr", r.RemoteAddr,
+			"trace_id", traceID,
 		)
 	})
 }

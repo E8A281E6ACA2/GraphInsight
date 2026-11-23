@@ -95,19 +95,19 @@ def main() -> int:
         )
 
     status, body = _request(f"{python_base_url}/api/internal/docqa/health?probe_llm=false")
-    _assert(status == 403, f"expected 403 for internal route without Go header, got status={status}, body={body}")
+    _assert(status in {401, 403, 503}, f"expected 401/403/503 for internal route without credentials, got status={status}, body={body}")
 
     status, body = _request(
         f"{python_base_url}/api/internal/docqa/health?probe_llm=false",
-        headers={"X-Go-Orchestrator": "graphinsight-go"},
+        headers={"X-Go-Orchestrator": "graphinsight-go", "X-Trace-Id": "static-only-smoke"},
     )
-    _assert(status == 400, f"expected 400 for internal route without trace header, got status={status}, body={body}")
+    _assert(status in {401, 503}, f"expected 401/503 for static X-Go-Orchestrator alone, got status={status}, body={body}")
 
     status, body = _request(
         f"{python_base_url}/api/internal/docqa/health?probe_llm=false",
         headers={"X-Go-Proxy": "graphinsight-go", "X-Trace-Id": "proxy-only-smoke"},
     )
-    _assert(status == 403, f"expected 403 for proxy-only business capability access, got status={status}, body={body}")
+    _assert(status in {401, 403, 503}, f"expected 401/403/503 for proxy-only access, got status={status}, body={body}")
 
     wake_req = urllib.request.Request(f"{python_base_url}/api/internal/jobs/wake", method="POST")
     try:
@@ -117,18 +117,21 @@ def main() -> int:
     except urllib.error.HTTPError as exc:
         wake_status = exc.code
         wake_body = json.loads(exc.read().decode("utf-8", errors="replace"))
-    _assert(wake_status == 403, f"expected wake route forbid status=403, got status={wake_status}, body={wake_body}")
-    _assert(wake_body.get("code") == 403, f"expected wake route forbid envelope without Go proxy header, got body={wake_body}")
+    _assert(wake_status in {401, 403, 503}, f"expected wake route reject without token, got status={wake_status}, body={wake_body}")
 
-    wake_req = urllib.request.Request(
+    wake_static_req = urllib.request.Request(
         f"{python_base_url}/api/internal/jobs/wake",
-        headers={"X-Go-Proxy": "graphinsight-go"},
+        headers={"X-Go-Proxy": "graphinsight-go", "X-Trace-Id": "wake-static-only"},
         method="POST",
     )
-    with urllib.request.urlopen(wake_req, timeout=15) as resp:
-        wake_body = json.loads(resp.read().decode("utf-8", errors="replace"))
-        _assert(resp.status == 200, f"expected wake route accepted status=200, got status={resp.status}, body={wake_body}")
-        _assert(wake_body.get("code") == 200, f"expected wake route success envelope with Go proxy header, got body={wake_body}")
+    try:
+        with urllib.request.urlopen(wake_static_req, timeout=15) as resp:
+            wake_static_body = json.loads(resp.read().decode("utf-8", errors="replace"))
+            wake_static_status = resp.status
+    except urllib.error.HTTPError as exc:
+        wake_static_status = exc.code
+        wake_static_body = json.loads(exc.read().decode("utf-8", errors="replace"))
+    _assert(wake_static_status in {401, 503}, f"expected wake route reject static header alone, got status={wake_static_status}, body={wake_static_body}")
 
     status, body = _request(
         f"{python_base_url}/api/v1/admin/jobs/internal/wake",
@@ -145,13 +148,41 @@ def main() -> int:
     )
     _assert(status == 404, f"expected removed Python authorize compat route to stay absent even with Go authz header, got status={status}, body={body}")
 
-    status, body = _request(
-        f"{python_base_url}/api/internal/docqa/health?probe_llm=false",
-        headers={"X-Go-Orchestrator": "graphinsight-go", "X-Trace-Id": "smoke-unified-mode"},
-    )
-    _assert(status == 200, f"expected 200 for internal route with Go header, got status={status}, body={body}")
-    _assert(isinstance(body, dict), f"expected dict body, got {type(body)}")
-    _assert(body.get("trace_id") == "smoke-unified-mode", f"unexpected trace_id body={body}")
+    secret = os.getenv("INTERNAL_SERVICE_SECRET", "").strip()
+    if secret:
+        import time as _time
+        import uuid as _uuid
+        from pathlib import Path as _Path
+        sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+        from api.internal_delegation import compute_scope_hash, sign_internal_jwt
+
+        now_ts = int(_time.time())
+        health_tok = sign_internal_jwt(
+            {
+                "iss": "graphinsight-go",
+                "aud": "graphinsight-python",
+                "tok_type": "internal_service",
+                "plane": "system",
+                "sub": "system:go-control-plane",
+                "perm": "system:docqa:health",
+                "route": "/api/internal/docqa/health",
+                "method": "GET",
+                "scope": {"tenant_id": "", "project_id": "", "kb_ids": []},
+                "scope_hash": compute_scope_hash("", "", ()),
+                "tid": "smoke-unified-mode",
+                "jti": _uuid.uuid4().hex,
+                "iat": now_ts,
+                "nbf": now_ts,
+                "exp": now_ts + 30,
+            },
+            secret,
+        )
+        status, body = _request(
+            f"{python_base_url}/api/internal/docqa/health?probe_llm=false",
+            headers={"X-Go-Internal-Token": health_tok, "X-Trace-Id": "smoke-unified-mode"},
+        )
+        _assert(status == 200, f"expected 200 for internal route with signed Go token, got status={status}, body={body}")
+        _assert(isinstance(body, dict) and body.get("trace_id") == "smoke-unified-mode", f"unexpected trace_id body={body}")
 
     status, body = _request(f"{go_base_url}/health")
     _assert(status == 200, f"expected 200 for Go health route, got status={status}, body={body}")

@@ -1,0 +1,50 @@
+{"time":"2026-11-22T23:32:27.20866619+08:00","level":"WARN","msg":"neo4j init failed, query endpoint will return 503","error":"verify neo4j connectivity failed: ConnectivityError: dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:27.245743545+08:00","level":"INFO","msg":"go api starting","addr":"127.0.0.1:43673","service":"GraphInsight QA Stage7 V2 Gateway","version":"0.1.0"}
+{"time":"2026-11-22T23:32:27.278802912+08:00","level":"INFO","msg":"request","method":"GET","path":"/health","status":200,"duration_ms":1,"remote_addr":"127.0.0.1:55242"}
+{"time":"2026-11-22T23:33:29.076579395+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-22T23:33:29.076935738+08:00","level":"INFO","msg":"go api shutting down"}
+:"2026-11-22T23:32:33.712659162+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:33.712774524+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":15,"remote_addr":"127.0.0.1:33388"}
+{"time":"2026-11-22T23:32:33.718813345+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:33.718883677+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/clear-kb","status":201,"duration_ms":4,"remote_addr":"127.0.0.1:33396"}
+{{"time":"2026-11-22T23:33:29.076769426+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-22T23:33:29.077665592+08:00","level":"INFO","msg":"go api shutting down"}
+0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:33.824598307+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/clear-kb","status":201,"duration_ms":8,"remote_addr":"127.0.0.1:33402"}{"time":"2026-11-22T23:33:29.076685648+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-22T23:33:29.077145307+08:00","level":"INFO","msg":"go api shutting down"}
+0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:34.401717814+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":7,"remote_addr":"127.0.0.1:33414"}
+{"time":"2026-11-22T23:32:34.428022476+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:34.428095557+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/6:retry","status":200,"duration_ms":8,"remote_addr":"127.0.0.1:33416"}
+{"time":"2026-11-22T23:32:34.443061692+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/6:retry","status":400,"duration_ms":3,"remote_addr":"127.0.0.1:33428"}
+{{"time":"2026-11-22T23:33:29.076548351+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-22T23:33:29.076736047+08:00","level":"INFO","msg":"go api shutting down"}
+0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:34.450350743+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/clear-kb","status":201,"duration_ms":5,"remote_addr":"127.0.0.1:33436"}
+{"time":"2026-11-22T23:32:34.454911879+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/7:cancel","status":200,"duration_ms":3,"remote_addr":"127.0.0.1:33448"}
+{"time":"2026-11-22T23:32:34.458022989+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/7:cancel","status":200,"duration_ms":2,"remote_addr":"127.0.0.1:33458"}
+{"time":"2026-11-22T23:32:34.46279543+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:34.462880662+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/clear-kb","status":201,"duration_ms":4,"remote_addr":"127.0.0.1:33462"}
+{"time":"2026-11-22T23:32:34.473270753+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/internal/delegation/verify","status":200,"duration_ms":2,"remote_addr":"127.0.0.1:33466"}
+{"time":"2026-11-22T23:32:38.572910482+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/auth/login","status":200,"duration_ms":4089,"remote_addr":"127.0.0.1:33472"}
+{"time":"2026-11-22T23:32:38.585420154+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/graph/build","status":400,"duration_ms":8,"remote_addr":"127.0.0.1:33480"}
+{"time":"2026-11-22T23:32:38.590081568+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:33494"}
+{"time":"2026-11-22T23:32:38.593437335+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/graph/build","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:33506"}
+{"time":"2026-11-22T23:32:38.596461364+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:33516"}
+{"time":"2026-11-22T23:32:38.599681852+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/graph/build","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:33522"}
+{"time":"2026-11-22T23:32:38.60225289+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":400,"duration_ms":1,"remote_addr":"127.0.0.1:33534"}
+{"time":"2026-11-22T23:32:38.608869478+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:38.608955718+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":4,"remote_addr":"127.0.0.1:33536"}
+{"time":"2026-11-22T23:32:38.616340135+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:38.616427822+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":6,"remote_addr":"127.0.0.1:33552"}
+{"time":"2026-11-22T23:32:38.624411484+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:38.624488935+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":5,"remote_addr":"127.0.0.1:33564"}
+{"time":"2026-11-22T23:32:38.75425097+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/knowledge-bases","status":200,"duration_ms":5,"remote_addr":"127.0.0.1:33572"}
+{"time":"2026-11-22T23:32:38.760545704+08:00","level":"WARN","msg":"python job worker wake failed","error":"request upstream failed: Post \"http://127.0.0.1:1/api/internal/jobs/wake\": dial tcp 127.0.0.1:1: connect: connection refused"}
+{"time":"2026-11-22T23:32:38.760606529+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/build-graph","status":201,"duration_ms":5,"remote_addr":"127.0.0.1:33574"}
+{"time":"2026-11-22T23:32:38.768236447+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/admin/jobs","status":200,"duration_ms":6,"remote_addr":"127.0.0.1:33578"}
+{"time":"2026-11-22T23:32:38.773524503+08:00","level":"INFO","msg":"request","method":"GET","path":"/api/v1/admin/jobs/14","status":200,"duration_ms":4,"remote_addr":"127.0.0.1:33588"}
+{"time":"2026-11-22T23:32:38.778077423+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/14:cancel","status":200,"duration_ms":3,"remote_addr":"127.0.0.1:33602"}
+{"time":"2026-11-22T23:32:38.781148542+08:00","level":"INFO","msg":"request","method":"POST","path":"/api/v1/admin/jobs/14:retry","status":400,"duration_ms":2,"remote_addr":"127.0.0.1:33610"}
+{"time":"2026-11-22T23:33:29.076547234+08:00","level":"INFO","msg":"signal received","signal":"terminated"}
+{"time":"2026-11-22T23:33:29.076778468+08:00","level":"INFO","msg":"go api shutting down"}

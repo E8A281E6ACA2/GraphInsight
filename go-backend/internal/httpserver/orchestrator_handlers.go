@@ -1,6 +1,9 @@
 package httpserver
 
 import (
+	"bytes"
+	"net/url"
+	"encoding/json"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -343,11 +346,25 @@ func forwardOrchestratorJSONWithHeaders(
 	headers map[string]string,
 	safeRetry bool,
 ) (int, error) {
+	return forwardOrchestratorJSONWithQuery(w, r, logger, client, path, r.URL.RawQuery, body, headers, safeRetry)
+}
+
+func forwardOrchestratorJSONWithQuery(
+	w http.ResponseWriter,
+	r *http.Request,
+	logger *slog.Logger,
+	client *orchestrator.Client,
+	path string,
+	rawQuery string,
+	body []byte,
+	headers map[string]string,
+	safeRetry bool,
+) (int, error) {
 	status, respBody, err := client.DoJSONWithOptions(
 		r.Context(),
 		r.Method,
 		path,
-		r.URL.RawQuery,
+		rawQuery,
 		body,
 		headers,
 		orchestrator.RequestOptions{Retryable: safeRetry},
@@ -374,7 +391,6 @@ func buildForwardHeaders(r *http.Request) map[string]string {
 		traceID = newForwardTraceID()
 	}
 	return map[string]string{
-		"Authorization":      r.Header.Get("Authorization"),
 		"x-tenant-id":        r.Header.Get("x-tenant-id"),
 		"x-project-id":       r.Header.Get("x-project-id"),
 		"x-kb-id":            r.Header.Get("x-kb-id"),
@@ -385,6 +401,40 @@ func buildForwardHeaders(r *http.Request) map[string]string {
 		"x-authz-permission": r.Header.Get("x-authz-permission"),
 		"x-authz-reason":     r.Header.Get("x-authz-reason"),
 	}
+}
+
+func stripScopeQueryParams(rawQuery string) string {
+	if strings.TrimSpace(rawQuery) == "" {
+		return ""
+	}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return ""
+	}
+	for key := range values {
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "kb_id", "kb_ids", "tenant_id", "project_id":
+			values.Del(key)
+		}
+	}
+	return values.Encode()
+}
+
+func canonicalizeKBScopedBody(original []byte, effectiveKBIDs []string, overrides map[string]interface{}) ([]byte, error) {
+	obj := map[string]interface{}{}
+	if len(bytes.TrimSpace(original)) > 0 {
+		if err := json.Unmarshal(original, &obj); err != nil {
+			return nil, err
+		}
+	}
+	delete(obj, "kb_id")
+	kbs := make([]string, len(effectiveKBIDs))
+	copy(kbs, effectiveKBIDs)
+	obj["kb_ids"] = kbs
+	for key, val := range overrides {
+		obj[key] = val
+	}
+	return json.Marshal(obj)
 }
 
 // buildScopedForwardHeaders 在 buildForwardHeaders 基础上以服务端解析并授权后的

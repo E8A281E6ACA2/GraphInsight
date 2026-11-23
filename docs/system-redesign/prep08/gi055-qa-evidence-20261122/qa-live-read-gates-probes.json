@@ -1,0 +1,178 @@
+{
+  "timestamp_utc": "2026-11-22T18:09:39.454455+00:00",
+  "r1_read_snapshot_and_live_gw": {
+    "ok": true,
+    "default_allowed_docs": [
+      [
+        "kb-qa-r1",
+        "doc-pub"
+      ]
+    ],
+    "replay_gc_blocked_reason": "ACTIVE_READER_PIN",
+    "replay_gc_released_claimed": true,
+    "rejected_manifest_codes": [
+      "SNAPSHOT_MANIFEST_INVALID",
+      "SNAPSHOT_MANIFEST_INVALID",
+      "SNAPSHOT_MANIFEST_INVALID"
+    ],
+    "live_gw_health": 200,
+    "live_gw_kb_scope": [
+      "kb-qa-r1"
+    ],
+    "live_gw_schema_fail_closed": 503,
+    "live_gw_revoked_kb": 401,
+    "live_gw_revoked_graph": 401
+  },
+  "r2_expiry_revocation_tombstone_docqa": {
+    "ok": true,
+    "pin_expired_rejected": true,
+    "pin_lost_rejected": true,
+    "pre_early_return_revoked": [
+      "answer",
+      "deep_research"
+    ],
+    "mid_llm_tombstone_uncaught": true,
+    "no_citations_mode": "skipped_no_citations"
+  },
+  "r3_f_p06_6branch_go_py_parity": {
+    "ok": true,
+    "branches": {
+      "1_b_unpublished": {
+        "entities": [
+          "e-shared"
+        ],
+        "winner_name": "AlphaEntity",
+        "labels": [
+          "LabelZ",
+          "Shared"
+        ],
+        "relations": 0,
+        "nodeCount": 1,
+        "edgeCount": 0,
+        "go_py_parity": true
+      },
+      "2_b_revoked": {
+        "entities": [
+          "e-shared"
+        ],
+        "winner_name": "AlphaEntity",
+        "labels": [
+          "LabelZ",
+          "Shared"
+        ],
+        "relations": 0,
+        "nodeCount": 1,
+        "edgeCount": 0,
+        "go_py_parity": true
+      },
+      "3_b_deleted": {
+        "entities": [
+          "e-shared"
+        ],
+        "winner_name": "AlphaEntity",
+        "labels": [
+          "LabelZ",
+          "Shared"
+        ],
+        "relations": 0,
+        "nodeCount": 1,
+        "edgeCount": 0,
+        "go_py_parity": true
+      },
+      "4_b_failed": {
+        "entities": [
+          "e-shared"
+        ],
+        "winner_name": "AlphaEntity",
+        "labels": [
+          "LabelZ",
+          "Shared"
+        ],
+        "relations": 0,
+        "nodeCount": 1,
+        "edgeCount": 0,
+        "go_py_parity": true
+      },
+      "5_both_readable": {
+        "entities": [
+          "e-b-only",
+          "e-shared"
+        ],
+        "winner_name": "BetaEntity",
+        "labels": [
+          "LabelA",
+          "LabelZ",
+          "Shared"
+        ],
+        "relations": 1,
+        "nodeCount": 2,
+        "edgeCount": 1,
+        "go_py_parity": true
+      },
+      "6_none_readable": {
+        "entities": [],
+        "winner_name": null,
+        "labels": [],
+        "relations": 0,
+        "nodeCount": 0,
+        "edgeCount": 0,
+        "go_py_parity": true
+      }
+    }
+  },
+  "r4_retrieval_and_citation_4dim": {
+    "ok": true,
+    "rerank_saw_only_valid": [
+      "VALUE_NEW"
+    ],
+    "citation_batch_total": 6,
+    "citation_valid_rate": 0.1667,
+    "stale_r1_dims": {
+      "resource_exists": true,
+      "version_matches": false,
+      "authorized": true,
+      "evidence_supported": true,
+      "citation_valid": false,
+      "reasons": [
+        "content_revision_mismatch"
+      ]
+    },
+    "url_only_dims": {
+      "resource_exists": true,
+      "version_matches": true,
+      "authorized": true,
+      "evidence_supported": false,
+      "citation_valid": false,
+      "reasons": [
+        "claim_not_grounded_in_published_text"
+      ]
+    },
+    "unattributed_rel_dims": {
+      "resource_exists": true,
+      "version_matches": true,
+      "authorized": true,
+      "evidence_supported": false,
+      "citation_valid": false,
+      "reasons": [
+        "unreadable_or_unattributed_relation"
+      ]
+    }
+  },
+  "r5_fixed_6question_suite_and_history": {
+    "ok": true,
+    "cases_total": 6,
+    "cases_passed": 6,
+    "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+    "unverified_dimensions": [
+      "signed_corpus_thresholds",
+      "live_llm_evaluation",
+      "latency_cost_slo"
+    ],
+    "denominator_preserved_on_failure": true
+  },
+  "r6_boundary_and_backward_compat": {
+    "ok": true,
+    "forbidden_imports": [],
+    "legacy_retrieve_no_snapshot_kwarg": true
+  }
+}

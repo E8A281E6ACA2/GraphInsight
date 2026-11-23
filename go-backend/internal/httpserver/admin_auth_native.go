@@ -24,6 +24,14 @@ type adminAuthStore interface {
 	CheckPermission(ctx context.Context, subject string, permission string, scope map[string]string) (authz.CheckResult, error)
 }
 
+type adminAuthVersionStore interface {
+	LogoutAdminUserWithAuthVersion(ctx context.Context, req adminstore.UserLogoutRequest, check adminstore.AuthVersionCheck) error
+	ChangeProfilePasswordBySubjectWithAuthVersion(ctx context.Context, req adminstore.ProfilePasswordChangeRequest, check adminstore.AuthVersionCheck) error
+	CheckPermissionWithAuthVersion(ctx context.Context, subject string, permission string, scope map[string]string, check adminstore.AuthVersionCheck) (authz.CheckResult, error)
+}
+
+var _ adminAuthVersionStore = (*adminstore.Client)(nil)
+
 func asAdminAuthStore(store interface{}) adminAuthStore {
 	typed, _ := store.(adminAuthStore)
 	return typed
@@ -64,6 +72,26 @@ type adminAuthorizeResponse struct {
 }
 
 func buildAdminAuthLoginNativeHandler(logger *slog.Logger, cfg config.Config, authStore adminAuthStore) http.HandlerFunc {
+	return buildAdminAuthLoginNativeHandlerWithUserSigner(logger, cfg, authStore, func(user adminstore.UserItem, secret string, expiresAt time.Time) (string, error) {
+		if user.ID > 0 && user.AuthVersion >= 1 {
+			return issueAdminJWTWithAuthVersion(user.Email, int64(user.ID), user.AuthVersion, secret, expiresAt)
+		}
+		if cfg.AuthVersionEnforce {
+			return "", errors.New("cannot issue unversioned jwt while auth_version_enforce is true")
+		}
+		return issueAdminJWT(user.Email, secret, expiresAt)
+	})
+}
+
+// Keep the signer local to this handler so offline tests can count/fail issuance
+// without changing production JWT semantics or mutating a global function.
+func buildAdminAuthLoginNativeHandlerWithSigner(logger *slog.Logger, cfg config.Config, authStore adminAuthStore, signer func(string, string, time.Time) (string, error)) http.HandlerFunc {
+	return buildAdminAuthLoginNativeHandlerWithUserSigner(logger, cfg, authStore, func(user adminstore.UserItem, secret string, expiresAt time.Time) (string, error) {
+		return signer(user.Email, secret, expiresAt)
+	})
+}
+
+func buildAdminAuthLoginNativeHandlerWithUserSigner(logger *slog.Logger, cfg config.Config, authStore adminAuthStore, signer func(adminstore.UserItem, string, time.Time) (string, error)) http.HandlerFunc {
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
@@ -101,13 +129,13 @@ func buildAdminAuthLoginNativeHandler(logger *slog.Logger, cfg config.Config, au
 			return
 		}
 		if err != nil {
-			logger.Error("admin login failed", "error", err.Error())
+			logger.Error("admin login failed", "error_code", "ADMIN_STORE_UNAVAILABLE")
 			WriteJSON(w, http.StatusServiceUnavailable, "登录失败，请稍后重试", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		token, err := issueAdminJWT(user.Email, cfg.AdminSecretKey, time.Now().UTC().Add(adminAccessTokenTTL))
+		token, err := signer(user, cfg.AdminSecretKey, time.Now().UTC().Add(adminAccessTokenTTL))
 		if err != nil {
-			logger.Error("issue admin jwt failed", "error", err.Error())
+			logger.Error("issue admin jwt failed", "error_code", "TOKEN_ISSUE_FAILED")
 			WriteJSON(w, http.StatusServiceUnavailable, "Token 创建失败", map[string]string{"error_code": "TOKEN_ISSUE_FAILED"})
 			return
 		}
@@ -179,18 +207,37 @@ func buildAdminAuthLogoutNativeHandler(logger *slog.Logger, cfg config.Config, a
 			WriteJSON(w, http.StatusServiceUnavailable, "认证服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, cfg.AdminSecretKey)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
-		err := authStore.LogoutAdminUser(r.Context(), adminstore.UserLogoutRequest{
-			Subject:   subject,
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+		req := adminstore.UserLogoutRequest{
+			Subject:   claims.Subject,
+			AuthCheck: &check,
 			TenantID:  optionalStringHeader(r, "x-scope-tenant-id"),
 			TraceID:   optionalStringHeader(r, traceHeader),
 			IPAddress: optionalString(firstRemoteAddr(r)),
 			UserAgent: optionalString(r.UserAgent()),
-		})
+		}
+		var err error
+		if check.Active() {
+			vStore, ok := authStore.(adminAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "认证服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			err = vStore.LogoutAdminUserWithAuthVersion(r.Context(), req, check)
+		} else {
+			err = authStore.LogoutAdminUser(r.Context(), req)
+		}
+		if errors.Is(err, authz.ErrTokenRevoked) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+			return
+		}
 		if errors.Is(err, authz.ErrUnauthorized) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
 			WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})
 			return
 		}
@@ -214,7 +261,7 @@ func buildAdminAuthChangePasswordNativeHandler(logger *slog.Logger, cfg config.C
 			WriteJSON(w, http.StatusServiceUnavailable, "认证服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, cfg.AdminSecretKey)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
@@ -227,8 +274,10 @@ func buildAdminAuthChangePasswordNativeHandler(logger *slog.Logger, cfg config.C
 			WriteJSON(w, http.StatusBadRequest, "密码必须包含字母和数字，长度 8-100 位", map[string]string{"error_code": "INVALID_BODY"})
 			return
 		}
-		err := authStore.ChangeProfilePasswordBySubject(r.Context(), adminstore.ProfilePasswordChangeRequest{
-			Subject:     subject,
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+		req := adminstore.ProfilePasswordChangeRequest{
+			Subject:     claims.Subject,
+			AuthCheck:   &check,
 			OldPassword: payload.OldPassword,
 			NewPassword: payload.NewPassword,
 			OperatorID:  optionalIntHeader(r, "x-auth-user-id"),
@@ -236,7 +285,18 @@ func buildAdminAuthChangePasswordNativeHandler(logger *slog.Logger, cfg config.C
 			TraceID:     optionalStringHeader(r, traceHeader),
 			IPAddress:   optionalString(firstRemoteAddr(r)),
 			UserAgent:   optionalString(r.UserAgent()),
-		})
+		}
+		var err error
+		if check.Active() {
+			vStore, ok := authStore.(adminAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "认证服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			err = vStore.ChangeProfilePasswordBySubjectWithAuthVersion(r.Context(), req, check)
+		} else {
+			err = authStore.ChangeProfilePasswordBySubject(r.Context(), req)
+		}
 		writeAdminProfilePasswordResult(w, logger, err)
 	})
 }
@@ -257,11 +317,28 @@ func buildAdminAuthAuthorizeNativeHandler(logger *slog.Logger, cfg config.Config
 			WriteJSON(w, http.StatusBadRequest, "缺少 permission 参数", map[string]string{"error_code": "INVALID_QUERY"})
 			return
 		}
-		subject, ok := adminJWTSubjectFromRequest(w, r, cfg.AdminSecretKey)
+		claims, ok := adminJWTClaimsFromRequestWithConfig(w, r, cfg)
 		if !ok {
 			return
 		}
-		result, err := authStore.CheckPermission(r.Context(), subject, permission, resolveScopeHeaders(r))
+		check := claims.authVersionCheck(cfg.AuthVersionEnforce)
+		var result authz.CheckResult
+		var err error
+		if check.Active() {
+			vStore, ok := authStore.(adminAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "授权服务不可用", map[string]string{"error_code": "AUTHZ_UNAVAILABLE"})
+				return
+			}
+			result, err = vStore.CheckPermissionWithAuthVersion(r.Context(), claims.Subject, permission, resolveScopeHeaders(r), check)
+		} else {
+			result, err = authStore.CheckPermission(r.Context(), claims.Subject, permission, resolveScopeHeaders(r))
+		}
+		if errors.Is(err, authz.ErrTokenRevoked) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": "TOKEN_REVOKED"})
+			return
+		}
 		if errors.Is(err, authz.ErrUnauthorized) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]string{"error_code": "INVALID_TOKEN"})

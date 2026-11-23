@@ -1,4 +1,22 @@
+import { useSyncExternalStore } from 'react';
+
 const ADMIN_TOKEN_KEY = 'admin_token';
+let sessionEpoch =0;
+let observedToken: string | null = null;
+
+// An opaque client generation, not a server session/revocation mechanism.
+export function getAdminSessionEpoch(): number {
+ const token = getAdminToken();
+ if (token !== observedToken) {
+ observedToken = token;
+ sessionEpoch +=1;
+ }
+ return sessionEpoch;
+}
+
+export function useAdminSessionEpoch(): number {
+ return useSyncExternalStore(subscribeAdminSessionChange, getAdminSessionEpoch, () =>0);
+}
 const ADMIN_HOME_KEY = 'admin_home_path';
 const ADMIN_SESSION_EVENT = 'graphinsight:admin-session-change';
 
@@ -12,7 +30,9 @@ function emitAdminSessionChange(detail: AdminSessionChangeDetail): void {
   if (typeof window === 'undefined') {
     return;
   }
-  window.dispatchEvent(new CustomEvent<AdminSessionChangeDetail>(ADMIN_SESSION_EVENT, { detail }));
+  observedToken = getAdminToken();
+ sessionEpoch +=1;
+ window.dispatchEvent(new CustomEvent<AdminSessionChangeDetail>(ADMIN_SESSION_EVENT, { detail }));
 }
 
 export function getAdminToken(): string | null {
@@ -52,9 +72,17 @@ export function subscribeAdminSessionChange(listener: (authenticated: boolean) =
     listener(Boolean(customEvent.detail?.authenticated));
   };
 
-  window.addEventListener(ADMIN_SESSION_EVENT, handler as EventListener);
+  const storageHandler = (event: StorageEvent) => {
+ if (event.key === ADMIN_TOKEN_KEY || event.key === null) {
+ getAdminSessionEpoch();
+ listener(hasAdminToken());
+ }
+ };
+ window.addEventListener('storage', storageHandler);
+ window.addEventListener(ADMIN_SESSION_EVENT, handler as EventListener);
   return () => {
     window.removeEventListener(ADMIN_SESSION_EVENT, handler as EventListener);
+ window.removeEventListener('storage', storageHandler);
   };
 }
 

@@ -103,7 +103,18 @@ func buildNativeNL2CypherGenerateHandler(
 			return
 		}
 
-		status, forwardErr := forwardOrchestratorJSONWithHeaders(w, r, logger, client, "/api/internal/nl2cypher", body, buildScopedForwardHeaders(r, target, effectiveKBIDs), false)
+		canonicalBody, canonErr := canonicalizeKBScopedBody(body, effectiveKBIDs, nil)
+		if canonErr != nil {
+			record(http.StatusBadRequest, canonErr)
+			WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]interface{}{"error_code": "INVALID_BODY"})
+			return
+		}
+		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "nl2cypher:use", "/api/internal/nl2cypher", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
+			record(http.StatusUnauthorized, nil)
+			return
+		}
+		status, forwardErr := forwardOrchestratorJSONWithQuery(w, r, logger, client, "/api/internal/nl2cypher", stripScopeQueryParams(r.URL.RawQuery), canonicalBody, headers, false)
 		auditStatus := "success"
 		errorMessage := (*string)(nil)
 		if status >= http.StatusBadRequest {

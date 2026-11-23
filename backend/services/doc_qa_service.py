@@ -1,6 +1,7 @@
 """基于 Neo4j 文档片段的 LLM 问答服务"""
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from typing import Any, Dict, List, Optional
@@ -10,7 +11,7 @@ from core import get_logger
 from services.document_graph_service import DocumentGraphService
 from services.model_runtime_policy import apply_reasoning_profile, normalize_reasoning_profile
 from services.openai_client_factory import build_openai_client
-from services.retrieval_orchestrator import retrieval_orchestrator
+from services.retrieval_orchestrator import filter_candidates_by_read_snapshot, retrieval_orchestrator
 from services.runtime_config import get_ai_runtime_config
 
 logger = get_logger()
@@ -23,6 +24,228 @@ except Exception:  # pragma: no cover - 环境相关
 
 DOCQA_DIAG_CONNECT_TIMEOUT_SECONDS = 3.0
 DOCQA_DIAG_QUERY_TIMEOUT_SECONDS = 4.0
+
+
+
+_FATAL_AUTHZ_ERROR_NAMES = {
+    "DelegationVerificationError",
+    "AuthorizationRevokedError",
+    "DocumentTombstonedError",
+    "SnapshotExpiredError",
+    "SnapshotPinLostError",
+    "SnapshotManifestInvalidError",
+    "ReadSnapshotError",
+    "PublicationError",
+}
+
+
+def _is_fatal_authz_or_snapshot_error(exc: BaseException) -> bool:
+    for cls in type(exc).__mro__:
+        if cls.__name__ in _FATAL_AUTHZ_ERROR_NAMES:
+            return True
+    return False
+
+
+def _assert_read_snapshot_active(
+    read_snapshot: Optional[Any],
+    snapshot_verifier: Optional[Any],
+    db: Optional[Any],
+) -> None:
+    if snapshot_verifier is not None:
+        try:
+            params = inspect.signature(snapshot_verifier).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if len(params) == 0:
+            snapshot_verifier()
+        else:
+            snapshot_verifier(read_snapshot)
+        return
+    if read_snapshot is not None and db is not None:
+        from services.read_snapshot import verify_read_snapshot_active
+
+        verify_read_snapshot_active(db, read_snapshot)
+
+
+def _history_entry_allowed(entry: Dict[str, Any], snapshot: Any, *, default_kb: str = "") -> bool:
+    if bool(entry.get("deleted")):
+        return False
+    state_val = str(entry.get("manifest_state") or entry.get("state") or "").strip().lower()
+    if state_val in {"staging", "failed", "cleaning", "purged"}:
+        return False
+    kb_id = str(entry.get("kb_id") or default_kb or "").strip()
+    doc_id = str(entry.get("doc_id") or entry.get("document_id") or entry.get("source_doc_id") or "").strip()
+    if not kb_id or not doc_id:
+        return False
+    allowed = snapshot.get_allowed(kb_id, doc_id)
+    if allowed is None:
+        return False
+    manifest_id = str(entry.get("manifest_id") or "").strip()
+    if manifest_id and manifest_id != allowed.manifest_id:
+        return False
+    if state_val in {"retired", "superseded"}:
+        if not (
+            getattr(snapshot, "historical_replay", False)
+            and str(getattr(allowed, "manifest_state", "") or "").strip().lower() == state_val
+            and manifest_id == allowed.manifest_id
+        ):
+            return False
+    raw_gen = entry.get("generation")
+    if raw_gen is not None and str(raw_gen).strip() != "":
+        if isinstance(raw_gen, bool):
+            return False
+        try:
+            if int(raw_gen) != int(allowed.generation):
+                return False
+        except (TypeError, ValueError):
+            return False
+    chunk_revs = getattr(allowed, "chunk_revisions", None) or {}
+    chunk_id = str(entry.get("chunk_id") or entry.get("id") or "").strip()
+    if chunk_revs and chunk_id:
+        if chunk_id not in chunk_revs:
+            return False
+        raw_rev = entry.get("content_revision")
+        if raw_rev is not None and str(raw_rev).strip() != "":
+            if isinstance(raw_rev, bool):
+                return False
+            try:
+                if int(raw_rev) != int(chunk_revs[chunk_id]):
+                    return False
+            except (TypeError, ValueError):
+                return False
+    return True
+
+
+def filter_history_by_read_snapshot(
+    conversation_history: Optional[List[Dict[str, Any]]],
+    snapshot: Any,
+) -> List[Dict[str, Any]]:
+    """Exclude turns referencing revoked, deleted, unpermitted, or stale docs BEFORE normalization."""
+    if snapshot is None:
+        return list(conversation_history or [])
+
+    kept: List[Dict[str, Any]] = []
+    for turn in conversation_history or []:
+        if not isinstance(turn, dict) or bool(turn.get("deleted")):
+            continue
+        state_val = str(turn.get("manifest_state") or turn.get("state") or "").strip().lower()
+        if state_val in {"staging", "failed", "cleaning", "purged"}:
+            continue
+
+        turn_kb = str(turn.get("kb_id") or "").strip()
+        turn_doc = str(turn.get("doc_id") or turn.get("document_id") or turn.get("source_doc_id") or "").strip()
+        if turn_doc:
+            if not _history_entry_allowed(turn, snapshot, default_kb=turn_kb):
+                continue
+        elif turn_kb:
+            if turn_kb not in getattr(snapshot, "kb_ids", ()):
+                continue
+        elif state_val in {"retired", "superseded"} and not getattr(snapshot, "historical_replay", False):
+            continue
+
+        doc_ids_ok = True
+        for doc_list_key in ("doc_ids", "document_ids"):
+            if doc_list_key in turn and turn.get(doc_list_key) is not None:
+                raw_docs = turn.get(doc_list_key)
+                if not isinstance(raw_docs, (list, tuple)):
+                    doc_ids_ok = False
+                    break
+                for d in raw_docs:
+                    ds = str(d or "").strip()
+                    if not ds:
+                        doc_ids_ok = False
+                        break
+                    if turn_kb:
+                        if snapshot.get_allowed(turn_kb, ds) is None:
+                            doc_ids_ok = False
+                            break
+                    elif not any(doc_key == ds for (_, doc_key) in getattr(snapshot, "allowed_docs", {}).keys()):
+                        doc_ids_ok = False
+                        break
+                if not doc_ids_ok:
+                    break
+        if not doc_ids_ok:
+            continue
+
+        refs_ok = True
+        for ref_key in ("citations", "sources", "source_docs", "references"):
+            if ref_key not in turn or turn.get(ref_key) is None:
+                continue
+            refs = turn.get(ref_key)
+            if not isinstance(refs, (list, tuple)):
+                refs_ok = False
+                break
+            for ref in refs:
+                if isinstance(ref, dict):
+                    if not _history_entry_allowed(ref, snapshot, default_kb=turn_kb):
+                        refs_ok = False
+                        break
+                else:
+                    ref_s = str(ref or "").strip()
+                    if not ref_s:
+                        refs_ok = False
+                        break
+                    if turn_kb:
+                        if snapshot.get_allowed(turn_kb, ref_s) is None:
+                            refs_ok = False
+                            break
+                    elif not any(doc_key == ref_s for (_, doc_key) in getattr(snapshot, "allowed_docs", {}).keys()):
+                        refs_ok = False
+                        break
+            if not refs_ok:
+                break
+        if not refs_ok:
+            continue
+
+        kept.append(turn)
+    return kept
+
+
+def _format_projected_graph_lines(item: Dict[str, Any]) -> List[str]:
+    """Serialize ONLY projected graph_entities/graph_relations (zero unprojected global fields)."""
+    lines: List[str] = []
+    entities = item.get("graph_entities")
+    if isinstance(entities, list) and entities:
+        parts: List[str] = []
+        for ent in entities:
+            if not isinstance(ent, dict):
+                continue
+            name = str(ent.get("name") or "").strip()
+            etype = str(ent.get("type") or "").strip()
+            summary = str(ent.get("summary") or "").strip()
+            labels = [str(lbl).strip() for lbl in (ent.get("labels") or []) if str(lbl).strip()]
+            piece = name or str(ent.get("id") or "").strip()
+            if not piece:
+                continue
+            if etype:
+                piece += f" ({etype})"
+            if labels:
+                piece += f" [{', '.join(labels)}]"
+            if summary:
+                piece += f": {summary}"
+            parts.append(piece)
+        if parts:
+            lines.append("GRAPH_ENTITIES: " + "; ".join(parts))
+
+    relations = item.get("graph_relations")
+    if isinstance(relations, list) and relations:
+        rparts: List[str] = []
+        for rel in relations:
+            if not isinstance(rel, dict):
+                continue
+            src = str(rel.get("source") or "").strip()
+            rtype = str(rel.get("type") or "").strip()
+            tgt = str(rel.get("target") or "").strip()
+            desc = str(rel.get("description") or "").strip()
+            if not src or not tgt:
+                continue
+            piece = f"{src} -[{rtype or 'RELATED_TO'}]-> {tgt}"
+            if desc:
+                piece += f": {desc}"
+            rparts.append(piece)
+        if rparts:
+            lines.append("GRAPH_RELATIONS: " + "; ".join(rparts))
+    return lines
 
 
 def _neo4j_service():
@@ -76,6 +299,13 @@ class DocQAService:
     def _base_url_label(self) -> str:
         return str(getattr(self, "_runtime_base_url", None) or settings.llm_base_url or "default")
 
+    @staticmethod
+    def filter_history_by_read_snapshot(
+        conversation_history: Optional[List[Dict[str, Any]]],
+        snapshot: Any,
+    ) -> List[Dict[str, Any]]:
+        return filter_history_by_read_snapshot(conversation_history, snapshot)
+
     def answer(
         self,
         question: str,
@@ -85,17 +315,37 @@ class DocQAService:
         *,
         kb_ids: List[str],
         document_ids: Optional[List[str]] = None,
+        pre_llm_check: Optional[Any] = None,
+        read_snapshot: Optional[Any] = None,
+        snapshot_verifier: Optional[Any] = None,
+        db: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """文档问答（M4）：kb_ids 必填，检索只使用作用域内的证据。"""
         self._refresh_runtime_config()
-        history = self._normalize_conversation_history(conversation_history)
-        retrieval_query = self._contextual_retrieval_query(question, history)
-        retrieval_result = retrieval_orchestrator.retrieve(
-            retrieval_query,
-            top_k,
-            kb_ids=kb_ids,
-            document_ids=document_ids,
+        raw_history = (
+            filter_history_by_read_snapshot(conversation_history, read_snapshot)
+            if read_snapshot is not None
+            else conversation_history
         )
+        history = self._normalize_conversation_history(raw_history)
+        retrieval_query = self._contextual_retrieval_query(question, history)
+        if read_snapshot is None:
+            retrieval_result = retrieval_orchestrator.retrieve(
+                retrieval_query,
+                top_k,
+                kb_ids=kb_ids,
+                document_ids=document_ids,
+            )
+        else:
+            retrieval_result = retrieval_orchestrator.retrieve(
+                retrieval_query,
+                top_k,
+                kb_ids=kb_ids,
+                document_ids=document_ids,
+                read_snapshot=read_snapshot,
+            )
+            filtered_items = filter_candidates_by_read_snapshot(retrieval_result.get("items") or [], read_snapshot)
+            retrieval_result = {**retrieval_result, "items": filtered_items}
         citations = retrieval_result["items"]
         active_profile = normalize_reasoning_profile(reasoning_profile, "balanced")
         trace = {
@@ -117,6 +367,7 @@ class DocQAService:
             },
         }
         if not citations:
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             trace["generation"]["mode"] = "skipped_no_citations"
             return {
                 "answer": "当前文档库没有找到相关内容，请先上传文档或调整问题。",
@@ -125,6 +376,7 @@ class DocQAService:
             }
 
         if not self.enabled or not self._client:
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             trace["generation"]["mode"] = "skipped_llm_not_configured"
             return {
                 "answer": "已找到相关文档片段，但当前未配置 LLM，无法生成完整回答。",
@@ -134,9 +386,11 @@ class DocQAService:
 
         context_blocks = []
         for item in citations[: self.max_context]:
-            context_blocks.append(
-                f"SOURCE {item['id']} | {item['title']} | {item.get('location','')}\n{item['text']}"
-            )
+            graph_lines = _format_projected_graph_lines(item)
+            block = f"SOURCE {item['id']} | {item['title']} | {item.get('location','')}\n{item['text']}"
+            if graph_lines:
+                block += "\n" + "\n".join(graph_lines)
+            context_blocks.append(block)
 
         prompt = (
             "你是文档问答助手，只能使用提供的 SOURCE 内容回答问题。"
@@ -154,6 +408,9 @@ class DocQAService:
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_content},
             ]
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
+            if pre_llm_check is not None:
+                pre_llm_check()
             parsed = self._request_llm_json(messages, reasoning_profile=active_profile)
             usage = parsed.get("_usage") if isinstance(parsed, dict) else None
             answer = parsed.get("answer") or "已生成答案。"
@@ -173,12 +430,16 @@ class DocQAService:
                 if filtered:
                     citations = filtered
             self._focus_citation_snippets(citations, question, answer)
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             trace["response"] = {
                 "answer_preview": answer[:800],
                 "citation_ids": [str(item.get("id")) for item in citations],
             }
             return {"answer": answer, "citations": citations, "trace": trace}
         except Exception as exc:  # noqa: BLE001
+            if _is_fatal_authz_or_snapshot_error(exc):
+                raise
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             logger.warning(
                 "文档问答 LLM 失败",
                 context={
@@ -217,6 +478,10 @@ class DocQAService:
         *,
         kb_ids: List[str],
         document_ids: Optional[List[str]] = None,
+        pre_llm_check: Optional[Any] = None,
+        read_snapshot: Optional[Any] = None,
+        snapshot_verifier: Optional[Any] = None,
+        db: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """深度调研：问题拆解 + 多轮检索 + 结构化报告（M4：检索按 kb_ids 过滤）。"""
         self._refresh_runtime_config()
@@ -244,7 +509,15 @@ class DocQAService:
                 },
             }
 
-        sub_questions = self._decompose_question(normalized_question, max_sub_questions)
+        _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
+        sub_questions = self._decompose_question(
+            normalized_question,
+            max_sub_questions,
+            pre_llm_check=pre_llm_check,
+            read_snapshot=read_snapshot,
+            snapshot_verifier=snapshot_verifier,
+            db=db,
+        )
         if not sub_questions:
             sub_questions = [normalized_question]
 
@@ -253,13 +526,23 @@ class DocQAService:
         total_retrieved = 0
 
         for sub_q in sub_questions:
-            retrieval_result = retrieval_orchestrator.retrieve(
-                sub_q,
-                top_k,
-                kb_ids=kb_ids,
-                document_ids=document_ids,
-            )
-            hits = retrieval_result["items"]
+            if read_snapshot is None:
+                retrieval_result = retrieval_orchestrator.retrieve(
+                    sub_q,
+                    top_k,
+                    kb_ids=kb_ids,
+                    document_ids=document_ids,
+                )
+                hits = retrieval_result["items"]
+            else:
+                retrieval_result = retrieval_orchestrator.retrieve(
+                    sub_q,
+                    top_k,
+                    kb_ids=kb_ids,
+                    document_ids=document_ids,
+                    read_snapshot=read_snapshot,
+                )
+                hits = filter_candidates_by_read_snapshot(retrieval_result.get("items") or [], read_snapshot)
             total_retrieved += len(hits)
             used_ids: List[str] = []
             for hit in hits:
@@ -304,6 +587,7 @@ class DocQAService:
         )
 
         if not citations:
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             trace = {
                 "retrieval": {
                     "query": normalized_question,
@@ -387,6 +671,7 @@ class DocQAService:
         )
 
         if not self.enabled or not self._client:
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             report = self._fallback_deep_report(normalized_question, sub_questions, top_citations)
             summary = "LLM 未配置，已返回基于证据的结构化草案。"
             final_conclusion = self._fallback_conclusion(top_citations)
@@ -414,11 +699,13 @@ class DocQAService:
             }
 
         try:
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             llm_result = self._generate_deep_report(
                 normalized_question,
                 sub_questions,
                 top_citations,
                 reasoning_profile=active_profile,
+                pre_llm_check=pre_llm_check,
             )
             usage = llm_result.get("_usage") if isinstance(llm_result, dict) else None
             used_ids = [str(item) for item in llm_result.get("used_chunk_ids") or []]
@@ -458,6 +745,7 @@ class DocQAService:
                 else "基于证据覆盖率与引用质量计算"
             )
 
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             return {
                 "question": normalized_question,
                 "summary": summary,
@@ -487,6 +775,9 @@ class DocQAService:
                 },
             }
         except Exception as exc:  # noqa: BLE001
+            if _is_fatal_authz_or_snapshot_error(exc):
+                raise
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
             logger.warning(
                 "深度调研 LLM 失败",
                 context={
@@ -528,7 +819,9 @@ class DocQAService:
                 },
             }
 
-    def diagnose(self, probe_llm: bool = False) -> Dict[str, Any]:
+    def diagnose(self, probe_llm: bool = False, pre_llm_check: Optional[Any] = None) -> Dict[str, Any]:
+        if probe_llm and pre_llm_check is not None:
+            pre_llm_check()
         self._refresh_runtime_config()
         service = _neo4j_service()
         result: Dict[str, Any] = {
@@ -594,6 +887,8 @@ class DocQAService:
             result["llm"] = {"ok": False, "configured": False, "error": "LLM 未配置"}
             return result
 
+        if pre_llm_check is not None:
+            pre_llm_check()
         try:
             parsed = self._request_llm_json(
                 [
@@ -607,10 +902,21 @@ class DocQAService:
                 "sample": {"answer": str(parsed.get("answer", ""))[:40]},
             }
         except Exception as exc:  # noqa: BLE001
+            if _is_fatal_authz_or_snapshot_error(exc):
+                raise
             result["llm"] = {"ok": False, "configured": True, "error": str(exc)}
         return result
 
-    def _decompose_question(self, question: str, max_sub_questions: int) -> List[str]:
+    def _decompose_question(
+        self,
+        question: str,
+        max_sub_questions: int,
+        *,
+        pre_llm_check: Optional[Any] = None,
+        read_snapshot: Optional[Any] = None,
+        snapshot_verifier: Optional[Any] = None,
+        db: Optional[Any] = None,
+    ) -> List[str]:
         max_sub_questions = max(2, min(8, int(max_sub_questions or 4)))
 
         if self.enabled and self._client:
@@ -625,6 +931,9 @@ class DocQAService:
                 },
                 {"role": "user", "content": question},
             ]
+            _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
+            if pre_llm_check is not None:
+                pre_llm_check()
             try:
                 parsed = self._request_llm_json(messages, max_tokens=500)
                 candidates = parsed.get("sub_questions") or []
@@ -633,6 +942,9 @@ class DocQAService:
                     if normalized:
                         return normalized
             except Exception as exc:  # noqa: BLE001
+                if _is_fatal_authz_or_snapshot_error(exc):
+                    raise
+                _assert_read_snapshot_active(read_snapshot, snapshot_verifier, db)
                 logger.warning("问题拆解失败，使用规则回退", context={"error": str(exc)})
 
         templates = [
@@ -673,25 +985,32 @@ class DocQAService:
         sub_questions: List[str],
         citations: List[Dict[str, Any]],
         reasoning_profile: Optional[str] = None,
+        *,
+        pre_llm_check: Optional[Any] = None,
     ) -> Dict[str, Any]:
         context_blocks: List[str] = []
         for item in citations[: max(self.max_context * 3, 8)]:
             snippet = item.get("text") or item.get("snippet") or ""
             trimmed = str(snippet)[:600]
             matched = ", ".join(item.get("matched_questions") or [])
-            entities = ", ".join(item.get("entity_names") or [])
-            context_blocks.append(
-                "\n".join(
-                    [
-                        f"SOURCE {item['id']} | {item['title']} | {item.get('location') or '-'}",
-                        f"HIT_COUNT: {item.get('hit_count', 1)}",
-                        f"RETRIEVAL_SCORE: {item.get('retrieval_score', 0)}",
-                        f"MATCHED_SUB_QUESTIONS: {matched or '-'}",
-                        f"ENTITIES: {entities or '-'}",
-                        trimmed,
-                    ]
+            if isinstance(item.get("graph_entities"), list):
+                entities = ", ".join(
+                    str(ent.get("name") or "").strip()
+                    for ent in (item.get("graph_entities") or [])
+                    if isinstance(ent, dict) and str(ent.get("name") or "").strip()
                 )
-            )
+            else:
+                entities = ", ".join(item.get("entity_names") or [])
+            block_lines = [
+                f"SOURCE {item['id']} | {item['title']} | {item.get('location') or '-'}",
+                f"HIT_COUNT: {item.get('hit_count', 1)}",
+                f"RETRIEVAL_SCORE: {item.get('retrieval_score', 0)}",
+                f"MATCHED_SUB_QUESTIONS: {matched or '-'}",
+                f"ENTITIES: {entities or '-'}",
+            ]
+            block_lines.extend(_format_projected_graph_lines(item))
+            block_lines.append(trimmed)
+            context_blocks.append("\n".join(block_lines))
 
         messages = [
             {
@@ -717,6 +1036,8 @@ class DocQAService:
                 ),
             },
         ]
+        if pre_llm_check is not None:
+            pre_llm_check()
         return self._request_llm_json(
             messages,
             max_tokens=max(self.max_tokens, 1600),
@@ -765,6 +1086,8 @@ class DocQAService:
                 if content.strip():
                     return {"answer": content.strip(), "used_chunk_ids": [], "_usage": usage}
             except Exception as exc:  # noqa: BLE001
+                if _is_fatal_authz_or_snapshot_error(exc):
+                    raise
                 attempt_errors.append(f"attempt_{idx}: {exc}")
                 continue
 

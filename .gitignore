@@ -90,6 +90,11 @@ tmp_*.ps1
 Thumbs.db
 desktop.ini
 docs/*
+!docs/ENGINEERING_WORKFLOW.md
+!docs/AGENT_TEAM_DISPATCH.md
+!docs/system-redesign/
+docs/system-redesign/*
+!docs/system-redesign/prep08/
 !docs/BACKEND_BOUNDARY_FINAL.md
 !docs/CONFIG_CENTER_RUNTIME_AUDIT.md
 !docs/DOCUMENT_PARSER_MINERU_INTEGRATION_PLAN.md
@@ -156,3 +161,11 @@ unified-r66.log2
 .workbuddy/
 frontend/s2-*.json
 frontend/*-results-*/
+
+# Go backend & operational runtime secrets/logs
+go-backend/.env
+go-backend/.env.*
+backend/.env.bak*
+backend/.env.local
+logs/*.jsonl
+*.pid

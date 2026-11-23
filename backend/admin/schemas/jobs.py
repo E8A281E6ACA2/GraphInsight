@@ -1,25 +1,65 @@
 """
-任务中心相关 Pydantic 模型
+任务中心 Schema
 """
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, Literal, Optional
-
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
-# reindex_chunks（M5-B0 worker / §8.2）必须在此登记：JobItem.job_type 用它做校验，
-# 缺字面量时任务中心 list/get 一读到 reindex_chunks 行就抛 ValidationError，整个列表页 500。
+
 JobType = Literal["build_graph", "clear_kb", "reindex", "reindex_chunks"]
 JobStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
+JobTargetState = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 
 
 class JobCreateRequest(BaseModel):
-    tenant_id: Optional[str] = Field(default=None, max_length=100)
-    project_id: Optional[str] = Field(default=None, max_length=100)
-    kb_id: Optional[str] = Field(default=None, max_length=100)
+    tenant_id: Optional[str] = None
+    project_id: Optional[str] = None
+    kb_id: Optional[str] = None
     payload: Dict[str, Any] = Field(default_factory=dict)
-    max_retries: int = Field(default=3, ge=0, le=20)
+    max_retries: int = Field(default=3, ge=0, le=10)
+
+
+class JobTargetItem(BaseModel):
+    id: int
+    job_id: int
+    kb_id: str
+    doc_id: str
+    state: JobTargetState
+    claim_epoch: int = 0
+    attempt: int = 0
+    claimed_by: Optional[str] = None
+    claim_expires_at: Optional[datetime] = None
+    last_heartbeat_at: Optional[datetime] = None
+    source_version: Optional[int] = None
+    delete_epoch: Optional[int] = None
+    expected_current_version: Optional[int] = None
+    publication_ref: Optional[str] = None
+    no_op: bool = False
+    result: Optional[Dict[str, Any]] = None
+    error_message: Optional[str] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class JobTargetSummary(BaseModel):
+    total: int = 0
+    pending: int = 0
+    running: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    cancelled: int = 0
+    no_op: int = 0
+    outcome: str = "in_progress"
+    pending_ids: List[str] = Field(default_factory=list)
+    running_ids: List[str] = Field(default_factory=list)
+    succeeded_ids: List[str] = Field(default_factory=list)
+    failed_ids: List[str] = Field(default_factory=list)
+    cancelled_ids: List[str] = Field(default_factory=list)
+    skipped_noop_ids: List[str] = Field(default_factory=list)
 
 
 class JobItem(BaseModel):
@@ -36,8 +76,13 @@ class JobItem(BaseModel):
     max_retries: int = 3
     requested_by: Optional[int] = None
     trace_id: Optional[str] = None
-    # §16.3 去重键：运维要能看出两条 job 是"同一批 targets 复用"还是"另一次提交"。
     targets_hash: Optional[str] = None
+    claim_epoch: int = 0
+    run_round: int = 1
+    version: int = 1
+    cancel_requested: bool = False
+    targets: Optional[List[JobTargetItem]] = None
+    target_summary: Optional[JobTargetSummary] = None
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
     created_at: datetime

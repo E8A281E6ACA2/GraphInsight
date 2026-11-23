@@ -1,0 +1,77 @@
+[
+  {
+    "path": "integrity-verification.json",
+    "bytes": 18778,
+    "sha256": "9aefb468ea3317c8f19400caa4bf659890a6b9da2190041343eedd8951c1f75c"
+  },
+  {
+    "path": "qa-cleanup-proof.json",
+    "bytes": 500,
+    "sha256": "11bd4daacfd0c60d8ed960699a574d27a08e25141652a44fbfd476c7c60374ca"
+  },
+  {
+    "path": "qa-frontend-offline-and-tsc.log",
+    "bytes": 4849,
+    "sha256": "ac2afa898bfc3ec4d823d4ccad5aa59d8edf14399e2a8eb475a6989e02fc6993"
+  },
+  {
+    "path": "qa-go-gateway.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "qa-go-gateway.stdout",
+    "bytes": 10621,
+    "sha256": "2866cc89949a7e95780ba0c7f93d726f55e50480313a2b1f71fe4a07d9be6655"
+  },
+  {
+    "path": "qa-go-test-race-offline.log",
+    "bytes": 193898,
+    "sha256": "327354164350adec01153c0e2c39c074bbb8708989b2b8d9a5ee2dc47b908de0"
+  },
+  {
+    "path": "qa-host-preflight.json",
+    "bytes": 95,
+    "sha256": "d95b185ef34ab0b534102055cbe4b6c1d9d5bc87f03df570a015ab6c34c586b5"
+  },
+  {
+    "path": "qa-l2-real-pg-all5.log",
+    "bytes": 2632,
+    "sha256": "fc7e8710048a7bf83d2fce3f7067f145c20d505dda5065f539c15d6191396734"
+  },
+  {
+    "path": "qa-live-job-fencing-probes.json",
+    "bytes": 2762,
+    "sha256": "94d9c96fdd0b28e1d1f58839f387407b3992522cc66fa7556d715aa935516622"
+  },
+  {
+    "path": "qa-main-head-migration-cleanup-guard.log",
+    "bytes": 1506,
+    "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+  },
+  {
+    "path": "qa-pg16-migrations-cycle.log",
+    "bytes": 23418,
+    "sha256": "dcbab7c173d757c88cd77e1a728c654b8bb8fc388aaa45e4c87cc1ac28342ba2"
+  },
+  {
+    "path": "qa-python-offline-units-and-smoke.log",
+    "bytes": 35538,
+    "sha256": "bc25b20ee8927d0ad63a1d50c61091f74226b6babe1779663d6e654951c8e8ea"
+  },
+  {
+    "path": "qa-python-stage7-ast-selfcheck.log",
+    "bytes": 91,
+    "sha256": "4b943ceaec8bc7a5245ed0fb919f330e3bd1d2290bb082832d5c7b59bc176dee"
+  },
+  {
+    "path": "qa-python-unified-boundary-guards.log",
+    "bytes": 77298,
+    "sha256": "535007e616b1ccc79fd41e1cd6e5cfc1ffd4598f55cb22d0aa6f584abe6da298"
+  },
+  {
+    "path": "qa-runtime-config-boundary-comparison.log",
+    "bytes": 1004,
+    "sha256": "5fefef8ad3af1585c8b30cafd89e92d4b2f6e8710b060a811c7b2bfaa206e1da"
+  }
+]

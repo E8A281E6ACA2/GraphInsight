@@ -378,6 +378,9 @@ func (c *Client) CleanOldLogs(ctx context.Context, req LogCleanRequest) (LogClea
 	if c == nil || c.db == nil {
 		return LogCleanResult{}, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return LogCleanResult{}, err
+	}
 	days := req.Days
 	if days < 1 {
 		days = 90
@@ -469,6 +472,7 @@ func (c *Client) RecordBusinessAudit(ctx context.Context, req BusinessAuditReque
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	c.Redactor().RedactBusinessAuditRequest(&req)
 	encodedDetails, err := json.Marshal(req.Details)
 	if err != nil {
 		return fmt.Errorf("encode business audit details failed: %w", err)

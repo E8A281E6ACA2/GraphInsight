@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -19,7 +20,10 @@ import (
 type Client struct {
 	db                  *sql.DB
 	rbacEnabled         bool
-	failOpenWhenUnbound bool
+	failOpenWhenUnbound        bool
+	opsWriteFreezeCheckEnabled bool
+	auditMu             sync.Mutex
+	auditRuntimePtr     *auditRuntimeState
 }
 
 type permissionBinding struct {
@@ -65,6 +69,18 @@ type RbacPermission struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+type AuthVersionCheck struct {
+	Enforce        bool
+	HasUID         bool
+	UID            int64
+	HasAuthVersion bool
+	AuthVersion    int64
+}
+
+func (c AuthVersionCheck) Active() bool {
+	return c.Enforce || c.HasAuthVersion
+}
+
 type UserItem struct {
 	ID                int        `json:"id"`
 	Username          string     `json:"username"`
@@ -80,6 +96,7 @@ type UserItem struct {
 	LoginCount        int        `json:"login_count"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         *time.Time `json:"updated_at"`
+	AuthVersion       int64      `json:"-"`
 }
 
 type ProfileStats struct {
@@ -119,11 +136,14 @@ func New(cfg config.Config) (*Client, error) {
 	db.SetMaxIdleConns(4)
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	return &Client{
+	client := &Client{
 		db:                  db,
 		rbacEnabled:         cfg.RBACEnable,
-		failOpenWhenUnbound: cfg.RBACFailOpenWhenUnbound,
-	}, nil
+		failOpenWhenUnbound:        cfg.RBACFailOpenWhenUnbound,
+		opsWriteFreezeCheckEnabled: cfg.OpsWriteFreezeCheckEnabled,
+	}
+	client.initAuditFromConfig(cfg)
+	return client, nil
 }
 
 func (c *Client) CheckHealth(ctx context.Context) error {
@@ -364,7 +384,8 @@ func (c *Client) ListUsers(ctx context.Context, query UserListQuery) (UserListRe
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
+			updated_at,
+			COALESCE(auth_version, 1)
 		FROM admin_users
 		%s
 		ORDER BY %s %s
@@ -391,7 +412,30 @@ func (c *Client) ListUsers(ctx context.Context, query UserListQuery) (UserListRe
 	return UserListResult{Items: items, Total: total}, nil
 }
 
+func validateUserAuthVersion(userID int, dbAuthVersion sql.NullInt64, check AuthVersionCheck) error {
+	if !check.Active() {
+		return nil
+	}
+	if !dbAuthVersion.Valid || dbAuthVersion.Int64 < 1 {
+		return errors.New("invalid admin user auth_version")
+	}
+	if !check.HasAuthVersion {
+		return authz.ErrTokenRevoked
+	}
+	if check.HasUID && int64(userID) != check.UID {
+		return authz.ErrTokenRevoked
+	}
+	if dbAuthVersion.Int64 != check.AuthVersion {
+		return authz.ErrTokenRevoked
+	}
+	return nil
+}
+
 func (c *Client) GetActiveUserBySubject(ctx context.Context, subject string) (UserItem, error) {
+	return c.GetActiveUserBySubjectWithAuthVersion(ctx, subject, AuthVersionCheck{})
+}
+
+func (c *Client) GetActiveUserBySubjectWithAuthVersion(ctx context.Context, subject string, check AuthVersionCheck) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
 	}
@@ -399,38 +443,46 @@ func (c *Client) GetActiveUserBySubject(ctx context.Context, subject string) (Us
 	if subject == "" {
 		return UserItem{}, authz.ErrUnauthorized
 	}
-	row := c.db.QueryRowContext(ctx, `
+	query := `
 		SELECT
-			id,
-			username,
-			email,
-			full_name,
-			phone,
-			department,
-			avatar,
-			preferred_home_path,
-			is_active,
-			last_login,
-			last_login_ip,
-			COALESCE(login_count, 0),
-			created_at,
-			updated_at
+			id, username, email, full_name, phone, department, avatar, preferred_home_path,
+			is_active, last_login, last_login_ip, COALESCE(login_count, 0), created_at, updated_at,
+			COALESCE(auth_version, 1)
 		FROM admin_users
 		WHERE (email = $1 OR username = $1) AND is_active = TRUE
 		ORDER BY id ASC
 		LIMIT 1
-	`, subject)
-	item, err := scanUserItem(row)
+	`
+	if check.Active() {
+		query = `
+			SELECT
+				id, username, email, full_name, phone, department, avatar, preferred_home_path,
+				is_active, last_login, last_login_ip, COALESCE(login_count, 0), created_at, updated_at,
+				auth_version
+			FROM admin_users
+			WHERE (email = $1 OR username = $1) AND is_active = TRUE
+			ORDER BY id ASC
+			LIMIT 1
+		`
+	}
+	item, err := scanUserItem(c.db.QueryRowContext(ctx, query, subject))
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserItem{}, authz.ErrUnauthorized
 	}
 	if err != nil {
 		return UserItem{}, err
 	}
+	if err := validateUserAuthVersion(item.ID, sql.NullInt64{Int64: item.AuthVersion, Valid: item.AuthVersion >= 1}, check); err != nil {
+		return UserItem{}, err
+	}
 	return item, nil
 }
 
 func (c *Client) GetProfileStatsBySubject(ctx context.Context, subject string) (ProfileStats, error) {
+	return c.GetProfileStatsBySubjectWithAuthVersion(ctx, subject, AuthVersionCheck{})
+}
+
+func (c *Client) GetProfileStatsBySubjectWithAuthVersion(ctx context.Context, subject string, check AuthVersionCheck) (ProfileStats, error) {
 	if c == nil || c.db == nil {
 		return ProfileStats{}, errors.New("admin store is not initialized")
 	}
@@ -438,30 +490,56 @@ func (c *Client) GetProfileStatsBySubject(ctx context.Context, subject string) (
 	if subject == "" {
 		return ProfileStats{}, authz.ErrUnauthorized
 	}
-	row := c.db.QueryRowContext(ctx, `
+	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return ProfileStats{}, fmt.Errorf("begin profile stats transaction failed: %w", err)
+	}
+	defer rollbackUnlessCommitted(tx)
+
+	if check.Active() {
+		user, err := c.findActiveUserTx(ctx, tx, subject, check)
+		if err != nil {
+			return ProfileStats{}, err
+		}
+		row := tx.QueryRowContext(ctx, `
+			SELECT
+				COALESCE(u.login_count, 0), u.last_login, u.last_login_ip, u.created_at,
+				(SELECT COUNT(*) FROM admin_logs l WHERE l.user_id = u.id AND l.action = 'login' AND l.created_at >= NOW() - INTERVAL '30 days'),
+				(SELECT COUNT(*) FROM admin_logs l WHERE l.user_id = u.id)
+			FROM admin_users u
+			WHERE u.id = $1
+		`, user.ID)
+		stats, err := scanProfileStats(row)
+		if err != nil {
+			return ProfileStats{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return ProfileStats{}, fmt.Errorf("commit profile stats transaction failed: %w", err)
+		}
+		return stats, nil
+	}
+
+	row := tx.QueryRowContext(ctx, `
 		SELECT
-			COALESCE(u.login_count, 0),
-			u.last_login,
-			u.last_login_ip,
-			u.created_at,
-			(
-				SELECT COUNT(*)
-				FROM admin_logs l
-				WHERE l.user_id = u.id
-				  AND l.action = 'login'
-				  AND l.created_at >= NOW() - INTERVAL '30 days'
-			),
-			(
-				SELECT COUNT(*)
-				FROM admin_logs l
-				WHERE l.user_id = u.id
-			)
+			COALESCE(u.login_count, 0), u.last_login, u.last_login_ip, u.created_at,
+			(SELECT COUNT(*) FROM admin_logs l WHERE l.user_id = u.id AND l.action = 'login' AND l.created_at >= NOW() - INTERVAL '30 days'),
+			(SELECT COUNT(*) FROM admin_logs l WHERE l.user_id = u.id)
 		FROM admin_users u
 		WHERE (u.email = $1 OR u.username = $1) AND u.is_active = TRUE
 		ORDER BY u.id ASC
 		LIMIT 1
 	`, subject)
+	stats, err := scanProfileStats(row)
+	if err != nil {
+		return ProfileStats{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ProfileStats{}, fmt.Errorf("commit profile stats transaction failed: %w", err)
+	}
+	return stats, nil
+}
 
+func scanProfileStats(row userRowScanner) (ProfileStats, error) {
 	var stats ProfileStats
 	var lastLogin sql.NullTime
 	var lastLoginIP sql.NullString
@@ -486,6 +564,10 @@ func (c *Client) GetProfileStatsBySubject(ctx context.Context, subject string) (
 }
 
 func (c *Client) CheckPermission(ctx context.Context, subject string, permission string, scope map[string]string) (authz.CheckResult, error) {
+	return c.CheckPermissionWithAuthVersion(ctx, subject, permission, scope, AuthVersionCheck{})
+}
+
+func (c *Client) CheckPermissionWithAuthVersion(ctx context.Context, subject string, permission string, scope map[string]string, check AuthVersionCheck) (authz.CheckResult, error) {
 	if c == nil || c.db == nil {
 		return authz.CheckResult{}, errors.New("admin store is not initialized")
 	}
@@ -494,33 +576,53 @@ func (c *Client) CheckPermission(ctx context.Context, subject string, permission
 	if subject == "" {
 		return authz.CheckResult{}, authz.ErrUnauthorized
 	}
-	if permission == "" {
+	if permission == "" && !check.Active() {
 		return authz.CheckResult{Allowed: true, Reason: "permission_not_required"}, nil
 	}
 
-	user, err := c.findActiveUser(ctx, subject)
+	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return authz.CheckResult{}, fmt.Errorf("begin authz permission transaction failed: %w", err)
+	}
+	defer rollbackUnlessCommitted(tx)
+
+	user, err := c.findActiveUserTx(ctx, tx, subject, check)
 	if err != nil {
 		return authz.CheckResult{}, err
 	}
-	if !c.rbacEnabled {
+	if permission == "" {
+		if err := tx.Commit(); err != nil {
+			return authz.CheckResult{}, fmt.Errorf("commit authz permission transaction failed: %w", err)
+		}
 		return authz.CheckResult{
-			Allowed: true,
-			Reason:  "rbac_disabled",
-			UserID:  user.ID,
-			User:    user.Username,
-			Email:   user.Email,
-			Scope:   normalizeScope(scope),
+			Allowed: true, Reason: "permission_not_required",
+			UserID: user.ID, User: user.Username, Email: user.Email, AuthVersion: user.AuthVersion,
+			Scope: normalizeScope(scope),
+		}, nil
+	}
+	if !c.rbacEnabled {
+		if err := tx.Commit(); err != nil {
+			return authz.CheckResult{}, fmt.Errorf("commit authz permission transaction failed: %w", err)
+		}
+		return authz.CheckResult{
+			Allowed: true, Reason: "rbac_disabled",
+			UserID: user.ID, User: user.Username, Email: user.Email, AuthVersion: user.AuthVersion,
+			Scope: normalizeScope(scope),
 		}, nil
 	}
 
-	bindings, err := c.userPermissionBindings(ctx, user.ID)
+	bindings, err := c.userPermissionBindingsTx(ctx, tx, user.ID)
 	if err != nil {
 		return authz.CheckResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return authz.CheckResult{}, fmt.Errorf("commit authz permission transaction failed: %w", err)
 	}
 	result := evaluatePermissionBindings(bindings, permission, scope, c.failOpenWhenUnbound)
 	result.UserID = user.ID
 	result.User = user.Username
 	result.Email = user.Email
+	result.AuthVersion = user.AuthVersion
 	result.Scope = normalizeScope(scope)
 	return result, nil
 }
@@ -562,6 +664,7 @@ func scanUserItem(scanner userRowScanner) (UserItem, error) {
 		&item.LoginCount,
 		&item.CreatedAt,
 		&updatedAt,
+		&item.AuthVersion,
 	); err != nil {
 		return UserItem{}, fmt.Errorf("scan admin user failed: %w", err)
 	}
@@ -636,21 +739,33 @@ func adminUserOrderColumn(orderBy string) string {
 }
 
 type adminUser struct {
-	ID       int
-	Username string
-	Email    string
+	ID          int
+	Username    string
+	Email       string
+	AuthVersion int64
 }
 
-func (c *Client) findActiveUser(ctx context.Context, subject string) (adminUser, error) {
+func (c *Client) findActiveUserTx(ctx context.Context, tx *sql.Tx, subject string, check AuthVersionCheck) (adminUser, error) {
 	var user adminUser
 	var active bool
-	err := c.db.QueryRowContext(ctx, `
-		SELECT id, username, email, is_active
+	var authVer sql.NullInt64
+	query := `
+		SELECT id, username, email, is_active, COALESCE(auth_version, 1)
 		FROM admin_users
 		WHERE email = $1 OR username = $1
 		ORDER BY id ASC
 		LIMIT 1
-	`, subject).Scan(&user.ID, &user.Username, &user.Email, &active)
+	`
+	if check.Active() {
+		query = `
+			SELECT id, username, email, is_active, auth_version
+			FROM admin_users
+			WHERE email = $1 OR username = $1
+			ORDER BY id ASC
+			LIMIT 1
+		`
+	}
+	err := tx.QueryRowContext(ctx, query, subject).Scan(&user.ID, &user.Username, &user.Email, &active, &authVer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return adminUser{}, authz.ErrUnauthorized
 	}
@@ -660,11 +775,17 @@ func (c *Client) findActiveUser(ctx context.Context, subject string) (adminUser,
 	if !active {
 		return adminUser{}, authz.ErrUnauthorized
 	}
+	if err := validateUserAuthVersion(user.ID, authVer, check); err != nil {
+		return adminUser{}, err
+	}
+	if authVer.Valid {
+		user.AuthVersion = authVer.Int64
+	}
 	return user, nil
 }
 
-func (c *Client) userPermissionBindings(ctx context.Context, userID int) ([]permissionBinding, error) {
-	rows, err := c.db.QueryContext(ctx, `
+func (c *Client) userPermissionBindingsTx(ctx context.Context, tx *sql.Tx, userID int) ([]permissionBinding, error) {
+	rows, err := tx.QueryContext(ctx, `
 		SELECT
 			p.code,
 			r.name,
@@ -796,6 +917,10 @@ type kbParentScope struct {
 //
 // 返回的 kbIDs 已按 scope 契约归一化（trim + 小写）。
 func (c *Client) AuthorizedKBIDs(ctx context.Context, subject string, permissions ...string) ([]string, bool, error) {
+	return c.AuthorizedKBIDsWithAuthVersion(ctx, subject, AuthVersionCheck{}, permissions...)
+}
+
+func (c *Client) AuthorizedKBIDsWithAuthVersion(ctx context.Context, subject string, check AuthVersionCheck, permissions ...string) ([]string, bool, error) {
 	if c == nil || c.db == nil {
 		return nil, false, errors.New("admin store is not initialized")
 	}
@@ -803,24 +928,39 @@ func (c *Client) AuthorizedKBIDs(ctx context.Context, subject string, permission
 	if subject == "" {
 		return nil, false, authz.ErrUnauthorized
 	}
-	user, err := c.findActiveUser(ctx, subject)
+	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, false, fmt.Errorf("begin authorized kb transaction failed: %w", err)
+	}
+	defer rollbackUnlessCommitted(tx)
+
+	user, err := c.findActiveUserTx(ctx, tx, subject, check)
 	if err != nil {
 		return nil, false, err
 	}
 	if !c.rbacEnabled {
+		if err := tx.Commit(); err != nil {
+			return nil, false, fmt.Errorf("commit authorized kb transaction failed: %w", err)
+		}
 		return nil, true, nil
 	}
-	bindings, err := c.userPermissionBindings(ctx, user.ID)
+	bindings, err := c.userPermissionBindingsTx(ctx, tx, user.ID)
 	if err != nil {
 		return nil, false, err
 	}
 	kbIDs, allKBs, parentScopes := authorizedKBsFromBindings(bindings, permissionCodeSet(permissions), c.failOpenWhenUnbound)
 	if allKBs || len(parentScopes) == 0 {
+		if err := tx.Commit(); err != nil {
+			return nil, false, fmt.Errorf("commit authorized kb transaction failed: %w", err)
+		}
 		return kbIDs, allKBs, nil
 	}
-	resolved, err := c.knowledgeBaseIDsForParentScopes(ctx, parentScopes)
+	resolved, err := c.knowledgeBaseIDsForParentScopesTx(ctx, tx, parentScopes)
 	if err != nil {
 		return nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, fmt.Errorf("commit authorized kb transaction failed: %w", err)
 	}
 	merged := append(kbIDs, resolved...)
 	return normalizedKBIDSet(merged), false, nil
@@ -887,7 +1027,7 @@ func authorizedKBsFromBindings(bindings []permissionBinding, permissions map[str
 
 // knowledgeBaseIDsForParentScopes 通过 knowledge_bases 目录表反查父作用域下的 KB id。
 // 目录查询失败（表不存在等）按错误返回，调用方 fail-closed。
-func (c *Client) knowledgeBaseIDsForParentScopes(ctx context.Context, parentScopes []kbParentScope) ([]string, error) {
+func (c *Client) knowledgeBaseIDsForParentScopesTx(ctx context.Context, tx *sql.Tx, parentScopes []kbParentScope) ([]string, error) {
 	if len(parentScopes) == 0 {
 		return nil, nil
 	}
@@ -912,7 +1052,7 @@ func (c *Client) knowledgeBaseIDsForParentScopes(ctx context.Context, parentScop
 		FROM knowledge_bases
 		WHERE %s
 	`, strings.Join(clauses, " OR "))
-	rows, err := c.db.QueryContext(ctx, query, args...)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query knowledge bases for parent scopes failed: %w", err)
 	}

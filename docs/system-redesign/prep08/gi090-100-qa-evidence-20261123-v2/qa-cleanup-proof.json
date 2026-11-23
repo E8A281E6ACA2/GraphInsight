@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "gi_containers": [],
+  "gi_networks": [],
+  "tmp_gi12": [],
+  "lingering_procs": [],
+  "tsbuildinfo": [],
+  "app_logs_bytes": {
+    "logs/app.log": 95994,
+    "go-backend/logs/app.log": 0,
+    "backend/logs/app.log": 0
+  },
+  "wt12_root_app_log_note": "gitignored Python FastAPI TestClient logger output emitted during WT12 unit test execution; 0 secret/canary hits",
+  "wt11_status_entries": 160,
+  "wt12_status_entries": 174,
+  "main_code_dirty": [],
+  "main_noncode_status_entries": [
+    "M .gitignore",
+    " M AGENTS.md",
+    " M docs/ENTERPRISE_ROADMAP_CHECKLIST.md",
+    "?? docs/AGENT_TEAM_DISPATCH.md",
+    "?? docs/ENGINEERING_WORKFLOW.md"
+  ],
+  "v1_artifacts_verified": {
+    "GI090_100_OPS_AND_E2E_IMPLEMENTATION_DELIVERY.md": {
+      "bytes": 11831,
+      "sha256": "4babed629448ed23a4fe6a7d901108162a469bfafc93ef8dea1a8906a7abb646"
+    },
+    "GI100_B01_B08_LAYERED_DELIVERY_CONCLUSION_20261123.md": {
+      "bytes": 5708,
+      "sha256": "369aeffddfae7ba000fecf3aae18762de2ac80dba85662ce87ca6482ea3670a8"
+    },
+    "GI090_100_OPS_AND_E2E_INDEPENDENT_QA.md": {
+      "bytes": 11302,
+      "sha256": "13818cbd70fa175ef4f842e7f239a3ab34bccf55292221570109259698abf8e4"
+    },
+    "gi090-100-author-evidence-20261123/MANIFEST.json": {
+      "bytes": 16157,
+      "sha256": "e086a5223d172bf55e329a3b236414387c52c50619ff80b850c0b0946c5b5d2b"
+    },
+    "gi090-100-qa-evidence-20261123/QA_MANIFEST.json": {
+      "bytes": 2853,
+      "sha256": "ae19a09bff1d1c5b5670f101bad53d4f9b44d241401c65749c63b7f31ef3c4f8"
+    }
+  },
+  "v1_qa_evidence_files_verified": 16,
+  "secret_and_canary_scan_hits": 0
+}

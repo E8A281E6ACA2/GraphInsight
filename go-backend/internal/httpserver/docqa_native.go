@@ -113,12 +113,24 @@ func buildNativeDocQAHandler(
 			record(http.StatusForbidden, nil)
 			return
 		}
+		overrides := map[string]interface{}{}
 		if strings.TrimSpace(payload.ReasoningProfile) == "" {
 			payload.ReasoningProfile = resolveScenarioReasoningProfile(r.Context(), configStore, "docqa", "balanced")
-			body = encodeDocQAPayload(body, payload)
+			overrides["reasoning_profile"] = payload.ReasoningProfile
+		}
+		canonicalBody, canonErr := canonicalizeKBScopedBody(body, effectiveKBIDs, overrides)
+		if canonErr != nil {
+			record(http.StatusBadRequest, canonErr)
+			WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]interface{}{"error_code": "INVALID_BODY"})
+			return
+		}
+		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "qa:ask", "/api/internal/docqa", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
+			record(http.StatusUnauthorized, nil)
+			return
 		}
 
-		status, forwardErr := forwardOrchestratorJSONWithHeaders(w, r, logger, client, "/api/internal/docqa", body, buildScopedForwardHeaders(r, target, effectiveKBIDs), safeRetry)
+		status, forwardErr := forwardOrchestratorJSONWithQuery(w, r, logger, client, "/api/internal/docqa", stripScopeQueryParams(r.URL.RawQuery), canonicalBody, headers, safeRetry)
 		auditStatus := "success"
 		errorMessage := (*string)(nil)
 		if status >= http.StatusBadRequest {
@@ -268,12 +280,24 @@ func buildNativeDeepResearchHandler(
 			record(http.StatusForbidden, nil)
 			return
 		}
+		overrides := map[string]interface{}{}
 		if strings.TrimSpace(payload.ReasoningProfile) == "" {
 			payload.ReasoningProfile = resolveScenarioReasoningProfile(r.Context(), configStore, "deep_research", "deep")
-			body = encodeDocQAPayload(body, payload)
+			overrides["reasoning_profile"] = payload.ReasoningProfile
+		}
+		canonicalBody, canonErr := canonicalizeKBScopedBody(body, effectiveKBIDs, overrides)
+		if canonErr != nil {
+			record(http.StatusBadRequest, canonErr)
+			WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]interface{}{"error_code": "INVALID_BODY"})
+			return
+		}
+		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "qa:ask", "/api/internal/docqa/deep-research", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
+			record(http.StatusUnauthorized, nil)
+			return
 		}
 
-		status, forwardErr := forwardOrchestratorJSONWithHeaders(w, r, logger, client, "/api/internal/docqa/deep-research", body, buildScopedForwardHeaders(r, target, effectiveKBIDs), safeRetry)
+		status, forwardErr := forwardOrchestratorJSONWithQuery(w, r, logger, client, "/api/internal/docqa/deep-research", stripScopeQueryParams(r.URL.RawQuery), canonicalBody, headers, safeRetry)
 		auditStatus := "success"
 		errorMessage := (*string)(nil)
 		if status >= http.StatusBadRequest {
@@ -357,7 +381,12 @@ func buildNativeDocQAHealthHandler(
 	client *orchestrator.Client,
 	clientErr error,
 	metrics *orchestratorMetrics,
+	guardOpt ...businessPermissionGuard,
 ) http.HandlerFunc {
+	var guard businessPermissionGuard
+	if len(guardOpt) > 0 {
+		guard = guardOpt[0]
+	}
 	return withRouteOwner("go-orchestrator", func(w http.ResponseWriter, r *http.Request) {
 		markRouteOwner(w, "go-orchestrator")
 		start := time.Now()
@@ -389,7 +418,12 @@ func buildNativeDocQAHealthHandler(
 			return
 		}
 
-		status, forwardErr := forwardOrchestratorJSON(w, r, logger, client, "/api/internal/docqa/health", nil, false)
+		headers := buildForwardHeaders(r)
+		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "monitor:read", "/api/internal/docqa/health", http.MethodGet, "", "", nil) {
+			record(http.StatusUnauthorized, nil)
+			return
+		}
+		status, forwardErr := forwardOrchestratorJSONWithQuery(w, r, logger, client, "/api/internal/docqa/health", stripScopeQueryParams(r.URL.RawQuery), nil, headers, false)
 		record(status, forwardErr)
 	})
 }

@@ -76,6 +76,7 @@ class Harness:
                     "JOB_WORKER_ENABLED=0",
                     "JOB_AUTO_RETRY_BASE_DELAY_SECONDS=2",
                     "JOB_AUTO_RETRY_MAX_DELAY_SECONDS=100",
+                    "INTERNAL_AUTH_ENFORCE=false",
                     "",
                 ]
             ),

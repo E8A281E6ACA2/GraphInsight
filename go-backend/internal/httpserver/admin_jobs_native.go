@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"graphinsight/go-backend/internal/config"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -231,7 +232,7 @@ func buildAdminJobsWriteNativeHandler(
 		case "/api/v1/admin/jobs/reindex-chunks":
 			// §16.3 的提交链刻意不走上面的 CreateJob 分支：CreateJob 是裸 INSERT，
 			// 同批 targets 重复提交会各建一行 pending，去重/复用/原地 retry 全部失效。
-			submitReindexChunksJob(w, r, logger, jobStore, kbStore, pythonWakeClient)
+			submitReindexChunksJob(w, r, logger, guard, jobStore, kbStore, pythonWakeClient)
 		case "/api/v1/admin/jobs/build-graph", "/api/v1/admin/jobs/clear-kb", "/api/v1/admin/jobs/reindex":
 			var payload adminJobCreatePayload
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -248,35 +249,75 @@ func buildAdminJobsWriteNativeHandler(
 				}
 				freezeJobPayloadScope(&payload, kbItem, jobType)
 			}
+			payload.Payload = stripReservedJobPayloadKeys(payload.Payload)
+			if jobType == "build_graph" {
+				if normalizedDocIDs, hasExplicit, docErr := validateAndNormalizeExplicitDocIDsMap(payload.Payload); docErr != nil {
+					WriteJSON(w, http.StatusBadRequest, "任务参数错误", map[string]string{
+						"error_code": "INVALID_BODY",
+						"detail":     "EMPTY_DOC_IDS_NOT_ALLOWED",
+					})
+					return
+				} else if hasExplicit {
+					payload.Payload["doc_ids"] = normalizedDocIDs
+				}
+			}
 			payload.Payload = enrichAdminJobPayloadWithScenarioDefaults(r.Context(), configStore, jobType, payload.Payload)
+			opID, opAV, attrErrCode, okAttr := resolveJobOperatorAttribution(r, guard.cfg.AuthVersionEnforce)
+			if !okAttr {
+				WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": attrErrCode})
+				return
+			}
 			req := buildAdminJobCreateRequest(r, jobType, payload)
+			req.RequestedBy = opID
+			req.RequestedAuthVersion = opAV
+			req.RequireAuthVersion = guard.cfg.AuthVersionEnforce
+			req.ExecutionPlane = adminstore.JobPlaneUser
 			job, err := jobStore.CreateJob(r.Context(), req)
 			if !writeAdminJobMutationResult(w, logger, err, http.StatusCreated, "任务已创建", job) {
 				return
 			}
-			nudgePythonJobWorker(r, logger, pythonWakeClient)
+			nudgePythonJobWorker(r, logger, pythonWakeClient, guard.cfg)
 		default:
 			if jobID, ok := parseAdminJobActionPath(r.URL.Path, "retry"); ok {
+				targetDocIDs, bodyErr := parseOptionalTargetDocIDsBody(r)
+				if bodyErr != nil {
+					WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]string{"error_code": "INVALID_BODY"})
+					return
+				}
+				opID, opAV, attrErrCode, okAttr := resolveJobOperatorAttribution(r, guard.cfg.AuthVersionEnforce)
+				if !okAttr {
+					WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": attrErrCode})
+					return
+				}
 				job, err := jobStore.RetryJob(r.Context(), adminstore.JobRetryRequest{
-					JobID:      jobID,
-					OperatorID: optionalIntHeader(r, "x-auth-user-id"),
-					TraceID:    optionalStringHeader(r, traceHeader),
-					IPAddress:  optionalString(firstRemoteAddr(r)),
-					UserAgent:  optionalString(r.UserAgent()),
+					JobID:               jobID,
+					OperatorID:          opID,
+					OperatorAuthVersion: opAV,
+					RequireAuthVersion:  guard.cfg.AuthVersionEnforce,
+					TargetDocIDs:        targetDocIDs,
+					TraceID:             optionalStringHeader(r, traceHeader),
+					IPAddress:           optionalString(firstRemoteAddr(r)),
+					UserAgent:           optionalString(r.UserAgent()),
 				})
 				if !writeAdminJobMutationResult(w, logger, err, http.StatusOK, "重试已提交", job) {
 					return
 				}
-				nudgePythonJobWorker(r, logger, pythonWakeClient)
+				nudgePythonJobWorker(r, logger, pythonWakeClient, guard.cfg)
 				return
 			}
 			if jobID, ok := parseAdminJobActionPath(r.URL.Path, "cancel"); ok {
+				targetDocIDs, bodyErr := parseOptionalTargetDocIDsBody(r)
+				if bodyErr != nil {
+					WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]string{"error_code": "INVALID_BODY"})
+					return
+				}
 				job, err := jobStore.CancelJob(r.Context(), adminstore.JobCancelRequest{
-					JobID:      jobID,
-					OperatorID: optionalIntHeader(r, "x-auth-user-id"),
-					TraceID:    optionalStringHeader(r, traceHeader),
-					IPAddress:  optionalString(firstRemoteAddr(r)),
-					UserAgent:  optionalString(r.UserAgent()),
+					JobID:        jobID,
+					OperatorID:   optionalIntHeader(r, "x-auth-user-id"),
+					TargetDocIDs: targetDocIDs,
+					TraceID:      optionalStringHeader(r, traceHeader),
+					IPAddress:    optionalString(firstRemoteAddr(r)),
+					UserAgent:    optionalString(r.UserAgent()),
 				})
 				writeAdminJobMutationResult(w, logger, err, http.StatusOK, "任务已取消", job)
 				return
@@ -299,6 +340,7 @@ func submitReindexChunksJob(
 	w http.ResponseWriter,
 	r *http.Request,
 	logger *slog.Logger,
+	guard businessPermissionGuard,
 	jobStore adminJobStore,
 	kbStore adminKBStore,
 	pythonWakeClient *proxy.Client,
@@ -308,6 +350,7 @@ func submitReindexChunksJob(
 		WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]string{"error_code": "INVALID_BODY"})
 		return
 	}
+	payload.Payload = stripReservedJobPayloadKeys(payload.Payload)
 	kbItem, ok := requireJobKnowledgeBase(w, r, logger, kbStore, adminstore.ReindexChunksJobType, &payload)
 	if !ok {
 		return
@@ -326,14 +369,21 @@ func submitReindexChunksJob(
 	if payload.MaxRetries != nil {
 		maxRetries = *payload.MaxRetries
 	}
+	opID, opAV, attrErrCode, okAttr := resolveJobOperatorAttribution(r, guard.cfg.AuthVersionEnforce)
+	if !okAttr {
+		WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]string{"error_code": attrErrCode})
+		return
+	}
 	report, err := jobStore.EnqueueReindexChunks(r.Context(), adminstore.ReindexEnqueueRequest{
-		Targets:    targets,
-		Source:     "admin_api",
-		TraceID:    optionalStringValue(optionalStringHeader(r, traceHeader)),
-		MaxRetries: maxRetries,
-		OperatorID: optionalIntHeader(r, "x-auth-user-id"),
-		IPAddress:  optionalString(firstRemoteAddr(r)),
-		UserAgent:  optionalString(r.UserAgent()),
+		Targets:             targets,
+		Source:              "admin_api",
+		TraceID:             optionalStringValue(optionalStringHeader(r, traceHeader)),
+		MaxRetries:          maxRetries,
+		OperatorID:          opID,
+		OperatorAuthVersion: opAV,
+		RequireAuthVersion:  guard.cfg.AuthVersionEnforce,
+		IPAddress:           optionalString(firstRemoteAddr(r)),
+		UserAgent:           optionalString(r.UserAgent()),
 	})
 	if err != nil {
 		writeReindexEnqueueError(w, logger, err)
@@ -351,7 +401,7 @@ func submitReindexChunksJob(
 		writeReindexRetriesExhausted(w, logger, entry, report)
 		return
 	}
-	nudgePythonJobWorker(r, logger, pythonWakeClient)
+	nudgePythonJobWorker(r, logger, pythonWakeClient, guard.cfg)
 	status, message := http.StatusOK, "任务已复用"
 	if entry.Outcome == adminstore.ReindexOutcomeCreated {
 		status, message = http.StatusCreated, "任务已创建"
@@ -639,7 +689,12 @@ func buildNativeGraphBuildJobHandler(
 	pythonWakeClient *proxy.Client,
 	store *idempotencyStore,
 	kbStore adminKBStore,
+	guardOpt ...businessPermissionGuard,
 ) http.HandlerFunc {
+	var guard businessPermissionGuard
+	if len(guardOpt) > 0 {
+		guard = guardOpt[0]
+	}
 	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
@@ -660,7 +715,18 @@ func buildNativeGraphBuildJobHandler(
 		idempotencyKey := getIdempotencyKey(r)
 		executor := func() (int, []byte, error) {
 			var payload publicGraphBuildPayload
+			hasExplicitDocIDs := false
 			if strings.TrimSpace(string(body)) != "" {
+				var rawMap map[string]json.RawMessage
+				if err := json.Unmarshal(body, &rawMap); err != nil {
+					return marshalAPIResponse(
+						http.StatusBadRequest,
+						"请求体错误",
+						map[string]string{"error_code": "INVALID_BODY"},
+						r.Header.Get(traceHeader),
+					)
+				}
+				_, hasExplicitDocIDs = rawMap["doc_ids"]
 				if err := json.NewDecoder(bytes.NewReader(body)).Decode(&payload); err != nil {
 					return marshalAPIResponse(
 						http.StatusBadRequest,
@@ -691,7 +757,36 @@ func buildNativeGraphBuildJobHandler(
 				payload.ReasoningProfile = resolveScenarioReasoningProfile(r.Context(), configStore, scenario, fallback)
 			}
 
-			job, err := jobStore.CreateJob(r.Context(), buildPublicGraphBuildJobCreateRequest(r, payload, kbItem))
+			opID, opAV, attrErrCode, okAttr := resolveJobOperatorAttribution(r, guard.cfg.AuthVersionEnforce)
+			if !okAttr {
+				return marshalAPIResponse(
+					http.StatusUnauthorized,
+					"Token 已失效，请重新登录",
+					map[string]string{"error_code": attrErrCode},
+					r.Header.Get(traceHeader),
+				)
+			}
+			var normalizedPublicDocIDs []string
+			if hasExplicitDocIDs {
+				normalizedPublicDocIDs = deduplicateTrimmedDocIDs(payload.DocIDs)
+				if len(normalizedPublicDocIDs) == 0 {
+					return marshalAPIResponse(
+						http.StatusBadRequest,
+						"任务参数错误",
+						map[string]string{
+							"error_code": "INVALID_BODY",
+							"detail":     "EMPTY_DOC_IDS_NOT_ALLOWED",
+						},
+						r.Header.Get(traceHeader),
+					)
+				}
+			}
+			createReq := buildPublicGraphBuildJobCreateRequest(r, payload, kbItem, hasExplicitDocIDs, normalizedPublicDocIDs)
+			createReq.RequestedBy = opID
+			createReq.RequestedAuthVersion = opAV
+			createReq.RequireAuthVersion = guard.cfg.AuthVersionEnforce
+			createReq.ExecutionPlane = adminstore.JobPlaneUser
+			job, err := jobStore.CreateJob(r.Context(), createReq)
 			if errors.Is(err, adminstore.ErrJobValidation) {
 				return marshalAPIResponse(
 					http.StatusBadRequest,
@@ -710,7 +805,7 @@ func buildNativeGraphBuildJobHandler(
 				)
 			}
 
-			nudgePythonJobWorker(r, logger, pythonWakeClient)
+			nudgePythonJobWorker(r, logger, pythonWakeClient, guard.cfg)
 			return marshalAPIResponse(
 				http.StatusOK,
 				"建图任务已提交",
@@ -810,30 +905,113 @@ func loadKBForGraphBuildJob(r *http.Request, kbStore adminKBStore, logger *slog.
 	return item, nil
 }
 
-func buildPublicGraphBuildJobCreateRequest(r *http.Request, payload publicGraphBuildPayload, kbItem adminstore.KnowledgeBaseItem) adminstore.JobCreateRequest {
+func deduplicateTrimmedDocIDs(raw []string) []string {
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, dup := seen[trimmed]; dup {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func validateAndNormalizeExplicitDocIDsMap(payload map[string]interface{}) ([]string, bool, error) {
+	if payload == nil {
+		return nil, false, nil
+	}
+	raw, exists := payload["doc_ids"]
+	if !exists {
+		return nil, false, nil
+	}
+	if raw == nil {
+		return nil, true, errors.New("EMPTY_DOC_IDS_NOT_ALLOWED")
+	}
+	var rawSlice []string
+	switch typed := raw.(type) {
+	case []string:
+		rawSlice = typed
+	case []interface{}:
+		rawSlice = make([]string, 0, len(typed))
+		for _, elem := range typed {
+			s, ok := elem.(string)
+			if !ok {
+				return nil, true, errors.New("EMPTY_DOC_IDS_NOT_ALLOWED")
+			}
+			rawSlice = append(rawSlice, s)
+		}
+	default:
+		return nil, true, errors.New("EMPTY_DOC_IDS_NOT_ALLOWED")
+	}
+	normalized := deduplicateTrimmedDocIDs(rawSlice)
+	if len(normalized) == 0 {
+		return nil, true, errors.New("EMPTY_DOC_IDS_NOT_ALLOWED")
+	}
+	return normalized, true, nil
+}
+
+func parseOptionalTargetDocIDsBody(r *http.Request) ([]string, error) {
+	if r == nil || r.Body == nil {
+		return nil, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		return nil, nil
+	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rawMap); err != nil {
+		return nil, err
+	}
+	rawField, exists := rawMap["target_doc_ids"]
+	if !exists {
+		return nil, nil
+	}
+	var body struct {
+		TargetDocIDs []string `json:"target_doc_ids"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
+	_ = rawField
+	normalized := deduplicateTrimmedDocIDs(body.TargetDocIDs)
+	if len(normalized) == 0 {
+		return nil, errors.New("EMPTY_DOC_IDS_NOT_ALLOWED")
+	}
+	return normalized, nil
+}
+
+func buildPublicGraphBuildJobCreateRequest(
+	r *http.Request,
+	payload publicGraphBuildPayload,
+	kbItem adminstore.KnowledgeBaseItem,
+	hasExplicitDocIDs bool,
+	normalizedDocIDs []string,
+) adminstore.JobCreateRequest {
 	source := strings.TrimSpace(payload.Source)
 	if source == "" {
 		source = "documents"
 	}
 
-	docIDs := make([]string, 0, len(payload.DocIDs))
-	for _, item := range payload.DocIDs {
-		trimmed := strings.TrimSpace(item)
-		if trimmed == "" {
-			continue
-		}
-		docIDs = append(docIDs, trimmed)
-	}
-
 	jobPayload := map[string]interface{}{
 		"source":             source,
 		"force":              payload.Force,
-		"doc_ids":            docIDs,
 		"complex_extraction": payload.ComplexExtraction,
 		// KB 行是作用域权威：tenant/project/kb 冻结自服务端，不信任客户端。
 		"kb_id":      kbItem.ID,
 		"tenant_id":  kbItem.TenantID,
 		"project_id": kbItem.ProjectID,
+	}
+	if hasExplicitDocIDs {
+		jobPayload["doc_ids"] = normalizedDocIDs
 	}
 	if profile := strings.TrimSpace(payload.ReasoningProfile); profile != "" {
 		jobPayload["reasoning_profile"] = profile
@@ -914,21 +1092,57 @@ func trimOptionalString(value *string) *string {
 	return &trimmed
 }
 
-func nudgePythonJobWorker(r *http.Request, logger *slog.Logger, pythonWakeClient *proxy.Client) {
+func stripReservedJobPayloadKeys(payload map[string]interface{}) map[string]interface{} {
+	if len(payload) == 0 {
+		return map[string]interface{}{}
+	}
+	clean := make(map[string]interface{}, len(payload))
+	for k, v := range payload {
+		switch k {
+		case "plane", "execution_plane", "system_maintenance", "requested_auth_version":
+			continue
+		default:
+			clean[k] = v
+		}
+	}
+	return clean
+}
+
+func nudgePythonJobWorker(r *http.Request, logger *slog.Logger, pythonWakeClient *proxy.Client, cfgOpt ...config.Config) {
 	if pythonWakeClient == nil {
 		return
 	}
+	var cfg config.Config
+	if len(cfgOpt) > 0 {
+		cfg = cfgOpt[0]
+	}
+
+	traceID := strings.TrimSpace(r.Header.Get(traceHeader))
+	if traceID == "" {
+		traceID = newForwardTraceID()
+	}
 
 	wakeReq := httptest.NewRequest(http.MethodPost, "/api/internal/jobs/wake", strings.NewReader("{}"))
-	wakeReq = wakeReq.WithContext(r.Context())
-	for key, values := range r.Header {
-		wakeReq.Header.Del(key)
-		for _, value := range values {
-			wakeReq.Header.Add(key, value)
-		}
-	}
+	wakeCtx := r.Context()
 	wakeReq.Header.Set("Content-Type", "application/json; charset=utf-8")
 	wakeReq.Header.Set("Accept", "application/json")
+	wakeReq.Header.Set(traceHeader, traceID)
+
+	if cfg.InternalAuthEnforce {
+		var actorUID *int64
+		if p, ok := resolveDelegationPrincipal(r, ""); ok && p.UserID >= 1 {
+			v := p.UserID
+			actorUID = &v
+		}
+		tok, err := SignSystemServiceToken(cfg, "system:jobs:wake", "/api/internal/jobs/wake", http.MethodPost, traceID, actorUID)
+		if err != nil {
+			logger.Warn("python job worker wake skipped: sign internal service token failed", "error", err.Error())
+			return
+		}
+		wakeReq.Header.Set(internalTokenHeader, tok)
+		wakeCtx = proxy.WithInternalSignedToken(wakeCtx, tok)
+	}
+	wakeReq = wakeReq.WithContext(wakeCtx)
 
 	resp, err := pythonWakeClient.Capture(wakeReq)
 	if err != nil {
@@ -946,7 +1160,13 @@ func writeAdminJobMutationResult(w http.ResponseWriter, logger *slog.Logger, err
 		return false
 	}
 	if errors.Is(err, adminstore.ErrJobValidation) {
-		WriteJSON(w, http.StatusBadRequest, "任务参数错误", map[string]string{"error_code": "INVALID_BODY"})
+		errData := map[string]string{"error_code": "INVALID_BODY"}
+		if strings.Contains(err.Error(), "EMPTY_DOC_IDS_NOT_ALLOWED") {
+			errData["detail"] = "EMPTY_DOC_IDS_NOT_ALLOWED"
+		} else if strings.Contains(err.Error(), "JOB_TARGETS_FROZEN") {
+			errData["detail"] = "JOB_TARGETS_FROZEN"
+		}
+		WriteJSON(w, http.StatusBadRequest, "任务参数错误", errData)
 		return false
 	}
 	if errors.Is(err, adminstore.ErrJobInvalidTransition) {

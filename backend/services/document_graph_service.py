@@ -17,7 +17,7 @@ import shutil
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from config import get_settings
 from core import get_logger
@@ -246,6 +246,7 @@ class DocumentGraphService:
         parser_provider: Optional[str] = None,
         tenant_id: Optional[str] = None,
         project_id: Optional[str] = None,
+        verify_checkpoint: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, object]:
         """按注册表显式 doc_ids 建图；不扫描目录，永不跨 KB 写入。
 
@@ -391,6 +392,8 @@ class DocumentGraphService:
         structured_chunker = StructuredChunker()
 
         for job in jobs:
+            if verify_checkpoint is not None:
+                verify_checkpoint("pre_extract")
             doc = job["file"]
             doc_id = job["doc_id"]
             doc_kb_id = job["scope"]["kb_id"]
@@ -438,6 +441,8 @@ class DocumentGraphService:
                     parser_metadata = self._chunk_parser_metadata(parsed, idx, structured_chunk)
                     plan_item = extraction_plan.item_for(idx)
                     use_llm_extraction = plan_item.use_llm
+                    if verify_checkpoint is not None:
+                        verify_checkpoint("pre_extract")
                     entities = self._merge_entities(
                         self._extract_entities(
                             llm_extraction_text,
@@ -535,6 +540,8 @@ class DocumentGraphService:
                     extraction_plan=extraction_plan.to_dict(),
                 )
 
+                if verify_checkpoint is not None:
+                    verify_checkpoint("pre_extract")
                 with neo4j.session() as session:
                     existing = session.run(
                         """
@@ -822,6 +829,8 @@ class DocumentGraphService:
                                 },
                             )
 
+                if verify_checkpoint is not None:
+                    verify_checkpoint("pre_extract")
                 from services.retrieval_orchestrator import retrieval_orchestrator
 
                 vector_result = retrieval_orchestrator.index_chunks(

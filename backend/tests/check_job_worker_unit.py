@@ -24,6 +24,9 @@ class _FakeColumn:
     def __lt__(self, _other):
         return self._Expr()
 
+    def __le__(self, _other):
+        return self._Expr()
+
     def in_(self, _values):
         return self._Expr()
 
@@ -99,6 +102,7 @@ def _check_run_next_pending_job_once() -> None:
             id=_FakeColumn(),
             status=_FakeColumn(),
             job_type=_FakeColumn(),
+            cancel_requested=_FakeColumn(),
             claim_expires_at=_FakeColumn(),
             created_at=_FakeColumn(),
         ),
@@ -124,6 +128,7 @@ def _check_run_next_pending_job_once_when_empty() -> None:
             id=_FakeColumn(),
             status=_FakeColumn(),
             job_type=_FakeColumn(),
+            cancel_requested=_FakeColumn(),
             claim_expires_at=_FakeColumn(),
             created_at=_FakeColumn(),
         ),
@@ -183,6 +188,9 @@ def _check_recover_stale_running_jobs_once() -> None:
         job_type="build_graph",
         status=JOB_STATUS_RUNNING,
         claimed_by="py-job-worker:stale",
+        claim_epoch=1,
+        version=1,
+        cancel_requested=False,
         claim_expires_at="expired",
         last_heartbeat_at="expired",
         started_at="started",
@@ -214,6 +222,8 @@ def _check_recover_stale_running_jobs_once() -> None:
     _assert(job.claim_expires_at is None, f"expected claim_expires_at cleared, got {job.claim_expires_at}")
     _assert(job.last_heartbeat_at is None, f"expected last_heartbeat_at cleared, got {job.last_heartbeat_at}")
     _assert(job.started_at is None, f"expected started_at cleared, got {job.started_at}")
+    _assert(job.claim_epoch == 1, f"claim_epoch must never decrement on reclaim, got {job.claim_epoch}")
+    _assert(job.version == 2, f"version should increment on reclaim, got {job.version}")
     _assert(log_actions == ["job_requeued_stale_lease"], f"unexpected log actions: {log_actions}")
     _assert(fake_session.closed, "session should be closed after stale recovery")
 

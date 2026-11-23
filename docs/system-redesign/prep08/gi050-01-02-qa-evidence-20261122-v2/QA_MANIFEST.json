@@ -1,0 +1,87 @@
+[
+  {
+    "path": "integrity-verification.json",
+    "bytes": 24511,
+    "sha256": "d0c06e795d4746090e892dd1cc838c8af417b886d599867dd7e1d2186a8d894a"
+  },
+  {
+    "path": "qa-cleanup-proof.json",
+    "bytes": 601,
+    "sha256": "bda0386b911389e978130fcefd13b20a372793a6e3c27640402c81e71aeaa792"
+  },
+  {
+    "path": "qa-frontend-offline-and-tsc.log",
+    "bytes": 5154,
+    "sha256": "99989d7483a0941d42fd1100ac71f93835c3e33cbf647ba776caecafaff1d5f2"
+  },
+  {
+    "path": "qa-go-gateway.stderr",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "qa-go-gateway.stdout",
+    "bytes": 8733,
+    "sha256": "75f13861b2770853a6496f5d95aaf075a2b55ec036a0adf8459dbd9bf46804c0"
+  },
+  {
+    "path": "qa-go-test-race-offline.log",
+    "bytes": 193898,
+    "sha256": "49de4c9da329b9357a14b45bebeb6b942a272766c8d999a970c50d218f011745"
+  },
+  {
+    "path": "qa-host-preflight.json",
+    "bytes": 189,
+    "sha256": "01f9547b886de7aef4b4d71653884eafecdf5faa38c7ffde6389e749928fa125"
+  },
+  {
+    "path": "qa-l2-real-pg-all5.log",
+    "bytes": 2632,
+    "sha256": "ae0a0d727305325cc677dd20f6e48e6648b9def64ef52b11b83b53dde9c9f559"
+  },
+  {
+    "path": "qa-live-job-fencing-probes.json",
+    "bytes": 2761,
+    "sha256": "73c5de49cecfa2e0a67205053c4a93cc3d35d3fde2558fb521b7d7449b09bd49"
+  },
+  {
+    "path": "qa-main-head-migration-cleanup-direct.log",
+    "bytes": 1506,
+    "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+  },
+  {
+    "path": "qa-main-head-migration-cleanup-guard.log",
+    "bytes": 77371,
+    "sha256": "0f95b64f50124f12801f0713ede792ffc7d1827323237d0e8c8a2ab581160d77"
+  },
+  {
+    "path": "qa-pg16-migrations-cycle.log",
+    "bytes": 23418,
+    "sha256": "3d9ce510c5568873ac213147286de2b89dcd64e7a8a114deb96b532ee19b51eb"
+  },
+  {
+    "path": "qa-python-offline-units-and-smoke.log",
+    "bytes": 35850,
+    "sha256": "8d91f5dbcb4b08fd4bddaaed614ec0a4e9f675a6968e3c5b380cac2dab646e54"
+  },
+  {
+    "path": "qa-python-stage7-ast-selfcheck.log",
+    "bytes": 91,
+    "sha256": "4b943ceaec8bc7a5245ed0fb919f330e3bd1d2290bb082832d5c7b59bc176dee"
+  },
+  {
+    "path": "qa-python-unified-boundary-guards.log",
+    "bytes": 76469,
+    "sha256": "c9465cb65ca3f95a2c0909bb3ed681d3ffcb21f205005a546e738ea779886a86"
+  },
+  {
+    "path": "qa-runtime-config-boundary-comparison.log",
+    "bytes": 193,
+    "sha256": "6beb41dceb9421cfb7189c4c463a390eb9145f8f1fa8013512f7768a940c39b8"
+  },
+  {
+    "path": "run_qa2_live_probes.py",
+    "bytes": 32480,
+    "sha256": "45e1515c89af57734c817e562198b9fb7203d396dff7b0f31297ac5a75083e48"
+  }
+]

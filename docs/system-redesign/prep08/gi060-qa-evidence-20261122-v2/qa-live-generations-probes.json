@@ -1,0 +1,86 @@
+{
+  "timestamp_utc": "2026-11-22T19:57:18.116546+00:00",
+  "g1_idempotency_regen_multikb": {
+    "ok": true,
+    "create_status": 201,
+    "replay_status": 200,
+    "conflict_status": 409,
+    "regen_attempt": 2,
+    "regen_retry_replayed": true,
+    "multi_kb_status": 400,
+    "revoked_replay_status": 401
+  },
+  "g2_sse_replay_order_integrity": {
+    "ok": true,
+    "order_401_400syntax_403_404_400hw": [
+      401,
+      400,
+      403,
+      404,
+      400
+    ],
+    "sse_replay_seqs": [
+      3,
+      4,
+      5,
+      6
+    ],
+    "stream_expired_410": [
+      410,
+      410
+    ],
+    "stream_integrity_500": 500,
+    "persist_fail_0_bytes_terminal": "STREAM_PERSIST_FAILED"
+  },
+  "g3_lease_noprog_reaper_cancel_barrier": {
+    "ok": true,
+    "no_progress_timeout": "NO_PROGRESS_TIMEOUT",
+    "deadline_exceeded": "DEADLINE_EXCEEDED",
+    "generation_lost": "GENERATION_LOST",
+    "completed_preserved_on_cancel": "completed",
+    "failed_preserved_on_cancel": "failed",
+    "barrier_final_state": "completed",
+    "barrier_terminal_count": 1,
+    "barrier_notes": []
+  },
+  "g4_revocation_permit_quarantine": {
+    "ok": true,
+    "permit_boundary_cutoff": true,
+    "sse_cutoff_events": [
+      "started",
+      "text_delta",
+      "failed"
+    ],
+    "sse_cutoff_ids": [
+      1,
+      2,
+      3
+    ],
+    "revoked_error_code": "AUTHORIZATION_REVOKED",
+    "tail_quarantined": true,
+    "completed_before_revoke_preserved": "completed",
+    "completed_replay_after_revoke_status": 401,
+    "py_cancel_untouched_running_converged_state": "failed",
+    "py_cancel_untouched_running_error_code": "AUTHORIZATION_REVOKED",
+    "py_cancel_completed_inactive_preserved": "completed",
+    "http_cancel_untouched_status": 401,
+    "http_cancel_untouched_error_code": "TOKEN_REVOKED",
+    "http_cancel_untouched_db_state_after": "running",
+    "http_cancel_untouched_db_error_code_after": null,
+    "http_cancel_untouched_terminal_events_after": 0
+  },
+  "g5_python_read_snapshot_pin_lifecycle": {
+    "ok": true,
+    "allowed_docs_manifest": [
+      "doc-g5-pub"
+    ],
+    "pins_unreleased_after_finally": 0,
+    "expire_error_code": "SNAPSHOT_EXPIRED",
+    "tombstone_error_code": "DOCUMENT_TOMBSTONED"
+  },
+  "g6_slow_client_race_verification": {
+    "ok": true,
+    "go_slow_client_and_revocation_persisted_failed_race_pass": true,
+    "cross_lang_html_fingerprint_parity": "ee34659d3b63bfa7463dece06fc213c38470b67a5775c464a182d1f65386e093"
+  }
+}

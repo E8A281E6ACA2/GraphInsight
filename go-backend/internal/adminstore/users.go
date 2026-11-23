@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -146,6 +147,7 @@ type UserExportAuditRequest struct {
 
 type ProfileUpdateRequest struct {
 	Subject           string
+	AuthCheck         *AuthVersionCheck
 	Email             *string
 	FullName          *string
 	Phone             *string
@@ -160,6 +162,7 @@ type ProfileUpdateRequest struct {
 
 type ProfilePasswordChangeRequest struct {
 	Subject     string
+	AuthCheck   *AuthVersionCheck
 	OldPassword string
 	NewPassword string
 	OperatorID  *int
@@ -180,6 +183,7 @@ type UserLoginRequest struct {
 
 type UserLogoutRequest struct {
 	Subject   string
+	AuthCheck *AuthVersionCheck
 	TenantID  *string
 	TraceID   *string
 	IPAddress *string
@@ -227,6 +231,7 @@ func (c *Client) LoginAdminUser(ctx context.Context, req UserLoginRequest) (User
 			COALESCE(login_count, 0),
 			created_at,
 			updated_at,
+			COALESCE(auth_version, 1),
 			password_hash
 		FROM admin_users
 		WHERE email = $1
@@ -234,7 +239,7 @@ func (c *Client) LoginAdminUser(ctx context.Context, req UserLoginRequest) (User
 		LIMIT 1
 	`, email), &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		if logErr := insertAuthAuditLog(ctx, tx, "login", nil, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "failed", optionalAuditString("邮箱或密码错误"), map[string]interface{}{"email": email}); logErr != nil {
+		if logErr := c.insertAuthAuditLog(ctx, tx, "login", nil, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "failed", optionalAuditString("邮箱或密码错误"), map[string]interface{}{"email": email}); logErr != nil {
 			return UserItem{}, logErr
 		}
 		if commitErr := tx.Commit(); commitErr != nil {
@@ -246,7 +251,7 @@ func (c *Client) LoginAdminUser(ctx context.Context, req UserLoginRequest) (User
 		return UserItem{}, fmt.Errorf("query admin login user failed: %w", err)
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password)); err != nil {
-		if logErr := insertAuthAuditLog(ctx, tx, "login", nil, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "failed", optionalAuditString("邮箱或密码错误"), map[string]interface{}{"email": email}); logErr != nil {
+		if logErr := c.insertAuthAuditLog(ctx, tx, "login", nil, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "failed", optionalAuditString("邮箱或密码错误"), map[string]interface{}{"email": email}); logErr != nil {
 			return UserItem{}, logErr
 		}
 		if commitErr := tx.Commit(); commitErr != nil {
@@ -280,12 +285,13 @@ func (c *Client) LoginAdminUser(ctx context.Context, req UserLoginRequest) (User
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
+			updated_at,
+			COALESCE(auth_version, 1)
 	`, item.ID, req.IPAddress))
 	if err != nil {
 		return UserItem{}, fmt.Errorf("update admin login metadata failed: %w", err)
 	}
-	if err := insertAuthAuditLog(ctx, tx, "login", &item, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "success", nil, map[string]interface{}{"username": item.Username}); err != nil {
+	if err := c.insertAuthAuditLog(ctx, tx, "login", &item, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "success", nil, map[string]interface{}{"username": item.Username}); err != nil {
 		return UserItem{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -294,20 +300,62 @@ func (c *Client) LoginAdminUser(ctx context.Context, req UserLoginRequest) (User
 	return item, nil
 }
 
+func effectiveAuthVersionCheck(ptr *AuthVersionCheck) AuthVersionCheck {
+	if ptr == nil {
+		return AuthVersionCheck{}
+	}
+	return *ptr
+}
+
 func (c *Client) LogoutAdminUser(ctx context.Context, req UserLogoutRequest) error {
+	return c.LogoutAdminUserWithAuthVersion(ctx, req, effectiveAuthVersionCheck(req.AuthCheck))
+}
+
+func (c *Client) LogoutAdminUserWithAuthVersion(ctx context.Context, req UserLogoutRequest, check AuthVersionCheck) error {
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
 	}
-	user, err := c.GetActiveUserBySubject(ctx, req.Subject)
-	if err != nil {
-		return err
+	subject := strings.TrimSpace(req.Subject)
+	if subject == "" {
+		return authz.ErrUnauthorized
 	}
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin admin logout transaction failed: %w", err)
 	}
 	defer rollbackUnlessCommitted(tx)
-	if err := insertAuthAuditLog(ctx, tx, "logout", &user, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "success", nil, map[string]interface{}{}); err != nil {
+
+	var user UserItem
+	var active bool
+	var authVer sql.NullInt64
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, username, email, is_active, auth_version
+		FROM admin_users
+		WHERE email = $1 OR username = $1
+		ORDER BY id ASC
+		LIMIT 1
+		FOR UPDATE
+	`, subject).Scan(&user.ID, &user.Username, &user.Email, &active, &authVer)
+	if errors.Is(err, sql.ErrNoRows) {
+		return authz.ErrUnauthorized
+	}
+	if err != nil {
+		return fmt.Errorf("query logout admin user failed: %w", err)
+	}
+	if !active {
+		return authz.ErrUnauthorized
+	}
+	if err := validateUserAuthVersion(user.ID, authVer, check); err != nil {
+		return err
+	}
+	newAuthVersion, err := bumpUserAuthVersionTx(ctx, tx, user.ID)
+	if err != nil {
+		return fmt.Errorf("bump auth_version on logout failed: %w", err)
+	}
+	user.AuthVersion = newAuthVersion
+	if err := c.insertAuthAuditLog(ctx, tx, "logout", &user, req.TenantID, req.TraceID, req.IPAddress, req.UserAgent, "success", nil, map[string]interface{}{
+		"auth_version": newAuthVersion,
+	}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -319,6 +367,9 @@ func (c *Client) LogoutAdminUser(ctx context.Context, req UserLogoutRequest) err
 func (c *Client) RegisterAdminUser(ctx context.Context, req UserRegisterRequest) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserItem{}, err
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" {
@@ -367,7 +418,8 @@ func (c *Client) RegisterAdminUser(ctx context.Context, req UserRegisterRequest)
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
+			updated_at,
+			auth_version
 	`, username, email, passwordHash))
 	if err != nil {
 		return UserItem{}, fmt.Errorf("insert registered admin user failed: %w", err)
@@ -394,7 +446,7 @@ func (c *Client) RegisterAdminUser(ctx context.Context, req UserRegisterRequest)
 		return UserItem{}, fmt.Errorf("insert super admin binding failed: %w", err)
 	}
 
-	if err := insertUserAuditLog(ctx, tx, "register", fmt.Sprintf("%d", user.ID), userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "register", fmt.Sprintf("%d", user.ID), userAuditContext{
 		OperatorID: &user.ID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -416,6 +468,9 @@ func (c *Client) RegisterAdminUser(ctx context.Context, req UserRegisterRequest)
 func (c *Client) CreateUser(ctx context.Context, req UserCreateRequest) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserItem{}, err
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
@@ -471,12 +526,13 @@ func (c *Client) CreateUser(ctx context.Context, req UserCreateRequest) (UserIte
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
+			updated_at,
+			auth_version
 	`, req.Username, req.Email, passwordHash, req.FullName, req.Phone, req.Department))
 	if err != nil {
 		return UserItem{}, fmt.Errorf("insert admin user failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_create", fmt.Sprintf("%d", user.ID), userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_create", fmt.Sprintf("%d", user.ID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -498,6 +554,9 @@ func (c *Client) ResetUserPassword(ctx context.Context, req UserResetPasswordReq
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return err
+	}
 	if req.UserID <= 0 {
 		return ErrUserNotFound
 	}
@@ -512,18 +571,25 @@ func (c *Client) ResetUserPassword(ctx context.Context, req UserResetPasswordReq
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	var lockedID int
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM admin_users WHERE id = $1 FOR UPDATE`, req.UserID).Scan(&lockedID); errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	} else if err != nil {
+		return fmt.Errorf("lock admin user for password reset failed: %w", err)
+	}
 	var username string
+	var newAuthVersion int64
 	if err := tx.QueryRowContext(ctx, `
 		UPDATE admin_users
-		SET password_hash = $2, updated_at = NOW()
+		SET password_hash = $2, auth_version = auth_version + 1, updated_at = NOW()
 		WHERE id = $1
-		RETURNING username
-	`, req.UserID, passwordHash).Scan(&username); errors.Is(err, sql.ErrNoRows) {
+		RETURNING username, auth_version
+	`, req.UserID, passwordHash).Scan(&username, &newAuthVersion); errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	} else if err != nil {
 		return fmt.Errorf("reset admin user password failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_reset_password", fmt.Sprintf("%d", req.UserID), userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_reset_password", fmt.Sprintf("%d", req.UserID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -531,6 +597,7 @@ func (c *Client) ResetUserPassword(ctx context.Context, req UserResetPasswordReq
 		UserAgent:  req.UserAgent,
 	}, map[string]interface{}{
 		"target_username": username,
+		"auth_version":    newAuthVersion,
 	}); err != nil {
 		return err
 	}
@@ -543,6 +610,9 @@ func (c *Client) ResetUserPassword(ctx context.Context, req UserResetPasswordReq
 func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserItem{}, err
 	}
 	if req.UserID <= 0 {
 		return UserItem{}, ErrUserNotFound
@@ -558,20 +628,23 @@ func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserIte
 	defer rollbackUnlessCommitted(tx)
 
 	var currentEmail string
+	var currentIsActive bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT email
+		SELECT email, is_active
 		FROM admin_users
 		WHERE id = $1
-		LIMIT 1
-	`, req.UserID).Scan(&currentEmail); errors.Is(err, sql.ErrNoRows) {
+		FOR UPDATE
+	`, req.UserID).Scan(&currentEmail, &currentIsActive); errors.Is(err, sql.ErrNoRows) {
 		return UserItem{}, ErrUserNotFound
 	} else if err != nil {
 		return UserItem{}, fmt.Errorf("query admin user failed: %w", err)
 	}
+	emailChanged := false
 	if req.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*req.Email))
 		req.Email = &email
 		if email != currentEmail {
+			emailChanged = true
 			var existingID int
 			if err := tx.QueryRowContext(ctx, `
 				SELECT id
@@ -585,6 +658,8 @@ func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserIte
 			}
 		}
 	}
+	statusChanged := req.IsActive != nil && *req.IsActive != currentIsActive
+	shouldBump := emailChanged || statusChanged
 
 	user, err := scanUserItem(tx.QueryRowContext(ctx, `
 		UPDATE admin_users
@@ -595,6 +670,7 @@ func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserIte
 			department = COALESCE($5, department),
 			avatar = COALESCE($6, avatar),
 			is_active = COALESCE($7, is_active),
+			auth_version = CASE WHEN $8 THEN auth_version + 1 ELSE auth_version END,
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING
@@ -611,23 +687,28 @@ func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserIte
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
-	`, req.UserID, req.Email, req.FullName, req.Phone, req.Department, req.Avatar, req.IsActive))
+			updated_at,
+			auth_version
+	`, req.UserID, req.Email, req.FullName, req.Phone, req.Department, req.Avatar, req.IsActive, shouldBump))
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserItem{}, ErrUserNotFound
 	}
 	if err != nil {
 		return UserItem{}, fmt.Errorf("update admin user failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_update", fmt.Sprintf("%d", user.ID), userAuditContext{
+	auditDetails := map[string]interface{}{
+		"updated_fields": userUpdateFields(req),
+	}
+	if shouldBump {
+		auditDetails["auth_version"] = user.AuthVersion
+	}
+	if err := c.insertUserAuditLog(ctx, tx, "user_update", fmt.Sprintf("%d", user.ID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
-	}, map[string]interface{}{
-		"updated_fields": userUpdateFields(req),
-	}); err != nil {
+	}, auditDetails); err != nil {
 		return UserItem{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -639,6 +720,9 @@ func (c *Client) UpdateUser(ctx context.Context, req UserUpdateRequest) (UserIte
 func (c *Client) ToggleUserStatus(ctx context.Context, req UserToggleStatusRequest) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserItem{}, err
 	}
 	if req.UserID <= 0 {
 		return UserItem{}, ErrUserNotFound
@@ -653,9 +737,15 @@ func (c *Client) ToggleUserStatus(ctx context.Context, req UserToggleStatusReque
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	var lockedID int
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM admin_users WHERE id = $1 FOR UPDATE`, req.UserID).Scan(&lockedID); errors.Is(err, sql.ErrNoRows) {
+		return UserItem{}, ErrUserNotFound
+	} else if err != nil {
+		return UserItem{}, fmt.Errorf("lock admin user for toggle failed: %w", err)
+	}
 	user, err := scanUserItem(tx.QueryRowContext(ctx, `
 		UPDATE admin_users
-		SET is_active = NOT is_active, updated_at = NOW()
+		SET is_active = NOT is_active, auth_version = auth_version + 1, updated_at = NOW()
 		WHERE id = $1
 		RETURNING
 			id,
@@ -671,7 +761,8 @@ func (c *Client) ToggleUserStatus(ctx context.Context, req UserToggleStatusReque
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
+			updated_at,
+			auth_version
 	`, req.UserID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserItem{}, ErrUserNotFound
@@ -679,14 +770,15 @@ func (c *Client) ToggleUserStatus(ctx context.Context, req UserToggleStatusReque
 	if err != nil {
 		return UserItem{}, fmt.Errorf("toggle admin user status failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_toggle_status", fmt.Sprintf("%d", user.ID), userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_toggle_status", fmt.Sprintf("%d", user.ID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
 	}, map[string]interface{}{
-		"is_active": user.IsActive,
+		"is_active":    user.IsActive,
+		"auth_version": user.AuthVersion,
 	}); err != nil {
 		return UserItem{}, err
 	}
@@ -699,6 +791,9 @@ func (c *Client) ToggleUserStatus(ctx context.Context, req UserToggleStatusReque
 func (c *Client) DeleteUser(ctx context.Context, req UserDeleteRequest) error {
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return err
 	}
 	if req.UserID <= 0 {
 		return ErrUserNotFound
@@ -713,15 +808,22 @@ func (c *Client) DeleteUser(ctx context.Context, req UserDeleteRequest) error {
 	}
 	defer rollbackUnlessCommitted(tx)
 
-	var affectedID int
+	var lockedID int
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM admin_users WHERE id = $1 FOR UPDATE`, req.UserID).Scan(&lockedID); errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	} else if err != nil {
+		return fmt.Errorf("lock admin user for delete failed: %w", err)
+	}
+	var newAuthVersion int64
 	if req.SoftDelete {
 		err = tx.QueryRowContext(ctx, `
 			UPDATE admin_users
-			SET is_active = false, updated_at = NOW()
+			SET is_active = false, auth_version = auth_version + 1, updated_at = NOW()
 			WHERE id = $1
-			RETURNING id
-		`, req.UserID).Scan(&affectedID)
+			RETURNING auth_version
+		`, req.UserID).Scan(&newAuthVersion)
 	} else {
+		var affectedID int
 		err = tx.QueryRowContext(ctx, `
 			DELETE FROM admin_users
 			WHERE id = $1
@@ -734,15 +836,19 @@ func (c *Client) DeleteUser(ctx context.Context, req UserDeleteRequest) error {
 	if err != nil {
 		return fmt.Errorf("delete admin user failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_delete", fmt.Sprintf("%d", req.UserID), userAuditContext{
+	delDetails := map[string]interface{}{
+		"soft_delete": req.SoftDelete,
+	}
+	if req.SoftDelete {
+		delDetails["auth_version"] = newAuthVersion
+	}
+	if err := c.insertUserAuditLog(ctx, tx, "user_delete", fmt.Sprintf("%d", req.UserID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
-	}, map[string]interface{}{
-		"soft_delete": req.SoftDelete,
-	}); err != nil {
+	}, delDetails); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -754,6 +860,9 @@ func (c *Client) DeleteUser(ctx context.Context, req UserDeleteRequest) error {
 func (c *Client) BatchUpdateUserStatus(ctx context.Context, req UserBatchStatusRequest) (UserBatchStatusResult, error) {
 	if c == nil || c.db == nil {
 		return UserBatchStatusResult{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserBatchStatusResult{}, err
 	}
 	ids := normalizeUserIDList(req.UserIDs)
 	result := UserBatchStatusResult{
@@ -771,31 +880,48 @@ func (c *Client) BatchUpdateUserStatus(ctx context.Context, req UserBatchStatusR
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	authVersions := map[string]int64{}
+	// Strict ascending PK lock acquisition (ADV-4B-02) prevents ABBA deadlocks across interleaved batches.
 	for _, userID := range ids {
 		if req.OperatorID != nil && *req.OperatorID == userID {
 			result.SkippedSelfIDs = append(result.SkippedSelfIDs, userID)
 			continue
 		}
-		commandResult, err := tx.ExecContext(ctx, `
-			UPDATE admin_users
-			SET is_active = $2, updated_at = NOW()
+		var currentActive bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT is_active
+			FROM admin_users
 			WHERE id = $1
-		`, userID, req.IsActive)
+			FOR UPDATE
+		`, userID).Scan(&currentActive)
+		if errors.Is(err, sql.ErrNoRows) {
+			result.NotFoundIDs = append(result.NotFoundIDs, userID)
+			continue
+		}
+		if err != nil {
+			return UserBatchStatusResult{}, fmt.Errorf("lock admin user for batch status failed: %w", err)
+		}
+		shouldBump := currentActive != req.IsActive
+		var newAuthVersion int64
+		err = tx.QueryRowContext(ctx, `
+			UPDATE admin_users
+			SET
+				is_active = $2,
+				auth_version = CASE WHEN $3 THEN auth_version + 1 ELSE auth_version END,
+				updated_at = NOW()
+			WHERE id = $1
+			RETURNING auth_version
+		`, userID, req.IsActive, shouldBump).Scan(&newAuthVersion)
 		if err != nil {
 			return UserBatchStatusResult{}, fmt.Errorf("batch update admin user status failed: %w", err)
 		}
-		affected, err := commandResult.RowsAffected()
-		if err != nil {
-			return UserBatchStatusResult{}, fmt.Errorf("read user batch status rows affected failed: %w", err)
-		}
-		if affected == 0 {
-			result.NotFoundIDs = append(result.NotFoundIDs, userID)
-			continue
+		if shouldBump {
+			authVersions[strconv.Itoa(userID)] = newAuthVersion
 		}
 		result.UpdatedIDs = append(result.UpdatedIDs, userID)
 	}
 	result.UpdatedCount = len(result.UpdatedIDs)
-	if err := insertUserAuditLog(ctx, tx, "user_batch_status", "", userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_batch_status", "", userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -806,6 +932,7 @@ func (c *Client) BatchUpdateUserStatus(ctx context.Context, req UserBatchStatusR
 		"updated_ids":      result.UpdatedIDs,
 		"not_found_ids":    result.NotFoundIDs,
 		"skipped_self_ids": result.SkippedSelfIDs,
+		"auth_versions":    authVersions,
 	}); err != nil {
 		return UserBatchStatusResult{}, err
 	}
@@ -816,8 +943,15 @@ func (c *Client) BatchUpdateUserStatus(ctx context.Context, req UserBatchStatusR
 }
 
 func (c *Client) UpdateProfileBySubject(ctx context.Context, req ProfileUpdateRequest) (UserItem, error) {
+	return c.UpdateProfileBySubjectWithAuthVersion(ctx, req, effectiveAuthVersionCheck(req.AuthCheck))
+}
+
+func (c *Client) UpdateProfileBySubjectWithAuthVersion(ctx context.Context, req ProfileUpdateRequest, check AuthVersionCheck) (UserItem, error) {
 	if c == nil || c.db == nil {
 		return UserItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserItem{}, err
 	}
 	req.Subject = strings.TrimSpace(req.Subject)
 	if req.Subject == "" {
@@ -832,22 +966,33 @@ func (c *Client) UpdateProfileBySubject(ctx context.Context, req ProfileUpdateRe
 
 	var userID int
 	var currentEmail string
+	var active bool
+	var authVer sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `
-		SELECT id, email
+		SELECT id, email, is_active, auth_version
 		FROM admin_users
-		WHERE (email = $1 OR username = $1) AND is_active = TRUE
+		WHERE email = $1 OR username = $1
 		ORDER BY id ASC
 		LIMIT 1
-	`, req.Subject).Scan(&userID, &currentEmail); errors.Is(err, sql.ErrNoRows) {
+		FOR UPDATE
+	`, req.Subject).Scan(&userID, &currentEmail, &active, &authVer); errors.Is(err, sql.ErrNoRows) {
 		return UserItem{}, authz.ErrUnauthorized
 	} else if err != nil {
 		return UserItem{}, fmt.Errorf("query profile user failed: %w", err)
 	}
+	if !active {
+		return UserItem{}, authz.ErrUnauthorized
+	}
+	if err := validateUserAuthVersion(userID, authVer, check); err != nil {
+		return UserItem{}, err
+	}
 
+	emailChanged := false
 	if req.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*req.Email))
 		req.Email = &email
 		if email != currentEmail {
+			emailChanged = true
 			var existingID int
 			if err := tx.QueryRowContext(ctx, `
 				SELECT id
@@ -870,6 +1015,7 @@ func (c *Client) UpdateProfileBySubject(ctx context.Context, req ProfileUpdateRe
 			phone = COALESCE($4, phone),
 			avatar = COALESCE($5, avatar),
 			preferred_home_path = COALESCE($6, preferred_home_path),
+			auth_version = CASE WHEN $7 THEN auth_version + 1 ELSE auth_version END,
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING
@@ -886,20 +1032,25 @@ func (c *Client) UpdateProfileBySubject(ctx context.Context, req ProfileUpdateRe
 			last_login_ip,
 			COALESCE(login_count, 0),
 			created_at,
-			updated_at
-	`, userID, req.Email, req.FullName, req.Phone, req.Avatar, req.PreferredHomePath))
+			updated_at,
+			auth_version
+	`, userID, req.Email, req.FullName, req.Phone, req.Avatar, req.PreferredHomePath, emailChanged))
 	if err != nil {
 		return UserItem{}, fmt.Errorf("update profile failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "profile_update", fmt.Sprintf("%d", user.ID), userAuditContext{
+	details := map[string]interface{}{
+		"updated_fields": profileUpdateFields(req),
+	}
+	if emailChanged {
+		details["auth_version"] = user.AuthVersion
+	}
+	if err := c.insertUserAuditLog(ctx, tx, "profile_update", fmt.Sprintf("%d", user.ID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
-	}, map[string]interface{}{
-		"updated_fields": profileUpdateFields(req),
-	}); err != nil {
+	}, details); err != nil {
 		return UserItem{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -909,15 +1060,21 @@ func (c *Client) UpdateProfileBySubject(ctx context.Context, req ProfileUpdateRe
 }
 
 func (c *Client) ChangeProfilePasswordBySubject(ctx context.Context, req ProfilePasswordChangeRequest) error {
+	return c.ChangeProfilePasswordBySubjectWithAuthVersion(ctx, req, effectiveAuthVersionCheck(req.AuthCheck))
+}
+
+func (c *Client) ChangeProfilePasswordBySubjectWithAuthVersion(ctx context.Context, req ProfilePasswordChangeRequest, check AuthVersionCheck) error {
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return err
 	}
 	req.Subject = strings.TrimSpace(req.Subject)
 	if req.Subject == "" {
 		return authz.ErrUnauthorized
 	}
-	newPasswordHash, err := hashAdminUserPassword(req.NewPassword)
-	if err != nil {
+	if err := validateAdminUserPassword(req.NewPassword); err != nil {
 		return err
 	}
 
@@ -928,35 +1085,53 @@ func (c *Client) ChangeProfilePasswordBySubject(ctx context.Context, req Profile
 	defer rollbackUnlessCommitted(tx)
 
 	var userID int
+	var active bool
+	var authVer sql.NullInt64
 	var passwordHash string
 	if err := tx.QueryRowContext(ctx, `
-		SELECT id, password_hash
+		SELECT id, is_active, auth_version, password_hash
 		FROM admin_users
-		WHERE (email = $1 OR username = $1) AND is_active = TRUE
+		WHERE email = $1 OR username = $1
 		ORDER BY id ASC
 		LIMIT 1
-	`, req.Subject).Scan(&userID, &passwordHash); errors.Is(err, sql.ErrNoRows) {
+		FOR UPDATE
+	`, req.Subject).Scan(&userID, &active, &authVer, &passwordHash); errors.Is(err, sql.ErrNoRows) {
 		return authz.ErrUnauthorized
 	} else if err != nil {
 		return fmt.Errorf("query profile password failed: %w", err)
 	}
+	if !active {
+		return authz.ErrUnauthorized
+	}
+	// Validate auth_version BEFORE bcrypt.CompareHashAndPassword to block password-oracle probing by revoked JWTs.
+	if err := validateUserAuthVersion(userID, authVer, check); err != nil {
+		return err
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.OldPassword)); err != nil {
 		return ErrUserPasswordMismatch
 	}
-	if _, err := tx.ExecContext(ctx, `
+	newPasswordHash, err := hashAdminUserPassword(req.NewPassword)
+	if err != nil {
+		return err
+	}
+	var newAuthVersion int64
+	if err := tx.QueryRowContext(ctx, `
 		UPDATE admin_users
-		SET password_hash = $2, updated_at = NOW()
+		SET password_hash = $2, auth_version = auth_version + 1, updated_at = NOW()
 		WHERE id = $1
-	`, userID, newPasswordHash); err != nil {
+		RETURNING auth_version
+	`, userID, newPasswordHash).Scan(&newAuthVersion); err != nil {
 		return fmt.Errorf("change profile password failed: %w", err)
 	}
-	if err := insertUserAuditLog(ctx, tx, "profile_change_password", fmt.Sprintf("%d", userID), userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "profile_change_password", fmt.Sprintf("%d", userID), userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
-	}, map[string]interface{}{}); err != nil {
+	}, map[string]interface{}{
+		"auth_version": newAuthVersion,
+	}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -968,6 +1143,9 @@ func (c *Client) ChangeProfilePasswordBySubject(ctx context.Context, req Profile
 func (c *Client) BatchDeleteUsers(ctx context.Context, req UserBatchDeleteRequest) (UserBatchDeleteResult, error) {
 	if c == nil || c.db == nil {
 		return UserBatchDeleteResult{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserBatchDeleteResult{}, err
 	}
 	ids := normalizeUserIDList(req.UserIDs)
 	result := UserBatchDeleteResult{
@@ -985,50 +1163,66 @@ func (c *Client) BatchDeleteUsers(ctx context.Context, req UserBatchDeleteReques
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	authVersions := map[string]int64{}
+	// Strict ascending PK lock acquisition (ADV-4B-02) prevents ABBA deadlocks across interleaved batches.
 	for _, userID := range ids {
 		if req.OperatorID != nil && *req.OperatorID == userID {
 			result.SkippedSelfIDs = append(result.SkippedSelfIDs, userID)
 			continue
 		}
-		var commandResult sql.Result
-		if req.SoftDelete {
-			commandResult, err = tx.ExecContext(ctx, `
-				UPDATE admin_users
-				SET is_active = false, updated_at = NOW()
-				WHERE id = $1
-			`, userID)
-		} else {
-			commandResult, err = tx.ExecContext(ctx, `
-				DELETE FROM admin_users
-				WHERE id = $1
-			`, userID)
-		}
-		if err != nil {
-			return UserBatchDeleteResult{}, fmt.Errorf("batch delete admin users failed: %w", err)
-		}
-		affected, err := commandResult.RowsAffected()
-		if err != nil {
-			return UserBatchDeleteResult{}, fmt.Errorf("read user batch delete rows affected failed: %w", err)
-		}
-		if affected == 0 {
+		var lockedID int
+		err := tx.QueryRowContext(ctx, `
+			SELECT id
+			FROM admin_users
+			WHERE id = $1
+			FOR UPDATE
+		`, userID).Scan(&lockedID)
+		if errors.Is(err, sql.ErrNoRows) {
 			result.NotFoundIDs = append(result.NotFoundIDs, userID)
 			continue
+		}
+		if err != nil {
+			return UserBatchDeleteResult{}, fmt.Errorf("lock admin user for batch delete failed: %w", err)
+		}
+		if req.SoftDelete {
+			var newAuthVersion int64
+			err = tx.QueryRowContext(ctx, `
+				UPDATE admin_users
+				SET is_active = false, auth_version = auth_version + 1, updated_at = NOW()
+				WHERE id = $1
+				RETURNING auth_version
+			`, userID).Scan(&newAuthVersion)
+			if err != nil {
+				return UserBatchDeleteResult{}, fmt.Errorf("batch soft delete admin user failed: %w", err)
+			}
+			authVersions[strconv.Itoa(userID)] = newAuthVersion
+		} else {
+			if _, err = tx.ExecContext(ctx, `
+				DELETE FROM admin_users
+				WHERE id = $1
+			`, userID); err != nil {
+				return UserBatchDeleteResult{}, fmt.Errorf("batch hard delete admin user failed: %w", err)
+			}
 		}
 		result.DeletedIDs = append(result.DeletedIDs, userID)
 	}
 	result.DeletedCount = len(result.DeletedIDs)
-	if err := insertUserAuditLog(ctx, tx, "user_batch_delete", "", userAuditContext{
+	delBatchDetails := map[string]interface{}{
+		"soft_delete":      req.SoftDelete,
+		"deleted_ids":      result.DeletedIDs,
+		"not_found_ids":    result.NotFoundIDs,
+		"skipped_self_ids": result.SkippedSelfIDs,
+	}
+	if req.SoftDelete {
+		delBatchDetails["auth_versions"] = authVersions
+	}
+	if err := c.insertUserAuditLog(ctx, tx, "user_batch_delete", "", userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
 		IPAddress:  req.IPAddress,
 		UserAgent:  req.UserAgent,
-	}, map[string]interface{}{
-		"soft_delete":      req.SoftDelete,
-		"deleted_ids":      result.DeletedIDs,
-		"not_found_ids":    result.NotFoundIDs,
-		"skipped_self_ids": result.SkippedSelfIDs,
-	}); err != nil {
+	}, delBatchDetails); err != nil {
 		return UserBatchDeleteResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1040,6 +1234,9 @@ func (c *Client) BatchDeleteUsers(ctx context.Context, req UserBatchDeleteReques
 func (c *Client) BatchResetUserPasswords(ctx context.Context, req UserBatchResetPasswordRequest) (UserBatchResetPasswordResult, error) {
 	if c == nil || c.db == nil {
 		return UserBatchResetPasswordResult{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return UserBatchResetPasswordResult{}, err
 	}
 	ids := normalizeUserIDList(req.UserIDs)
 	result := UserBatchResetPasswordResult{
@@ -1061,31 +1258,42 @@ func (c *Client) BatchResetUserPasswords(ctx context.Context, req UserBatchReset
 	}
 	defer rollbackUnlessCommitted(tx)
 
+	authVersions := map[string]int64{}
+	// Strict ascending PK lock acquisition (ADV-4B-02) prevents ABBA deadlocks across interleaved batches.
 	for _, userID := range ids {
 		if req.OperatorID != nil && *req.OperatorID == userID {
 			result.SkippedSelfIDs = append(result.SkippedSelfIDs, userID)
 			continue
 		}
-		commandResult, err := tx.ExecContext(ctx, `
-			UPDATE admin_users
-			SET password_hash = $2, updated_at = NOW()
+		var lockedID int
+		err := tx.QueryRowContext(ctx, `
+			SELECT id
+			FROM admin_users
 			WHERE id = $1
-		`, userID, passwordHash)
-		if err != nil {
-			return UserBatchResetPasswordResult{}, fmt.Errorf("batch reset admin user password failed: %w", err)
-		}
-		affected, err := commandResult.RowsAffected()
-		if err != nil {
-			return UserBatchResetPasswordResult{}, fmt.Errorf("read user batch reset rows affected failed: %w", err)
-		}
-		if affected == 0 {
+			FOR UPDATE
+		`, userID).Scan(&lockedID)
+		if errors.Is(err, sql.ErrNoRows) {
 			result.NotFoundIDs = append(result.NotFoundIDs, userID)
 			continue
 		}
+		if err != nil {
+			return UserBatchResetPasswordResult{}, fmt.Errorf("lock admin user for batch reset password failed: %w", err)
+		}
+		var newAuthVersion int64
+		err = tx.QueryRowContext(ctx, `
+			UPDATE admin_users
+			SET password_hash = $2, auth_version = auth_version + 1, updated_at = NOW()
+			WHERE id = $1
+			RETURNING auth_version
+		`, userID, passwordHash).Scan(&newAuthVersion)
+		if err != nil {
+			return UserBatchResetPasswordResult{}, fmt.Errorf("batch reset admin user password failed: %w", err)
+		}
+		authVersions[strconv.Itoa(userID)] = newAuthVersion
 		result.ResetIDs = append(result.ResetIDs, userID)
 	}
 	result.ResetCount = len(result.ResetIDs)
-	if err := insertUserAuditLog(ctx, tx, "user_batch_reset_password", "", userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_batch_reset_password", "", userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -1095,6 +1303,7 @@ func (c *Client) BatchResetUserPasswords(ctx context.Context, req UserBatchReset
 		"reset_ids":        result.ResetIDs,
 		"not_found_ids":    result.NotFoundIDs,
 		"skipped_self_ids": result.SkippedSelfIDs,
+		"auth_versions":    authVersions,
 	}); err != nil {
 		return UserBatchResetPasswordResult{}, err
 	}
@@ -1112,8 +1321,9 @@ type userAuditContext struct {
 	UserAgent  *string
 }
 
-func insertUserAuditLog(ctx context.Context, tx *sql.Tx, action string, resourceID string, auditCtx userAuditContext, details map[string]interface{}) error {
-	encodedDetails, err := json.Marshal(details)
+func (c *Client) insertUserAuditLog(ctx context.Context, tx *sql.Tx, action string, resourceID string, auditCtx userAuditContext, details map[string]interface{}) error {
+	cleanDetails := c.Redactor().RedactValue(details, "")
+	encodedDetails, err := json.Marshal(cleanDetails)
 	if err != nil {
 		return fmt.Errorf("encode user audit details failed: %w", err)
 	}
@@ -1135,7 +1345,24 @@ func insertUserAuditLog(ctx context.Context, tx *sql.Tx, action string, resource
 	`, auditCtx.OperatorID, auditCtx.TenantID, auditCtx.TraceID, action, resourceID, string(encodedDetails), auditCtx.IPAddress, auditCtx.UserAgent); err != nil {
 		return fmt.Errorf("insert user audit log failed: %w", err)
 	}
-	return nil
+	var ridPtr *string
+	if strings.TrimSpace(resourceID) != "" {
+		r := strings.TrimSpace(resourceID)
+		ridPtr = &r
+	}
+	_, err = c.RecordAuditEventTx(ctx, tx, AuditEventRequest{
+		TraceID:      auditCtx.TraceID,
+		ActorID:      auditCtx.OperatorID,
+		TenantID:     auditCtx.TenantID,
+		Action:       action,
+		Resource:     "user",
+		ResourceID:   ridPtr,
+		Outcome:      "success",
+		SourcePlane:  "go_control",
+		DeliveryMode: "same_tx",
+		Details:      details,
+	})
+	return err
 }
 
 func userUpdateFields(req UserUpdateRequest) []string {
@@ -1179,7 +1406,7 @@ func (c *Client) RecordUserExportAudit(ctx context.Context, req UserExportAuditR
 		"order_by":   req.OrderBy,
 		"order_desc": req.OrderDesc,
 	}
-	if err := insertUserAuditLog(ctx, tx, "user_export_csv", "", userAuditContext{
+	if err := c.insertUserAuditLog(ctx, tx, "user_export_csv", "", userAuditContext{
 		OperatorID: req.OperatorID,
 		TenantID:   req.TenantID,
 		TraceID:    req.TraceID,
@@ -1287,6 +1514,7 @@ func scanLoginUserItem(scanner userRowScanner, passwordHash *string) (UserItem, 
 		&item.LoginCount,
 		&item.CreatedAt,
 		&updatedAt,
+		&item.AuthVersion,
 		passwordHash,
 	); err != nil {
 		return UserItem{}, err
@@ -1308,16 +1536,23 @@ func scanLoginUserItem(scanner userRowScanner, passwordHash *string) (UserItem, 
 	return item, nil
 }
 
-func insertAuthAuditLog(ctx context.Context, tx *sql.Tx, action string, user *UserItem, tenantID *string, traceID *string, ipAddress *string, userAgent *string, status string, errorMessage *string, details map[string]interface{}) error {
-	encodedDetails, err := json.Marshal(details)
+func (c *Client) insertAuthAuditLog(ctx context.Context, tx *sql.Tx, action string, user *UserItem, tenantID *string, traceID *string, ipAddress *string, userAgent *string, status string, errorMessage *string, details map[string]interface{}) error {
+	cleanDetails := c.Redactor().RedactValue(details, "")
+	encodedDetails, err := json.Marshal(cleanDetails)
 	if err != nil {
 		return fmt.Errorf("encode auth audit details failed: %w", err)
 	}
 	var userID *int
+	var authVer *int64
+	var subjectPtr *string
 	var resourceID *string
 	if user != nil {
 		userID = &user.ID
-		rawResourceID := fmt.Sprintf("%d", user.ID)
+		av := user.AuthVersion
+		authVer = &av
+		sub := fmt.Sprintf("%d", user.ID)
+		subjectPtr = &sub
+		rawResourceID := sub
 		resourceID = &rawResourceID
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -1339,7 +1574,29 @@ func insertAuthAuditLog(ctx context.Context, tx *sql.Tx, action string, user *Us
 	`, userID, tenantID, traceID, action, resourceID, string(encodedDetails), ipAddress, userAgent, status, errorMessage); err != nil {
 		return fmt.Errorf("insert auth audit log failed: %w", err)
 	}
-	return nil
+	outcome := "success"
+	var errCode *string
+	if status != "success" {
+		outcome = "rejected"
+		ec := "AUTH_FAILED"
+		errCode = &ec
+	}
+	_, err = c.RecordAuditEventTx(ctx, tx, AuditEventRequest{
+		TraceID:          traceID,
+		ActorID:          userID,
+		ActorSubject:     subjectPtr,
+		ActorAuthVersion: authVer,
+		TenantID:         tenantID,
+		Action:           action,
+		Resource:         "user",
+		ResourceID:       resourceID,
+		Outcome:          outcome,
+		ErrorCode:        errCode,
+		SourcePlane:      "go_control",
+		DeliveryMode:     "same_tx",
+		Details:          details,
+	})
+	return err
 }
 
 func optionalAuditString(value string) *string {

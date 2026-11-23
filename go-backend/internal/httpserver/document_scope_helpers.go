@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"graphinsight/go-backend/internal/adminstore"
 	"graphinsight/go-backend/internal/config"
@@ -28,8 +29,47 @@ func asAdminDocumentStore(store interface{}) adminDocumentStore {
 	return typed
 }
 
-// 编译期保证 adminstore.Client 满足文档注册表存储接口（与 adminKBStore 相同的窄接口链）。
+// adminDocumentLifecycleStore 扩展文档暂存、幂等绑定与 tombstone 生命周期接口（GI-WO-045）。
+// 保留 6 方法 adminDocumentStore 不变，避免破坏既有单元替身（fakeAdminDocumentStore）。
+type adminDocumentLifecycleStore interface {
+	adminDocumentStore
+	CreateDocumentStaging(ctx context.Context, req adminstore.DocumentStagingCreateRequest) (adminstore.DocumentStagingItem, error)
+	GetDocumentStaging(ctx context.Context, stagingID string) (adminstore.DocumentStagingItem, error)
+	GetBoundStagingByIdempotencyKey(ctx context.Context, kbID string, idempotencyKey string) (adminstore.DocumentStagingItem, error)
+	MarkDocumentStagingAbandoned(ctx context.Context, stagingID string, kbID string) error
+	ClaimStagingForCollection(ctx context.Context, stagingID string, kbID string, cleanerOwner string, stagedCutoff time.Time) (adminstore.DocumentStagingItem, bool, error)
+	CompleteStagingCollection(ctx context.Context, stagingID string, expectedEpoch int64) error
+	BindStagedDocument(ctx context.Context, req adminstore.DocumentBindRequest) (adminstore.DocumentBindResult, error)
+	TombstoneDocument(ctx context.Context, req adminstore.DocumentTombstoneRequest) (adminstore.DocumentRegistryItem, error)
+	RestoreTombstonedDocument(ctx context.Context, req adminstore.DocumentRestoreRequest) (adminstore.DocumentRegistryItem, error)
+}
+
+func asAdminDocumentLifecycleStore(store interface{}) (adminDocumentLifecycleStore, bool) {
+	typed, ok := store.(adminDocumentLifecycleStore)
+	return typed, ok && typed != nil
+}
+
+// 编译期保证 adminstore.Client 满足文档注册表及生命周期存储接口。
 var _ adminDocumentStore = (*adminstore.Client)(nil)
+var _ adminDocumentLifecycleStore = (*adminstore.Client)(nil)
+
+func resolveDocumentOperatorID(r *http.Request, permission string) *int {
+	if principal, ok := resolveDelegationPrincipal(r, permission); ok && principal.UserID > 0 {
+		uid := int(principal.UserID)
+		return &uid
+	}
+	return optionalIntHeader(r, "x-auth-user-id")
+}
+
+func resolveRequestTraceID(r *http.Request) *string {
+	if r == nil {
+		return nil
+	}
+	if raw := strings.TrimSpace(r.Header.Get("X-Trace-Id")); raw != "" {
+		return &raw
+	}
+	return nil
+}
 
 // resolveAuthorizedKBForRequest 是业务文档路由（/api/documents*）的公共前置（契约 §2/§3）：
 //  1. 解析 kb 作用域（header x-kb-id / query kb_id，经 internal/scope 严格规范化）：

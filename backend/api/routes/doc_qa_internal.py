@@ -3,15 +3,21 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from api.internal_access import (
-    is_go_control_plane_request,
     operator_id_from_headers,
     require_go_capability_request,
+    require_go_control_plane_request,
     resolve_request_scope,
+    verify_delegation_scope_binding,
+)
+from api.internal_delegation import (
+    DelegationVerificationError,
+    compute_scope_hash,
+    delegation_error_response,
 )
 from api.routes.doc_qa import (
     DeepResearchRequest,
@@ -20,7 +26,7 @@ from api.routes.doc_qa import (
     handle_doc_qa,
     handle_doc_qa_health,
 )
-from core import error_response, success_response
+from core import success_response
 from services.retrieval_orchestrator import retrieval_orchestrator
 from services.runtime_db import get_runtime_db
 
@@ -46,11 +52,18 @@ async def internal_doc_qa(
     request: Request,
     db: Session = Depends(get_runtime_db),
 ):
-    denied = require_go_capability_request(request)
+    denied = require_go_capability_request(
+        request,
+        allowed_planes_perms={"user": "qa:ask"},
+    )
     if denied is not None:
         return denied
     # 作用域强制点（契约 §2.4）：header/query/body 联合解析，缺失即 KB_SCOPE_REQUIRED
     scope = resolve_request_scope(request, payload)
+    try:
+        verify_delegation_scope_binding(request, scope)
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     return handle_doc_qa(
         payload=payload,
         request=request,
@@ -66,10 +79,17 @@ async def internal_doc_qa_deep_research(
     request: Request,
     db: Session = Depends(get_runtime_db),
 ):
-    denied = require_go_capability_request(request)
+    denied = require_go_capability_request(
+        request,
+        allowed_planes_perms={"user": "qa:ask"},
+    )
     if denied is not None:
         return denied
     scope = resolve_request_scope(request, payload)
+    try:
+        verify_delegation_scope_binding(request, scope)
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     return handle_deep_research(
         payload=payload,
         request=request,
@@ -84,7 +104,12 @@ async def internal_doc_qa_health(
     request: Request,
     probe_llm: bool = False,
 ):
-    denied = require_go_capability_request(request)
+    denied = require_go_capability_request(
+        request,
+        allowed_planes_perms={"user": "monitor:read", "system": "system:docqa:health"},
+        expected_scope_hash=compute_scope_hash("", "", ()),
+        check_system_governance=True,
+    )
     if denied is not None:
         return denied
     return handle_doc_qa_health(probe_llm=probe_llm, request=request, internal=True)
@@ -95,13 +120,17 @@ async def internal_doc_qa_retrieval_diagnostics(
     payload: RetrievalDiagnosticsRequest,
     request: Request,
 ):
-    if not is_go_control_plane_request(request):
-        return error_response(
-            message="禁止访问",
-            code=status.HTTP_403_FORBIDDEN,
-            error_code="FORBIDDEN",
-        )
+    denied = require_go_control_plane_request(
+        request,
+        allowed_planes_perms={"user": "qa:ask"},
+    )
+    if denied is not None:
+        return denied
     scope = resolve_request_scope(request, payload)
+    try:
+        verify_delegation_scope_binding(request, scope)
+    except DelegationVerificationError as exc:
+        return delegation_error_response(exc)
     data = retrieval_orchestrator.diagnose(
         question=payload.question,
         top_k=payload.top_k,

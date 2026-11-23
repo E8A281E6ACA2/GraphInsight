@@ -1,0 +1,19 @@
+{
+  "docker_ps_filter_gi0": [],
+  "lingering_processes": [],
+  "tmp_gi050_leftovers": [],
+  "gateway_stderr_bytes": 0,
+  "race_warnings_found": [],
+  "post_qa_wt7_stage7_files_checked": 16,
+  "post_qa_wt7_stage7_failures": [],
+  "post_qa_frozen_files_checked": 9,
+  "post_qa_frozen_failures": [],
+  "wt7_status_count": 107,
+  "wt6_status_count": 98,
+  "wt5_status_count": 88,
+  "wt4_status_count": 52,
+  "wt3_status_count": 38,
+  "main_code_dirs_status": "",
+  "secret_scan_hits": [],
+  "ok": true
+}

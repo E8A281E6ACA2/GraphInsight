@@ -1,0 +1,319 @@
+{
+  "top_docs": {
+    "contract_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_03_07_PUBLICATION_AND_GC_CONTRACT_V2_20261122.md",
+      "bytes": 29618,
+      "expected_bytes": 29618,
+      "sha256": "4a9d8aab8e0b087824192e3196308b46b8e58cdfc643cfdfcb00b08946f37ced",
+      "expected_sha256": "4a9d8aab8e0b087824192e3196308b46b8e58cdfc643cfdfcb00b08946f37ced",
+      "ok": true
+    },
+    "contract_review_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_03_07_PUBLICATION_AND_GC_CONTRACT_REVIEW_V2_20261122.md",
+      "bytes": 7412,
+      "expected_bytes": 7412,
+      "sha256": "bc17bfb9770b7e404fb97b9766885d436801493c52fd64e698e65d7d87072c0b",
+      "expected_sha256": "bc17bfb9770b7e404fb97b9766885d436801493c52fd64e698e65d7d87072c0b",
+      "ok": true
+    },
+    "author_delivery": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI050_03_07_PUBLICATION_AND_GC_IMPLEMENTATION_DELIVERY.md",
+      "bytes": 10097,
+      "expected_bytes": 10097,
+      "sha256": "a37f17d008f4620da576d6825ff1896a7bba0f726ab5240a2e7009c172dfc465",
+      "expected_sha256": "a37f17d008f4620da576d6825ff1896a7bba0f726ab5240a2e7009c172dfc465",
+      "ok": true
+    },
+    "author_manifest": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-03-07-author-evidence-20261122/MANIFEST.json",
+      "bytes": 13767,
+      "expected_bytes": 13767,
+      "sha256": "e218f5e9fce64d3ad76ee7ced4d94039f004ac3d525208a3fffa64ba0179fb78",
+      "expected_sha256": "e218f5e9fce64d3ad76ee7ced4d94039f004ac3d525208a3fffa64ba0179fb78",
+      "ok": true
+    }
+  },
+  "manifest_entry_checks": [
+    {
+      "tag": "contract_inputs[0]",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_03_07_PUBLICATION_AND_GC_CONTRACT_V2_20261122.md",
+      "bytes": 29618,
+      "sha256": "4a9d8aab8e0b087824192e3196308b46b8e58cdfc643cfdfcb00b08946f37ced",
+      "ok": true
+    },
+    {
+      "tag": "contract_inputs[1]",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_050_03_07_PUBLICATION_AND_GC_CONTRACT_REVIEW_V2_20261122.md",
+      "bytes": 7412,
+      "sha256": "bc17bfb9770b7e404fb97b9766885d436801493c52fd64e698e65d7d87072c0b",
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[0]",
+      "rel_path": "backend/admin/models.py",
+      "bytes": 24027,
+      "sha256": "ec536e5d48e9cb63074360a3485ac8e71eeadf23b96d955c4872e5ca5e80cc81",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[1]",
+      "rel_path": "backend/admin/migrate_publication_and_gc.py",
+      "bytes": 15060,
+      "sha256": "bcf21bccae54e9c31c93c658c29d343e0c11f4a2b5255830ea2c1430c8da85b2",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[2]",
+      "rel_path": "backend/services/chunk_revision_lifecycle.py",
+      "bytes": 12058,
+      "sha256": "56cbfc0ba8a6e8b6a4b4930f7cb084284efa3fbcdd53747ce3e08191bfee3230",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[3]",
+      "rel_path": "backend/services/publication_service.py",
+      "bytes": 54904,
+      "sha256": "eb7a9ae6edb6fc0af923affe2efb2e7d81e65dd1d045c36c35e98bfd8c1c3e99",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[4]",
+      "rel_path": "backend/tests/check_migrate_publication_and_gc_rollback_unit.py",
+      "bytes": 11837,
+      "sha256": "c8a996a43410f7a5084b821de0b434be9ebef8293d8985e829757b3a489f2ecf",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[5]",
+      "rel_path": "backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 3033,
+      "sha256": "3ef4d6642048b7dd96b7a5d7e140ffb1b437380d5f2e9fc2dcdb7f68f28e442e",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[6]",
+      "rel_path": "backend/tests/check_publication_and_gc_unit.py",
+      "bytes": 27063,
+      "sha256": "c5d4923f54c216b1be32a632c2fa03cbd1197bc85e36b90d892362c835f93e2e",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[7]",
+      "rel_path": "go-backend/internal/adminstore/publication.go",
+      "bytes": 16391,
+      "sha256": "935cb45bb28fa539d5379c8272a6575d1424caa629bf9e93a2c90b0dfd5edd5e",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[8]",
+      "rel_path": "go-backend/internal/adminstore/publication_test.go",
+      "bytes": 924,
+      "sha256": "9cf4751b58d6e21710391ffff29cc127aefad854ee358f7f64c4f392c9997e17",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[9]",
+      "rel_path": "go-backend/internal/httpserver/publication_native.go",
+      "bytes": 3368,
+      "sha256": "d22a6fe73a3c58676fef7eafac67779d0c2d4411a8acd441f44b71b8d06aa126",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[10]",
+      "rel_path": "go-backend/internal/httpserver/publication_native_test.go",
+      "bytes": 9203,
+      "sha256": "7315f4bda65593a71bd3fa47ea646f198caefd9581eb5f8a8edb579af35e0b34",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[11]",
+      "rel_path": "go-backend/internal/httpserver/handlers.go",
+      "bytes": 79885,
+      "sha256": "db0de85e959a1fb141316ee994f266a04ef4a97c06c3e98cecf657debbe56dfb",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "stage8_files[12]",
+      "rel_path": "go-backend/internal/httpserver/publication_l2_realpg_test.go",
+      "bytes": 13383,
+      "sha256": "b46f2e39e22faa19e41a0a49a799eb5db4751c8d0d928bdb7fdfa3ec1835a1c2",
+      "wt7_ok": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[0]",
+      "rel_path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "bytes": 17689,
+      "sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[1]",
+      "rel_path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "bytes": 10492,
+      "sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[2]",
+      "rel_path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "bytes": 8600,
+      "sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[3]",
+      "rel_path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "bytes": 3321,
+      "sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[4]",
+      "rel_path": "go-backend/internal/adminstore/client_test.go",
+      "bytes": 16501,
+      "sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[5]",
+      "rel_path": "frontend/tests/identity-client-offline.test.cjs",
+      "bytes": 9995,
+      "sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[6]",
+      "rel_path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "bytes": 14470,
+      "sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[7]",
+      "rel_path": "go-backend/internal/adminstore/configs.go",
+      "bytes": 18326,
+      "sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "frozen_9[8]",
+      "rel_path": "go-backend/internal/adminstore/rbac_seed.go",
+      "bytes": 5919,
+      "sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "wt7_eq_wt8": true,
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[0]",
+      "filename": "stage8_ast_selfcheck.log",
+      "bytes": 58,
+      "sha256": "1ef709ea266a850996ede76d7b822217afdf9cb4167686650737dab9db5b97a8",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[1]",
+      "filename": "stage8_frontend_offline_and_tsc.log",
+      "bytes": 4152,
+      "sha256": "49b04de4113920ba42b511caa3d5a27fec2f58f43214031c00aac3c2bbafe2b2",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[2]",
+      "filename": "stage8_go_offline_race.log",
+      "bytes": 662,
+      "sha256": "577657aff828367ece7f530681af02db3f5a841735f79dbd45591709425346b1",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[3]",
+      "filename": "stage8_hygiene_and_parity.log",
+      "bytes": 150,
+      "sha256": "71d4d0bfa7a4230c899b4c55666ac370b8fda5f6f0ed764aeed032a1bb70de2d",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[4]",
+      "filename": "stage8_pg16_partA.log",
+      "bytes": 398,
+      "sha256": "2a54dd8410b31675821913359346dd94275b5af9a805fbcd1fc639b052396c27",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[5]",
+      "filename": "stage8_pg16_partB.log",
+      "bytes": 227,
+      "sha256": "3cf806cd0b4626e7aceac6e99271746eb5f871097a38090982e8f9eccb9ca882",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[6]",
+      "filename": "stage8_python_offline.log",
+      "bytes": 30159,
+      "sha256": "eea7f90cb6f229375c0aeb4d4310731696ed3da196307ed5d78e3b45ac7c8bcb",
+      "ok": true
+    },
+    {
+      "tag": "evidence_logs[7]",
+      "filename": "stage8_unified_boundary_guards.log",
+      "bytes": 76059,
+      "sha256": "cf218a3eda97cced79b060ac5a12774bbb1a8b3dc7b86142582e80aa1448514e",
+      "ok": true
+    }
+  ],
+  "manifest_entry_count": 32,
+  "wt8_vs_wt7_changed_files": [
+    "backend/admin/migrate_publication_and_gc.py",
+    "backend/admin/models.py",
+    "backend/services/chunk_revision_lifecycle.py",
+    "backend/services/publication_service.py",
+    "backend/tests/check_migrate_publication_and_gc_rollback_unit.py",
+    "backend/tests/check_publication_and_gc_unit.py",
+    "backend/tests/run_migration_rollback_smoke.py",
+    "go-backend/internal/adminstore/publication.go",
+    "go-backend/internal/adminstore/publication_test.go",
+    "go-backend/internal/httpserver/handlers.go",
+    "go-backend/internal/httpserver/publication_l2_realpg_test.go",
+    "go-backend/internal/httpserver/publication_native.go",
+    "go-backend/internal/httpserver/publication_native_test.go"
+  ],
+  "wt8_vs_wt7_delta_matches_13": true,
+  "git_isolation": {
+    "wt8_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt8_status_count": 117,
+    "wt7_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt7_status_count": 107,
+    "wt6_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt6_status_count": 98,
+    "wt5_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt5_status_count": 88,
+    "wt4_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt4_status_count": 52,
+    "wt3_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "wt3_status_count": 38,
+    "main_head": "5291ecd81c22c1c639e126c4aee85dd0a83551aa",
+    "main_code_dirs_status": ""
+  },
+  "failures": [],
+  "ok": true
+}

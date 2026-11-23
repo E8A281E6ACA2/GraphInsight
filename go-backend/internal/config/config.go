@@ -51,6 +51,26 @@ type Config struct {
 	RBACEnable              bool
 	RBACFailOpenWhenUnbound bool
 	AdminSecretKey          string
+	AuthVersionEnforce      bool
+
+	InternalAuthEnforce             bool
+	InternalServiceSecret           string
+	InternalDelegationTTLSeconds    int
+	InternalDelegationMaxTTLSeconds int
+	InternalClockSkewSeconds        int
+	SystemGovernanceEnabled         bool
+
+	RetrievalModeReadGateOpen  bool
+	RetrievalModeWriteGateOpen bool
+
+	AuditRejectionSpillPath         string
+	AuditRejectionSpillMaxBytes     int64
+	AuditRejectionSpillMaxLineBytes int
+
+	HTTPDrainTimeoutSeconds       int
+	GenerationDrainTimeoutSeconds int
+	DrainLeaseNodeID              string
+	OpsWriteFreezeCheckEnabled    bool
 }
 
 func Load() Config {
@@ -107,7 +127,48 @@ func Load() Config {
 		RBACEnable:              envBoolOrDefault("RBAC_ENABLE", true),
 		RBACFailOpenWhenUnbound: envBoolOrDefault("RBAC_FAIL_OPEN_WHEN_UNBOUND", false),
 		AdminSecretKey:          envOrDefault("ADMIN_SECRET_KEY", "your-secret-key-change-in-production"),
+		AuthVersionEnforce:      envBoolOrDefault("AUTH_VERSION_ENFORCE", true),
+
+		InternalAuthEnforce:             envBoolOrDefault("INTERNAL_AUTH_ENFORCE", true),
+		InternalServiceSecret:           strings.TrimSpace(envOrDefault("INTERNAL_SERVICE_SECRET", "")),
+		InternalDelegationTTLSeconds:    boundedEnvInt("INTERNAL_DELEGATION_TTL_SECONDS", 30, 1, 60),
+		InternalDelegationMaxTTLSeconds: boundedEnvInt("INTERNAL_DELEGATION_MAX_TTL_SECONDS", 60, 1, 60),
+		InternalClockSkewSeconds:        boundedEnvIntWithFallback("INTERNAL_AUTH_CLOCK_SKEW_SECONDS", "INTERNAL_CLOCK_SKEW_SECONDS", 5, 0, 10),
+		SystemGovernanceEnabled:         envBoolOrDefault("SYSTEM_GOVERNANCE_ENABLED", true),
+
+		RetrievalModeReadGateOpen:  envBoolOrDefault("RETRIEVAL_MODE_READ_GATE_OPEN", false),
+		RetrievalModeWriteGateOpen: envBoolOrDefault("RETRIEVAL_MODE_WRITE_GATE_OPEN", false),
+
+		AuditRejectionSpillPath:         strings.TrimSpace(envOrDefault("AUDIT_REJECTION_SPILL_PATH", "")),
+		AuditRejectionSpillMaxBytes:     positiveInt64Default(envIntOrDefault("AUDIT_REJECTION_SPILL_MAX_BYTES", 4*1024*1024), 4*1024*1024),
+		AuditRejectionSpillMaxLineBytes: positiveIntDefault(envIntOrDefault("AUDIT_REJECTION_SPILL_MAX_LINE_BYTES", 65536), 65536),
+
+		HTTPDrainTimeoutSeconds:       positiveIntDefault(envIntOrDefault("HTTP_DRAIN_TIMEOUT_SECONDS", 10), 10),
+		GenerationDrainTimeoutSeconds: positiveIntDefault(envIntOrDefault("GENERATION_DRAIN_TIMEOUT_SECONDS", 15), 15),
+		DrainLeaseNodeID:              defaultDrainNodeID(),
+		OpsWriteFreezeCheckEnabled:    envBoolOrDefault("OPS_WRITE_FREEZE_CHECK_ENABLED", false),
 	}
+}
+
+func boundedEnvInt(key string, fallback int, minVal int, maxVal int) int {
+	v := envIntOrDefault(key, fallback)
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
+}
+
+func boundedEnvIntWithFallback(primaryKey string, fallbackKey string, fallback int, minVal int, maxVal int) int {
+	if strings.TrimSpace(os.Getenv(primaryKey)) != "" {
+		return boundedEnvInt(primaryKey, fallback, minVal, maxVal)
+	}
+	if strings.TrimSpace(os.Getenv(fallbackKey)) != "" {
+		return boundedEnvInt(fallbackKey, fallback, minVal, maxVal)
+	}
+	return fallback
 }
 
 func normalizeRBACAuthzMode(value string) string {
@@ -190,4 +251,29 @@ func resolvePath(value string) string {
 		return filepath.Clean(trimmed)
 	}
 	return abs
+}
+
+func positiveInt64Default(v int, fallback int64) int64 {
+	if v <= 0 {
+		return fallback
+	}
+	return int64(v)
+}
+
+func positiveIntDefault(v int, fallback int) int {
+	if v <= 0 {
+		return fallback
+	}
+	return v
+}
+
+
+func defaultDrainNodeID() string {
+	if v := strings.TrimSpace(os.Getenv("OPS_DRAIN_NODE_ID")); v != "" {
+		return v
+	}
+	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+		return strings.TrimSpace(h)
+	}
+	return "go-api-default"
 }

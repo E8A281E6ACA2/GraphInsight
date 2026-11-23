@@ -13,6 +13,18 @@ import (
 	"graphinsight/go-backend/internal/logger"
 )
 
+func shutdownBudgetsFromConfig(cfg config.Config) (time.Duration, time.Duration) {
+	httpSec := cfg.HTTPDrainTimeoutSeconds
+	if httpSec <= 0 {
+		httpSec = 10
+	}
+	genSec := cfg.GenerationDrainTimeoutSeconds
+	if genSec <= 0 {
+		genSec = 15
+	}
+	return time.Duration(httpSec) * time.Second, time.Duration(genSec) * time.Second
+}
+
 func Run() error {
 	cfg := config.Load()
 	log := logger.New(cfg.LogLevel)
@@ -42,9 +54,8 @@ func Run() error {
 	select {
 	case sig := <-sigCh:
 		log.Info("signal received", "signal", sig.String())
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := server.Shutdown(ctx); err != nil {
+		httpBudget, genBudget := shutdownBudgetsFromConfig(cfg)
+		if err := server.ShutdownWithBudgets(httpBudget, genBudget); err != nil {
 			return fmt.Errorf("shutdown failed: %w", err)
 		}
 		return nil

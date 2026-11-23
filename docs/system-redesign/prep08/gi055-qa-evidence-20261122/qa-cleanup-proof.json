@@ -1,0 +1,14 @@
+{
+  "timestamp_utc": "2026-11-22T18:10:38.119016+00:00",
+  "docker_gi0_containers": [],
+  "docker_gi0_networks": [],
+  "tmp_gi055_leftovers": [],
+  "lingering_processes": [],
+  "recheck_author_manifest_34_errors": [],
+  "recheck_stage9_files_verified": 15,
+  "git_wt9_status_entries": 130,
+  "git_wt8_status_entries": 117,
+  "git_main_code_entries": 0,
+  "secret_findings": [],
+  "ok": true
+}

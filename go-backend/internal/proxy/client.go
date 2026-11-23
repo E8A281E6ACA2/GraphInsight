@@ -2,16 +2,35 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	"graphinsight/go-backend/internal/config"
 )
+
+type internalSignedTokenCtxKey struct{}
+
+func WithInternalSignedToken(ctx context.Context, token string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, internalSignedTokenCtxKey{}, strings.TrimSpace(token))
+}
+
+func internalSignedTokenFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	val, _ := ctx.Value(internalSignedTokenCtxKey{}).(string)
+	return strings.TrimSpace(val)
+}
 
 type Client struct {
 	baseURL     *url.URL
@@ -84,8 +103,16 @@ func (c *Client) Capture(r *http.Request) (*Response, error) {
 	}
 
 	copyHeader(req.Header, r.Header)
-	if !c.forwardAuth {
+	cleanTargetPath := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
+	isInternalTarget := strings.HasPrefix(cleanTargetPath, "/api/internal/") || cleanTargetPath == "/api/internal"
+	if !c.forwardAuth || isInternalTarget {
 		req.Header.Del("Authorization")
+	}
+	if isInternalTarget {
+		req.Header.Del("X-Go-Internal-Token")
+		if signed := internalSignedTokenFromContext(r.Context()); signed != "" {
+			req.Header.Set("X-Go-Internal-Token", signed)
+		}
 	}
 	req.Header.Del(upstreamBaseHeader)
 	req.Header.Set("X-Go-Proxy", "graphinsight-go")

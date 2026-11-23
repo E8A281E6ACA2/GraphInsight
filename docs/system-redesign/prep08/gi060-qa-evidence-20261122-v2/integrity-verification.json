@@ -1,0 +1,291 @@
+{
+  "top_docs": {
+    "contract_v3": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_060_GENERATIONS_AND_STREAM_CONTRACT_V3_20261122.md",
+      "bytes": 27435,
+      "sha256": "ae1b53b4be4d9c18b59513608cd5363b19cf0327983f7cd5180db70b1487a48a",
+      "ok": true
+    },
+    "review_v3": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_060_GENERATIONS_AND_STREAM_CONTRACT_REVIEW_V3_20261122.md",
+      "bytes": 4067,
+      "sha256": "fbd32590950e24d1ef8121594784f1f1ac1e9e86c1ef77f1c43745e294352e40",
+      "ok": true
+    },
+    "author_delivery_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI060_GENERATIONS_AND_STREAM_IMPLEMENTATION_DELIVERY.md",
+      "bytes": 12032,
+      "sha256": "1ab933b21e5545bbbde7ad4b3c29b10ec1e529e92aa8b9f855a0f5590e599eca",
+      "ok": true
+    },
+    "qa_report_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI060_GENERATIONS_AND_STREAM_INDEPENDENT_QA.md",
+      "bytes": 11721,
+      "sha256": "12c99bbdc6549d7caa1fded64becee200b03cd856cb6de2752e1666ac235ca28",
+      "ok": true
+    },
+    "qa_manifest_v1": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122/QA_MANIFEST.json",
+      "bytes": 2600,
+      "sha256": "76b098b11698d4ede88515f3a605bca23052097bb83c06c38bf4362ebba34a01",
+      "ok": true
+    },
+    "author_delivery_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI060_GENERATIONS_AND_STREAM_IMPLEMENTATION_DELIVERY_V2.md",
+      "bytes": 12303,
+      "sha256": "2d69a15b2cfacbbe887c868a1a352a04be007142883babc1a43802ad3af467f3",
+      "ok": true
+    },
+    "author_manifest_v2": {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/MANIFEST.json",
+      "bytes": 12780,
+      "sha256": "babc2d5de6e484d28286e297c344b8b68f6797028eecd901b513483db4b1580f",
+      "ok": true
+    }
+  },
+  "v2_manifest_checks_count": 36,
+  "v2_manifest_checks": [
+    {
+      "section": "contract_inputs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_060_GENERATIONS_AND_STREAM_CONTRACT_V3_20261122.md",
+      "bytes": 27435,
+      "ok": true
+    },
+    {
+      "section": "contract_inputs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI_WO_060_GENERATIONS_AND_STREAM_CONTRACT_REVIEW_V3_20261122.md",
+      "bytes": 4067,
+      "ok": true
+    },
+    {
+      "section": "contract_inputs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI060_GENERATIONS_AND_STREAM_INDEPENDENT_REVIEW.md",
+      "bytes": 19605,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/admin/models.py",
+      "bytes": 28226,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/admin/migrate_generations_and_streams.py",
+      "bytes": 11732,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/services/generation_service.py",
+      "bytes": 38866,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/tests/check_generation_lifecycle_unit.py",
+      "bytes": 23293,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/tests/check_migrate_generations_and_streams_rollback_unit.py",
+      "bytes": 10653,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 3146,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/adminstore/generations.go",
+      "bytes": 42120,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/adminstore/generations_test.go",
+      "bytes": 1592,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/httpserver/generations_native.go",
+      "bytes": 22696,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/httpserver/generations_native_test.go",
+      "bytes": 31141,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/httpserver/generations_l2_realpg_test.go",
+      "bytes": 22928,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/httpserver/handlers.go",
+      "bytes": 84069,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/go-backend/internal/httpserver/middleware.go",
+      "bytes": 3243,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/frontend/src/services/generationSession.ts",
+      "bytes": 12999,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/frontend/src/services/docQa.ts",
+      "bytes": 10528,
+      "ok": true
+    },
+    {
+      "section": "stage10_files",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream/frontend/tests/generation-epoch-offline.test.cjs",
+      "bytes": 12353,
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/client_test.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "frontend/tests/identity-client-offline.test.cjs",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/configs.go",
+      "ok": true
+    },
+    {
+      "section": "frozen_files_parity_9_of_9",
+      "rel_path": "go-backend/internal/adminstore/rbac_seed.go",
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_ast_selfcheck.log",
+      "bytes": 59,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_frontend_offline_and_tsc.log",
+      "bytes": 4812,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_go_offline_race.log",
+      "bytes": 662,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_hygiene_and_parity.log",
+      "bytes": 178,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_pg16_partA.log",
+      "bytes": 605,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_pg16_partB.log",
+      "bytes": 270,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_python_offline.log",
+      "bytes": 26203,
+      "ok": true
+    },
+    {
+      "section": "evidence_logs",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-author-evidence-20261122-v2/stage10_unified_boundary_guards.log",
+      "bytes": 76087,
+      "ok": true
+    }
+  ],
+  "wt10_vs_wt9_changed_files": [
+    "backend/admin/migrate_generations_and_streams.py",
+    "backend/admin/models.py",
+    "backend/services/generation_service.py",
+    "backend/tests/check_generation_lifecycle_unit.py",
+    "backend/tests/check_migrate_generations_and_streams_rollback_unit.py",
+    "backend/tests/run_migration_rollback_smoke.py",
+    "frontend/src/services/docQa.ts",
+    "frontend/src/services/generationSession.ts",
+    "frontend/tests/generation-epoch-offline.test.cjs",
+    "go-backend/internal/adminstore/generations.go",
+    "go-backend/internal/adminstore/generations_test.go",
+    "go-backend/internal/httpserver/generations_l2_realpg_test.go",
+    "go-backend/internal/httpserver/generations_native.go",
+    "go-backend/internal/httpserver/generations_native_test.go",
+    "go-backend/internal/httpserver/handlers.go",
+    "go-backend/internal/httpserver/middleware.go"
+  ],
+  "wt10_vs_wt9_count": 16,
+  "v2_vs_v1_updated_files": [
+    "backend/services/generation_service.py",
+    "backend/tests/check_generation_lifecycle_unit.py",
+    "go-backend/internal/adminstore/generations.go",
+    "go-backend/internal/adminstore/generations_test.go",
+    "go-backend/internal/httpserver/generations_l2_realpg_test.go",
+    "go-backend/internal/httpserver/generations_native.go",
+    "go-backend/internal/httpserver/generations_native_test.go"
+  ],
+  "v2_vs_v1_updated_count": 7,
+  "python_7route_inventory_identical": true,
+  "git_wt10_status_count": 142,
+  "git_wt9_status_count": 130,
+  "main_code_entries": 0,
+  "failures": [],
+  "ok": true
+}

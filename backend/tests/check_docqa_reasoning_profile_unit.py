@@ -15,9 +15,11 @@ sys.path.insert(0, str(BACKEND_ROOT))
 def main() -> int:
     from api.routes.doc_qa import DeepResearchRequest, DocQARequest, handle_deep_research, handle_doc_qa
     from services.doc_qa_service import DocQAService
+    from services.scope_contract import SearchTarget
 
     request = SimpleNamespace(state=SimpleNamespace(trace_id="trace-reasoning-profile"))
     db = object()
+    scope = SearchTarget(kb_ids=["kb-1"])
 
     with patch("api.routes.doc_qa.doc_qa_service.answer", return_value={
         "answer": "ok",
@@ -38,6 +40,7 @@ def main() -> int:
             request=request,
             db=db,
             operator_id=1,
+            scope=scope,
         )
         assert body["code"] == 200, body
         assert answer_mock.call_args.kwargs["conversation_history"][0]["role"] == "user"
@@ -56,6 +59,7 @@ def main() -> int:
             request=request,
             db=db,
             operator_id=1,
+            scope=scope,
         )
         assert body["code"] == 200, body
         payload = create_trace.call_args.args[1]
@@ -78,6 +82,7 @@ def main() -> int:
             request=request,
             db=db,
             operator_id=1,
+            scope=scope,
         )
         assert body["code"] == 200, body
         payload = create_trace.call_args.args[1]
@@ -100,6 +105,7 @@ def main() -> int:
             request=request,
             db=db,
             operator_id=1,
+            scope=scope,
         )
         assert body["code"] == 200, body
         payload = create_trace.call_args.args[1]

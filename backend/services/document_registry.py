@@ -16,6 +16,8 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import func
+
 from config import get_settings
 from core import get_logger
 from core.exceptions import ErrorCode, KnowledgeScopeError
@@ -46,8 +48,16 @@ def get_knowledge_base(kb_id: Optional[str]) -> Optional[Any]:
         db.close()
 
 
-def get_document(doc_id: str) -> Optional[Any]:
-    """按 doc_id 读取文档注册表行。"""
+def _active_document_filters(model: Any) -> tuple:
+    """默认排除已 tombstone 的文档行（deleted_at IS NOT NULL 或 status='deleted'）。"""
+    return (
+        model.deleted_at.is_(None),
+        func.lower(model.status) != "deleted",
+    )
+
+
+def get_document(doc_id: str, include_deleted: bool = False) -> Optional[Any]:
+    """按 doc_id 读取文档注册表行（默认排除已 tombstone 行）。"""
     clean = str(doc_id or "").strip()
     if not clean:
         return None
@@ -55,17 +65,16 @@ def get_document(doc_id: str) -> Optional[Any]:
 
     db = _open_session()
     try:
-        return (
-            db.query(KnowledgeBaseDocument)
-            .filter(KnowledgeBaseDocument.doc_id == clean)
-            .first()
-        )
+        query = db.query(KnowledgeBaseDocument).filter(KnowledgeBaseDocument.doc_id == clean)
+        if not include_deleted:
+            query = query.filter(*_active_document_filters(KnowledgeBaseDocument))
+        return query.first()
     finally:
         db.close()
 
 
-def get_documents(doc_ids: List[str]) -> Dict[str, Any]:
-    """批量按 doc_id 读取注册表行，返回 {doc_id: row} 映射。"""
+def get_documents(doc_ids: List[str], include_deleted: bool = False) -> Dict[str, Any]:
+    """批量按 doc_id 读取注册表行（默认排除已 tombstone 行），返回 {doc_id: row} 映射。"""
     clean_ids: List[str] = []
     for item in doc_ids or []:
         value = str(item or "").strip()
@@ -77,18 +86,17 @@ def get_documents(doc_ids: List[str]) -> Dict[str, Any]:
 
     db = _open_session()
     try:
-        rows = (
-            db.query(KnowledgeBaseDocument)
-            .filter(KnowledgeBaseDocument.doc_id.in_(clean_ids))
-            .all()
-        )
+        query = db.query(KnowledgeBaseDocument).filter(KnowledgeBaseDocument.doc_id.in_(clean_ids))
+        if not include_deleted:
+            query = query.filter(*_active_document_filters(KnowledgeBaseDocument))
+        rows = query.all()
     finally:
         db.close()
     return {str(row.doc_id): row for row in rows}
 
 
-def list_kb_documents(kb_id: str) -> List[Any]:
-    """列出一个知识库下的全部文档注册表行（含 archived，供清理任务使用）。"""
+def list_kb_documents(kb_id: str, include_deleted: bool = False) -> List[Any]:
+    """列出一个知识库下的文档注册表行（含 archived，默认排除已 tombstone 行）。"""
     clean = normalize_scope_id("kb_id", kb_id)
     if not clean:
         return []
@@ -96,11 +104,10 @@ def list_kb_documents(kb_id: str) -> List[Any]:
 
     db = _open_session()
     try:
-        return (
-            db.query(KnowledgeBaseDocument)
-            .filter(KnowledgeBaseDocument.kb_id == clean)
-            .all()
-        )
+        query = db.query(KnowledgeBaseDocument).filter(KnowledgeBaseDocument.kb_id == clean)
+        if not include_deleted:
+            query = query.filter(*_active_document_filters(KnowledgeBaseDocument))
+        return query.all()
     finally:
         db.close()
 

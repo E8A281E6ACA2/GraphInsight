@@ -1,0 +1,109 @@
+{
+  "probes": {
+    "P1_atomicity_receipt_and_idempotency": {
+      "ok": true,
+      "pre_commit_4way_rollback": true,
+      "bad_receipts_rejected": [
+        "wrong_kb",
+        "wrong_doc",
+        "wrong_gen",
+        "wrong_epoch",
+        "wrong_digest",
+        "graph_unreadable",
+        "unverified_graph_ns"
+      ],
+      "idempotent_replay_exact_match": true,
+      "idempotency_conflict_rejected": true
+    },
+    "P2_auth_version_barrier_and_live_go_401": {
+      "ok": true,
+      "revocation_first_0_mutations": true,
+      "barrier_outcome": "revoked",
+      "stale_jwt_live_go_status": 401,
+      "stale_jwt_live_go_error_code": "TOKEN_REVOKED"
+    },
+    "P3_fencing_stale_partial_and_selective_retry": {
+      "ok": true,
+      "stale_source_version_rejected": true,
+      "tombstone_write_rejected": true,
+      "optional_vector_skipped_published": true,
+      "parent_running_after_first_target": true,
+      "required_graph_fail_blocked": true,
+      "digest_mismatch_rejected": true,
+      "live_go_stale_true_for_g1": true,
+      "selective_retry_preserves_a_resets_b": true
+    },
+    "P4_cancel_vs_publish_barrier_and_orders": {
+      "ok": true,
+      "cancel_first_states": {
+        "doc-p4a": "cancelled",
+        "doc-p4b": "cancelled"
+      },
+      "cancel_first_publish_rejected": true,
+      "publish_first_states": {
+        "doc-p4b": "cancelled",
+        "doc-p4a": "succeeded"
+      },
+      "publish_first_outcome": "partial_success",
+      "barrier_outcome": {
+        "cancel_status": 200,
+        "pub": "committed"
+      }
+    },
+    "P5_pin_gc_dual_and_7_blockers": {
+      "ok": true,
+      "blockers_verified": [
+        "NOT_RETIRED_OR_CURRENT",
+        "RETENTION_NOT_EXPIRED",
+        "HOLD_ACTIVE",
+        "HOLD_ACTIVE",
+        "ACTIVE_READER_PIN",
+        "LIVE_JOB_TARGET",
+        "LIVE_STAGING_BINDING",
+        "LIVE_STAGING_BINDING",
+        "PG_UNAVAILABLE"
+      ],
+      "pg_unavailable_failed_closed": true,
+      "pin_vs_gc_barrier": "pinned",
+      "gc_first_blocks_pin": true,
+      "retired_g1_purged_after_clear": true
+    },
+    "P6_multileg_gc_and_live_go_http": {
+      "ok": true,
+      "partial_fail_states_1": {
+        "file": "done",
+        "graph": "pending",
+        "vector": "pending"
+      },
+      "partial_fail_states_2": {
+        "file": "done",
+        "graph": "done",
+        "vector": "failed"
+      },
+      "rerun_only_remaining_legs": [
+        [
+          "vector",
+          "vec_p6_g1"
+        ]
+      ],
+      "idempotent_replay_0_deletes": true,
+      "sibling_g2_untouched_published": true,
+      "missing_manifest_0_deletes": true,
+      "go_staging_hidden_404": 404,
+      "go_published_stale_false": false,
+      "go_advanced_stale_true": true,
+      "go_http_matrix": {
+        "tombstone": 404,
+        "unauth": 401,
+        "cross_scope": 403,
+        "unknown_sub": 404,
+        "post": 405,
+        "archived_kb": 409
+      }
+    }
+  },
+  "ports": {
+    "pg": 50375,
+    "go": 38471
+  }
+}

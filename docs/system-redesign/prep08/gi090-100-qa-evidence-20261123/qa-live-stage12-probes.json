@@ -1,0 +1,120 @@
+{
+  "probe_group": "stage12_live_pg16_and_cmd_api_race",
+  "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED",
+  "blockers": [
+    {
+      "id": "BLOCKER-12C-01",
+      "component": "backend/services/read_snapshot.py:open_read_snapshot",
+      "mode": "current_publication_resolution",
+      "detail": {
+        "manifest_id": "pub-kb-qa12-45e89562-ee1d-4f50-a258-401bc52dffa2-g1-36125ad1",
+        "generation": 1,
+        "snapshot_delete_epoch": 1,
+        "doc_delete_epoch_in_db": 1,
+        "manifest_delete_epoch_in_db": 0
+      }
+    },
+    {
+      "id": "BLOCKER-12C-02",
+      "component": "backend/services/read_snapshot.py:open_read_snapshot",
+      "mode": "historical_manifest_replay_resolution",
+      "manifest_id": "pub-kb-qa12-45e89562-ee1d-4f50-a258-401bc52dffa2-g1-36125ad1",
+      "doc_delete_epoch_in_db": 1,
+      "manifest_delete_epoch_in_db": 0
+    }
+  ],
+  "F_O01_01_02": {
+    "startup_readonly_ast_no_reconcile": true,
+    "startup_compat_mismatch_blocked": true,
+    "blocked_http_during_freeze": {
+      "POST /api/v1/admin/auth/register": 503,
+      "POST /api/v1/admin/jobs/build-graph?kb_id=kb-qa12": 503,
+      "POST /api/v1/docqa/generations": 503,
+      "PUT /api/v1/admin/config/retrieval/mode": 503,
+      "POST /api/documents/upload?kb_id=kb-qa12": 503
+    },
+    "exempt_http_during_freeze": {
+      "GET /health": 200,
+      "POST /api/v1/admin/monitor/alerts/check": 200,
+      "POST /api/v1/admin/audit/events/replay": 200,
+      "POST /api/v1/admin/auth/login": 200,
+      "POST /api/v1/admin/auth/logout": 200
+    },
+    "missing_ops_table_fail_closed": 503,
+    "bad_undo_digest_mismatch_blocked": true,
+    "direct_rollback_forbidden": true,
+    "ordered_cutback_restored_v1": true
+  },
+  "GI_WO_090_03": {
+    "sweep1_purged": 2,
+    "sweep1_deferred": 2,
+    "sweep1_orphan_stagings": 1,
+    "sweep2_3_deleter_calls": [
+      0,
+      0
+    ],
+    "pin_released_sweep4_purged": 1
+  },
+  "F_UI01_01_03": {
+    "doc_pub": "45e89562-ee1d-4f50-a258-401bc52dffa2",
+    "doc_stg": "7e490d50-11f2-47ef-bcf3-098ac56d86ec",
+    "job_id": 1,
+    "stale_epoch_fenced": true,
+    "sse_resume_last_seq_2_ok": true,
+    "cas_conflict_409_ok": true,
+    "delete_denied_content": 404,
+    "pre_delete_pin_rejected_after_delete": true,
+    "restore_non_resurrection_delete_epoch_ok": false,
+    "py_resurrected_current": true,
+    "py_resurrected_replay": true,
+    "resurrected_details": {
+      "manifest_id": "pub-kb-qa12-45e89562-ee1d-4f50-a258-401bc52dffa2-g1-36125ad1",
+      "generation": 1,
+      "snapshot_delete_epoch": 1,
+      "doc_delete_epoch_in_db": 1,
+      "manifest_delete_epoch_in_db": 0
+    },
+    "trace_audit_rows": 7,
+    "canary_leaks": 0,
+    "rebuild_after_restore_generation": 2
+  },
+  "F_Q01_Q02": {
+    "quality_suite": {
+      "cases_total": 6,
+      "cases_passed": 6,
+      "dimension_rates": {
+        "case_pass_rate": 1.0,
+        "resource_rate": 1.0,
+        "version_rate": 1.0,
+        "auth_rate": 1.0,
+        "support_rate": 1.0,
+        "valid_rate": 1.0
+      },
+      "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED"
+    },
+    "capacity_probe": {
+      "requests": 24,
+      "concurrency": 8,
+      "errors": 0,
+      "p50_ms": 12.26,
+      "p95_ms": 56.41,
+      "max_ms": 59.28,
+      "threshold_signoff_status": "UNSIGNED_NOT_CLAIMED_PASSED"
+    }
+  },
+  "F_O01_03_04_F_J02_01": {
+    "py_drain_close_order": [
+      "worker_timeout",
+      "close_deps"
+    ],
+    "py_drain_reset_jobs": 1,
+    "py_drain_terminated_generations": 1,
+    "py_late_write_fenced": true,
+    "gw_sigterm_exit": 0,
+    "gw_stderr_bytes": 0,
+    "gw_data_races": 0,
+    "gw_generation_state": "failed",
+    "gw_generation_error_code": "GENERATION_LOST",
+    "gw_terminal_events": 1
+  }
+}

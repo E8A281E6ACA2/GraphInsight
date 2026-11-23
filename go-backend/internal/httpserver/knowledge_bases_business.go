@@ -34,6 +34,11 @@ type workspaceKBStore interface {
 	ListAuthorizedKnowledgeBases(ctx context.Context, kbIDs []string, allKBs bool) ([]adminstore.KnowledgeBaseItem, error)
 }
 
+type workspaceKBAuthVersionStore interface {
+	AuthorizedKBIDsWithAuthVersion(ctx context.Context, subject string, check adminstore.AuthVersionCheck, permissions ...string) ([]string, bool, error)
+	ListAuthorizedKnowledgeBases(ctx context.Context, kbIDs []string, allKBs bool) ([]adminstore.KnowledgeBaseItem, error)
+}
+
 func asWorkspaceKBStore(store interface{}) workspaceKBStore {
 	typed, _ := store.(workspaceKBStore)
 	return typed
@@ -41,6 +46,7 @@ func asWorkspaceKBStore(store interface{}) workspaceKBStore {
 
 // 编译期保证 adminstore.Client 满足业务目录存储接口。
 var _ workspaceKBStore = (*adminstore.Client)(nil)
+var _ workspaceKBAuthVersionStore = (*adminstore.Client)(nil)
 
 type workspaceKnowledgeBaseItem struct {
 	KBID      string `json:"kb_id"`
@@ -87,6 +93,13 @@ func buildWorkspaceKnowledgeBasesHandler(
 			})
 			return
 		}
+		if guard.cfg.AuthVersionEnforce && !claims.HasAuthVersion {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]interface{}{
+				"error_code": "TOKEN_REVOKED",
+			})
+			return
+		}
 		if kbStore == nil {
 			logger.Error("workspace kb catalog store unavailable", "route", workspaceKnowledgeBasesRoute)
 			WriteJSON(w, http.StatusServiceUnavailable, "知识库目录服务不可用", map[string]interface{}{
@@ -94,9 +107,31 @@ func buildWorkspaceKnowledgeBasesHandler(
 			})
 			return
 		}
-		kbIDs, allKBs, err := kbStore.AuthorizedKBIDs(r.Context(), claims.Subject, graphReadPermission)
+		check := claims.authVersionCheck(guard.cfg.AuthVersionEnforce)
+		var kbIDs []string
+		var allKBs bool
+		if check.Active() {
+			vStore, ok := kbStore.(workspaceKBAuthVersionStore)
+			if !ok {
+				WriteJSON(w, http.StatusServiceUnavailable, "授权服务不可用", map[string]interface{}{
+					"error_code": "AUTHZ_UNAVAILABLE",
+				})
+				return
+			}
+			kbIDs, allKBs, err = vStore.AuthorizedKBIDsWithAuthVersion(r.Context(), claims.Subject, check, graphReadPermission)
+		} else {
+			kbIDs, allKBs, err = kbStore.AuthorizedKBIDs(r.Context(), claims.Subject, graphReadPermission)
+		}
 		if err != nil {
+			if errors.Is(err, authz.ErrTokenRevoked) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				WriteJSON(w, http.StatusUnauthorized, "Token 已失效，请重新登录", map[string]interface{}{
+					"error_code": "TOKEN_REVOKED",
+				})
+				return
+			}
 			if errors.Is(err, authz.ErrUnauthorized) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
 				WriteJSON(w, http.StatusUnauthorized, "Token 已过期或无效", map[string]interface{}{
 					"error_code": "INVALID_TOKEN",
 				})

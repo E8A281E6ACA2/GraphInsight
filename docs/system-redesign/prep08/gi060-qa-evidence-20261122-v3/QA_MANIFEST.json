@@ -1,0 +1,113 @@
+{
+  "manifest_id": "gi060-qa-evidence-20261122-v3",
+  "stage": "Stage 10 Step 10C V3 Independent QA Re-Verification (GI-WO-060.01..06)",
+  "qa_identity": "gi_independent_qa (antigravity:fcedd2b9-4b44-4afb-859a-457efa82ee5e)",
+  "generated_at_utc": "2026-11-22T22:39:13Z",
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi060-generations-stream",
+  "verdict": "PASS_BOUNDED_STAGE10_060_GENERATIONS_STREAM",
+  "entry_count": 17,
+  "files": [
+    {
+      "filename": "integrity-verification.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/integrity-verification.json",
+      "bytes": 18436,
+      "sha256": "de83d4da7a412c47f199a6098dcbdaa86322992eb3d4c3a42b9cf1d07ac9bf98"
+    },
+    {
+      "filename": "qa-cleanup-proof.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-cleanup-proof.json",
+      "bytes": 148,
+      "sha256": "e363da5d7f04d1e6f4e4431371026b58b3271e6ec5d823606a06fbae31327399"
+    },
+    {
+      "filename": "qa-frontend-offline-and-tsc.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-frontend-offline-and-tsc.log",
+      "bytes": 4832,
+      "sha256": "61da8008c8c289376c22832d334e9af1334226dfa787ba7393e56108f4f4d592"
+    },
+    {
+      "filename": "qa-go-gateway.stderr",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-go-gateway.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "filename": "qa-go-gateway.stdout",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-go-gateway.stdout",
+      "bytes": 6699,
+      "sha256": "e8ddd9610b5c59dcb4303294f5231d3d26cbafd0c3d041f462276b21b7f9f7ea"
+    },
+    {
+      "filename": "qa-go-test-race-offline.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-go-test-race-offline.log",
+      "bytes": 198941,
+      "sha256": "01b31b72d20c0e90c96734b42a5f3caafebc4ddf263955dfd49d224db1958d8e"
+    },
+    {
+      "filename": "qa-go-test-stage10-realpg.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-go-test-stage10-realpg.log",
+      "bytes": 1173,
+      "sha256": "d75534354621c2573053c540cefd1d2a262e957c060d6736bee8e9b3e1472f06"
+    },
+    {
+      "filename": "qa-host-preflight.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-host-preflight.json",
+      "bytes": 1674,
+      "sha256": "706444d1c510bc9c45813b330b7a584ac6eca7c2049064253c502fc628943f95"
+    },
+    {
+      "filename": "qa-l2-real-pg-all10.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-l2-real-pg-all10.log",
+      "bytes": 3594,
+      "sha256": "e0aafe4f2eed711108d30cb977223358bc274ebab81145990eafe838512bdf04"
+    },
+    {
+      "filename": "qa-live-generations-probes.json",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-live-generations-probes.json",
+      "bytes": 3992,
+      "sha256": "773b62985724a5b8b0a4ca5af24d2e32cbf0d40f336a760a34cdbe34e17a5296"
+    },
+    {
+      "filename": "qa-live-probes-runner.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-live-probes-runner.py",
+      "bytes": 24155,
+      "sha256": "59f9eba0731a5275954d8d9d38ab1870068660f5be28880f4a1dfe032af11e8a"
+    },
+    {
+      "filename": "qa-main-head-migration-cleanup-direct.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-main-head-migration-cleanup-direct.log",
+      "bytes": 1506,
+      "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+    },
+    {
+      "filename": "qa-pg16-legacy-migrations-check.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-pg16-legacy-migrations-check.log",
+      "bytes": 16512,
+      "sha256": "60a555b4387458492fec48365f54a071ad57298e4d6277505246d7750b68be9d"
+    },
+    {
+      "filename": "qa-pg16-migrations-and-constraints.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-pg16-migrations-and-constraints.log",
+      "bytes": 35763,
+      "sha256": "ffa8a6f489399bf4e2efd1f59d432594f63a6622cdc36750fefc76ffafceb7b4"
+    },
+    {
+      "filename": "qa-python-offline-units-and-smoke.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-python-offline-units-and-smoke.log",
+      "bytes": 27794,
+      "sha256": "c3b5e7b31a58a6805694b6e31ad14942d0e02d8715708b3c0a7cc64a4dcc0645"
+    },
+    {
+      "filename": "qa-python-stage10-ast-selfcheck.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-python-stage10-ast-selfcheck.log",
+      "bytes": 63,
+      "sha256": "14d6254f397ee486cc71b31a67c069491237626de2401a9c7a05e8a229714c35"
+    },
+    {
+      "filename": "qa-python-unified-boundary-guards.log",
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi060-qa-evidence-20261122-v3/qa-python-unified-boundary-guards.log",
+      "bytes": 76533,
+      "sha256": "d237443643ca52216242cd2f38718d41cc0abe34780202f972a0345e567eb2b6"
+    }
+  ]
+}

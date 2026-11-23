@@ -12,16 +12,17 @@ import (
 )
 
 // 知识库文档注册表（knowledge_base_documents）访问层。
-// 列契约来源：backend/admin/models.py class KnowledgeBaseDocument（M3-Python 冻结）。
+// 列契约来源：backend/admin/models.py class KnowledgeBaseDocument（M3-Python 冻结 + GI-WO-045 tombstone）。
 // 相对路径契约：relative_path 不含 storage_prefix，禁止 ".."、绝对路径、反斜杠、盘符
 // （backend/services/document_registry.py assert_safe_relative 同一套规则）。
 
-// 文档状态与索引状态（契约 §8.1 / models.py 注释）。
+// 文档状态与索引状态（契约 §8.1 / GI-WO-045 §2.2）。
 const (
 	DocumentStatusUploaded = "uploaded"
 	DocumentStatusParsing  = "parsing"
 	DocumentStatusIndexed  = "indexed"
 	DocumentStatusFailed   = "failed"
+	DocumentStatusDeleted  = "deleted"
 
 	DocumentGraphStatusPending = "pending"
 	DocumentGraphStatusStale   = "stale"
@@ -33,6 +34,33 @@ const (
 
 	DocumentSourceTypeUpload = "upload"
 )
+
+const documentRegistryColumns = `
+	doc_id,
+	kb_id,
+	tenant_id,
+	project_id,
+	name,
+	relative_path,
+	source_type,
+	source_uri,
+	mime_type,
+	size,
+	sha256,
+	version,
+	status,
+	parser_provider,
+	parser_version,
+	graph_status,
+	vector_status,
+	error_summary,
+	delete_epoch,
+	deleted_at,
+	created_by,
+	updated_by,
+	created_at,
+	updated_at
+`
 
 var (
 	ErrDocumentNotFound    = errors.New("document registry row not found")
@@ -61,6 +89,8 @@ type DocumentRegistryItem struct {
 	GraphStatus    string     `json:"graph_status"`
 	VectorStatus   string     `json:"vector_status"`
 	ErrorSummary   *string    `json:"error_summary,omitempty"`
+	DeleteEpoch    int64      `json:"delete_epoch"`
+	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
 	CreatedBy      *int       `json:"created_by,omitempty"`
 	UpdatedBy      *int       `json:"updated_by,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -113,6 +143,9 @@ func (c *Client) InsertDocument(ctx context.Context, req DocumentInsertRequest) 
 	if c == nil || c.db == nil {
 		return DocumentRegistryItem{}, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return DocumentRegistryItem{}, err
+	}
 	if err := validateDocumentInsertRequest(req); err != nil {
 		return DocumentRegistryItem{}, err
 	}
@@ -128,7 +161,10 @@ func (c *Client) InsertDocument(ctx context.Context, req DocumentInsertRequest) 
 	if strings.TrimSpace(sourceType) == "" {
 		sourceType = DocumentSourceTypeUpload
 	}
-
+	updatedBy := req.UpdatedBy
+	if updatedBy == nil {
+		updatedBy = req.CreatedBy
+	}
 	row := c.db.QueryRowContext(ctx, `
 		INSERT INTO knowledge_base_documents (
 			doc_id,
@@ -152,33 +188,11 @@ func (c *Client) InsertDocument(ctx context.Context, req DocumentInsertRequest) 
 			created_by,
 			updated_by
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $11, $12, NULL, NULL, $13, $14, NULL, $15, $15)
-		RETURNING
-			doc_id,
-			kb_id,
-			tenant_id,
-			project_id,
-			name,
-			relative_path,
-			source_type,
-			source_uri,
-			mime_type,
-			size,
-			sha256,
-			version,
-			status,
-			parser_provider,
-			parser_version,
-			graph_status,
-			vector_status,
-			error_summary,
-			created_by,
-			updated_by,
-			created_at,
-			updated_at
-	`, req.DocID, req.KBID, req.TenantID, req.ProjectID, req.Name, req.RelativePath,
-		sourceType, req.MimeType, req.Size, req.SHA256, version, status,
-		DocumentGraphStatusPending, DocumentVectorStatusPending, req.CreatedBy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $11, $12, NULL, NULL, $13, $14, NULL, $15, $16)
+		RETURNING `+documentRegistryColumns,
+		req.DocID, req.KBID, req.TenantID, req.ProjectID, req.Name, req.RelativePath,
+		sourceType, req.MimeType, req.Size, strings.ToLower(strings.TrimSpace(req.SHA256)), version, status,
+		DocumentGraphStatusPending, DocumentVectorStatusPending, req.CreatedBy, updatedBy)
 	item, err := scanDocumentRegistryItem(row)
 	if err != nil {
 		return DocumentRegistryItem{}, mapDocumentConstraintError("insert document registry row failed", err)
@@ -186,7 +200,7 @@ func (c *Client) InsertDocument(ctx context.Context, req DocumentInsertRequest) 
 	return item, nil
 }
 
-// GetDocument 按 doc_id 读取注册表行；kb 归属校验由调用方完成（handler 必须比对 item.KBID）。
+// GetDocument 按 doc_id 读取注册表行（含 tombstoned 状态字段，供 delete/restore/read gate 判别）。
 func (c *Client) GetDocument(ctx context.Context, docID string) (DocumentRegistryItem, error) {
 	if c == nil || c.db == nil {
 		return DocumentRegistryItem{}, errors.New("admin store is not initialized")
@@ -196,29 +210,7 @@ func (c *Client) GetDocument(ctx context.Context, docID string) (DocumentRegistr
 		return DocumentRegistryItem{}, ErrDocumentNotFound
 	}
 	row := c.db.QueryRowContext(ctx, `
-		SELECT
-			doc_id,
-			kb_id,
-			tenant_id,
-			project_id,
-			name,
-			relative_path,
-			source_type,
-			source_uri,
-			mime_type,
-			size,
-			sha256,
-			version,
-			status,
-			parser_provider,
-			parser_version,
-			graph_status,
-			vector_status,
-			error_summary,
-			created_by,
-			updated_by,
-			created_at,
-			updated_at
+		SELECT `+documentRegistryColumns+`
 		FROM knowledge_base_documents
 		WHERE doc_id = $1
 		LIMIT 1
@@ -233,7 +225,7 @@ func (c *Client) GetDocument(ctx context.Context, docID string) (DocumentRegistr
 	return item, nil
 }
 
-// ListDocumentsByKB 分页列出目标 KB 的注册表行（禁止无 kb 全量列表）。
+// ListDocumentsByKB 分页列出目标 KB 的活跃注册表行（自动排除已 tombstone 文档）。
 func (c *Client) ListDocumentsByKB(ctx context.Context, query DocumentListQuery) (DocumentListResult, error) {
 	if c == nil || c.db == nil {
 		return DocumentListResult{}, errors.New("admin store is not initialized")
@@ -255,36 +247,16 @@ func (c *Client) ListDocumentsByKB(ctx context.Context, query DocumentListQuery)
 
 	var total int
 	if err := c.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM knowledge_base_documents WHERE kb_id = $1", kbID).Scan(&total); err != nil {
+		"SELECT COUNT(*) FROM knowledge_base_documents WHERE kb_id = $1 AND deleted_at IS NULL AND LOWER(status) <> 'deleted'", kbID).Scan(&total); err != nil {
 		return DocumentListResult{}, fmt.Errorf("count knowledge base documents failed: %w", err)
 	}
 
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT
-			doc_id,
-			kb_id,
-			tenant_id,
-			project_id,
-			name,
-			relative_path,
-			source_type,
-			source_uri,
-			mime_type,
-			size,
-			sha256,
-			version,
-			status,
-			parser_provider,
-			parser_version,
-			graph_status,
-			vector_status,
-			error_summary,
-			created_by,
-			updated_by,
-			created_at,
-			updated_at
+		SELECT `+documentRegistryColumns+`
 		FROM knowledge_base_documents
 		WHERE kb_id = $1
+		  AND deleted_at IS NULL
+		  AND LOWER(status) <> 'deleted'
 		ORDER BY created_at DESC, doc_id ASC
 		LIMIT $2 OFFSET $3
 	`, kbID, pageSize, (page-1)*pageSize)
@@ -307,16 +279,22 @@ func (c *Client) ListDocumentsByKB(ctx context.Context, query DocumentListQuery)
 	return DocumentListResult{Items: items, Total: total}, nil
 }
 
-// MarkDocumentStatus 更新 status / graph_status / vector_status / error_summary（供后续 pipeline 使用）。
+// MarkDocumentStatus 更新 status / graph_status / vector_status / error_summary。
+// ADV-6A-01 守卫：拒绝显式设置 status="deleted"，且禁止覆盖已 tombstone 的文档行。
 func (c *Client) MarkDocumentStatus(ctx context.Context, req DocumentStatusUpdate) (DocumentRegistryItem, error) {
 	if c == nil || c.db == nil {
 		return DocumentRegistryItem{}, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return DocumentRegistryItem{}, err
+	}
 	if strings.TrimSpace(req.DocID) == "" {
 		return DocumentRegistryItem{}, ErrDocumentNotFound
 	}
-	if req.Status != nil && !isValidDocumentStatus(*req.Status) {
-		return DocumentRegistryItem{}, ErrDocumentValidation
+	if req.Status != nil {
+		if strings.EqualFold(strings.TrimSpace(*req.Status), DocumentStatusDeleted) || !isValidDocumentStatus(*req.Status) {
+			return DocumentRegistryItem{}, ErrDocumentValidation
+		}
 	}
 	if req.GraphStatus != nil && !isValidDocumentIndexStatus(*req.GraphStatus) {
 		return DocumentRegistryItem{}, ErrDocumentValidation
@@ -334,30 +312,10 @@ func (c *Client) MarkDocumentStatus(ctx context.Context, req DocumentStatusUpdat
 			updated_by = COALESCE($6, updated_by),
 			updated_at = NOW()
 		WHERE doc_id = $1
-		RETURNING
-			doc_id,
-			kb_id,
-			tenant_id,
-			project_id,
-			name,
-			relative_path,
-			source_type,
-			source_uri,
-			mime_type,
-			size,
-			sha256,
-			version,
-			status,
-			parser_provider,
-			parser_version,
-			graph_status,
-			vector_status,
-			error_summary,
-			created_by,
-			updated_by,
-			created_at,
-			updated_at
-	`, strings.TrimSpace(req.DocID), req.Status, req.GraphStatus, req.VectorStatus, req.ErrorSummary, req.UpdatedBy)
+		  AND deleted_at IS NULL
+		  AND LOWER(status) <> 'deleted'
+		RETURNING `+documentRegistryColumns,
+		strings.TrimSpace(req.DocID), req.Status, req.GraphStatus, req.VectorStatus, req.ErrorSummary, req.UpdatedBy)
 	item, err := scanDocumentRegistryItem(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DocumentRegistryItem{}, ErrDocumentNotFound
@@ -372,6 +330,9 @@ func (c *Client) MarkDocumentStatus(ctx context.Context, req DocumentStatusUpdat
 func (c *Client) DeleteDocumentRow(ctx context.Context, docID string, kbID string) error {
 	if c == nil || c.db == nil {
 		return errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return err
 	}
 	docID = strings.TrimSpace(docID)
 	kbID = strings.TrimSpace(kbID)
@@ -394,6 +355,9 @@ func (c *Client) DeleteDocumentRowsByKB(ctx context.Context, kbID string) (int64
 	if c == nil || c.db == nil {
 		return 0, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return 0, err
+	}
 	kbID = strings.TrimSpace(kbID)
 	if kbID == "" {
 		return 0, ErrDocumentValidation
@@ -413,6 +377,7 @@ func scanDocumentRegistryItem(scanner kbRowScanner) (DocumentRegistryItem, error
 	var parserProvider sql.NullString
 	var parserVersion sql.NullString
 	var errorSummary sql.NullString
+	var deletedAt sql.NullTime
 	var createdBy sql.NullInt64
 	var updatedBy sql.NullInt64
 	var updatedAt sql.NullTime
@@ -435,6 +400,8 @@ func scanDocumentRegistryItem(scanner kbRowScanner) (DocumentRegistryItem, error
 		&item.GraphStatus,
 		&item.VectorStatus,
 		&errorSummary,
+		&item.DeleteEpoch,
+		&deletedAt,
 		&createdBy,
 		&updatedBy,
 		&item.CreatedAt,
@@ -447,6 +414,10 @@ func scanDocumentRegistryItem(scanner kbRowScanner) (DocumentRegistryItem, error
 	item.ParserProvider = stringPtrFromNull(parserProvider)
 	item.ParserVersion = stringPtrFromNull(parserVersion)
 	item.ErrorSummary = stringPtrFromNull(errorSummary)
+	if deletedAt.Valid {
+		value := deletedAt.Time
+		item.DeletedAt = &value
+	}
 	item.CreatedBy = intPtrFromNull(createdBy)
 	item.UpdatedBy = intPtrFromNull(updatedBy)
 	if updatedAt.Valid {
@@ -489,8 +460,6 @@ func validateDocumentInsertRequest(req DocumentInsertRequest) error {
 	if req.Version < 0 || req.Version > 1_000_000 {
 		return ErrDocumentValidation
 	}
-	// relative_path 与 Python assert_safe_relative 同规则：禁止空、反斜杠、
-	// 绝对路径、NUL、盘符、"."/".." 片段（第 9.2 节路径安全）。
 	if err := ValidateDocumentRelativePath(req.RelativePath); err != nil {
 		return err
 	}
@@ -523,7 +492,6 @@ func ValidateDocumentRelativePath(value string) error {
 	return nil
 }
 
-// hasWindowsDrivePrefix 识别 "C:" 形式的盘符前缀（PureWindowsPath.drive 同语义）。
 func hasWindowsDrivePrefix(value string) bool {
 	if len(value) < 2 || value[1] != ':' {
 		return false
@@ -533,6 +501,9 @@ func hasWindowsDrivePrefix(value string) bool {
 }
 
 func isHex64(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
 	for _, ch := range value {
 		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 			return false
@@ -543,7 +514,7 @@ func isHex64(value string) bool {
 
 func isValidDocumentStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case DocumentStatusUploaded, DocumentStatusParsing, DocumentStatusIndexed, DocumentStatusFailed, "archived":
+	case DocumentStatusUploaded, DocumentStatusParsing, DocumentStatusIndexed, DocumentStatusFailed, DocumentStatusDeleted, "archived":
 		return true
 	default:
 		return false

@@ -1,0 +1,248 @@
+{
+  "manifest_id": "gi050-01-02-author-evidence-20261122-v2",
+  "stage": "Stage 7 Step 7B Repair V2",
+  "supersedes_for_repair": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122/MANIFEST.json",
+  "qa_trigger": {
+    "report": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/GI050_01_02_JOB_FENCING_INDEPENDENT_QA.md",
+    "sha256": "8c10025415bb3550a75bd19314e3cd23118d088fa9afe2a5b244bc8849978263",
+    "failure": "tests/check_runtime_config_boundary_unit.py:85 missing literal 'from services.job_runtime import execute_job'"
+  },
+  "generated_at_utc": "2026-11-22T15:11:26Z",
+  "author_identity": "gi_operator (antigravity:d87734f5-a228-4242-be8d-6939558b48fa)",
+  "repaired_file": {
+    "rel_path": "backend/admin/services/job_service.py",
+    "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/admin/services/job_service.py",
+    "bytes": 120865,
+    "sha256": "a5b0071e4c5cedf206534511b435da553b0d620649d8b7f0fa68485d84e471e2",
+    "v1_sha256": "b7f36a549df37818835100933efe03f768471edd5897de0eaa36466821062b5b"
+  },
+  "unchanged_other_15_stage7_files": [
+    {
+      "rel_path": "backend/admin/models.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/admin/models.py",
+      "bytes": 18033,
+      "sha256": "f2c85e8e67fb2993192c18b7502bea8b7569353a736934752a369920508e8ced",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/admin/migrate_job_fencing_epoch.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/admin/migrate_job_fencing_epoch.py",
+      "bytes": 11571,
+      "sha256": "34db8166e8abf2097c7f7574c47f4a63350b8d0ea79afdd8b96e5df116ed5986",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/admin/schemas/jobs.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/admin/schemas/jobs.py",
+      "bytes": 3149,
+      "sha256": "9650324a7da84c74be0969f07e919ce8ff5d1467dbed9ae600a31ac48e088eba",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/services/reindex_queue.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/services/reindex_queue.py",
+      "bytes": 18655,
+      "sha256": "de4b4b954ebe750942530a7a548621ffa32d763ce32f5c99ee2ed8e527d0d294",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/tests/check_job_worker_unit.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/tests/check_job_worker_unit.py",
+      "bytes": 9502,
+      "sha256": "24f83c8c0237bd95e8ae4201b166b0bd6fd4b67846180b55e2423b71f0c11178",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/tests/check_migrate_job_fencing_epoch_rollback_unit.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/tests/check_migrate_job_fencing_epoch_rollback_unit.py",
+      "bytes": 10027,
+      "sha256": "e5613f3f823b3bf4c4f6c789b5654bedc5e026d5e1c6043cd41dd3920623b885",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/tests/run_migration_rollback_smoke.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 2930,
+      "sha256": "c88754f61972c5d819b8467723cab4e8745c0677864b75c873fa3c757e51fd25",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "backend/tests/check_job_fencing_unit.py",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/backend/tests/check_job_fencing_unit.py",
+      "bytes": 24000,
+      "sha256": "0a84e2d1663e188955cf8f94495424caff505f9c485a73809c0d5c575aab6463",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/jobs.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/adminstore/jobs.go",
+      "bytes": 48167,
+      "sha256": "1ebb7f8431403bce53d6e3a1c61d313593aaeab55fb80ace7adb73fc46eb4153",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/jobs_test.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/adminstore/jobs_test.go",
+      "bytes": 7761,
+      "sha256": "9a36f0fd54ced9d126f00b232550aea74d0a9563b954d4acfcf7171b34779f1f",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/reindex_queue.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/adminstore/reindex_queue.go",
+      "bytes": 16792,
+      "sha256": "1cfd0aeab44045331cd83c986df181716ad0d65f265b4c1c1a268472896cf75f",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/admin_jobs_native.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/httpserver/admin_jobs_native.go",
+      "bytes": 44860,
+      "sha256": "d1800b363ce385883ac606b2528330df26e866102ab95aeb5cce07b757d74a87",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/admin_jobs_native_test.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/httpserver/admin_jobs_native_test.go",
+      "bytes": 25932,
+      "sha256": "d5ec570875e18cb545fd112c3d044e561e263d46f83404ff96465333b3dfb5cc",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/internal_delegation_l2_pg_test.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/httpserver/internal_delegation_l2_pg_test.go",
+      "bytes": 15887,
+      "sha256": "30914ad37b05a6ed2ac7d48e399f797c756f2fe52ac83a2187d2f334dbad9b9b",
+      "matches_v1": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/job_fencing_l2_realpg_test.go",
+      "path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-gi050-job-fencing/go-backend/internal/httpserver/job_fencing_l2_realpg_test.go",
+      "bytes": 15917,
+      "sha256": "e8d785ef2167b30ce9443064697a620333c7b4e691b57f8267dad10ca0635107",
+      "matches_v1": true
+    }
+  ],
+  "frozen_files_parity_9_of_9": [
+    {
+      "rel_path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "wt6_sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "wt7_sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "wt6_sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "wt7_sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "wt6_sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "wt7_sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "wt6_sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "wt7_sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/client_test.go",
+      "wt6_sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "wt7_sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "match": true
+    },
+    {
+      "rel_path": "frontend/tests/identity-client-offline.test.cjs",
+      "wt6_sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "wt7_sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "wt6_sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "wt7_sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/configs.go",
+      "wt6_sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "wt7_sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "match": true
+    },
+    {
+      "rel_path": "go-backend/internal/adminstore/rbac_seed.go",
+      "wt6_sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "wt7_sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "match": true
+    }
+  ],
+  "v2_evidence_logs": [
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_ast_selfcheck.log",
+      "bytes": 87,
+      "sha256": "cdb299474cfc26d1f095881def5fdac27b4f7b09c7eb4360e95853f665018b79",
+      "filename": "v2_ast_selfcheck.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_go_offline_race.log",
+      "bytes": 756,
+      "sha256": "5f262208e244118d65e2dcb33cdae90970b1733a2606f4f6a8a69498b20ead4e",
+      "filename": "v2_go_offline_race.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_hygiene_and_parity.log",
+      "bytes": 2725,
+      "sha256": "85393d001aa310c7b51801a2bf07aeea8c254e888953a14cb1f22127da6870e0",
+      "filename": "v2_hygiene_and_parity.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_l2_realpg_5suites.log",
+      "bytes": 2701,
+      "sha256": "e4ef9555b27b8060adb60af2408e64cb7af2bbb96aebdb24e16744947bbd2380",
+      "filename": "v2_l2_realpg_5suites.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_python_offline_suite.log",
+      "bytes": 31065,
+      "sha256": "6fa7084bbb5083f98200269af7d7e280b7b8286232236ba9dc2ca14afecc9ea8",
+      "filename": "v2_python_offline_suite.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_runtime_config_boundary.log",
+      "bytes": 145,
+      "sha256": "9251fcd358b63c1fdf5d5d1227e528dcb30ce2dde2bcf4709aa7d0fa6f5e066c",
+      "filename": "v2_runtime_config_boundary.log"
+    },
+    {
+      "path": "/home/yuanhuan/projects/GraphInsight/docs/system-redesign/prep08/gi050-01-02-author-evidence-20261122-v2/v2_unified_boundary_guards.log",
+      "bytes": 76575,
+      "sha256": "6662d815e66cedb2f9d813d30d72b3a5460df69190ab47f1555d1451b859de3e",
+      "filename": "v2_unified_boundary_guards.log"
+    }
+  ],
+  "verification_summary_post_repair": {
+    "check_runtime_config_boundary_unit": "PASS (RUNTIME_CONFIG_BOUNDARY_UNIT_OK, EXIT=0)",
+    "run_unified_boundary_guards": "SUMMARY total=30 failed=1 (ONLY pre-existing baseline CASE migration_cleanup; CASE runtime_config_boundary [OK])",
+    "python_offline_suite": "PASS (run_migration_rollback_smoke 12/12, check_job_worker_unit, check_job_fencing_unit, check_internal_delegation_unit, check_document_registry_tombstone_unit, check_m5_wave3_handoff)",
+    "ast_selfcheck": "db_findings=0 real_findings=0",
+    "go_offline_race_suite": "PASS (all packages pass, 0 fail)",
+    "go_realpg_l2_5suites": "PASS=5 SKIP=0 FAIL=0",
+    "hygiene": {
+      "other15_mismatch_count": 0,
+      "frozen_mismatch_count": 0,
+      "data_race_hits": 0,
+      "docker_gi04_count": 0,
+      "lingering_proc_count": 0,
+      "tmp_gi050_count": 0
+    }
+  },
+  "not_proved": [
+    "Strict WAL commit-instant C < L under arbitrary kernel/VM freeze between SQL statement evaluation (P) and WAL commit completion (C) (JOB_CLAIM_OWNER_DECISION_V2 item 1; C-OPS / formal N-020.02/N-030.01 signoff pending).",
+    "Durable operation-ID lookup ledger for client-unknown transaction commit/rollback outcomes.",
+    "GI-WO-050.03..050.07 (versioned graph/vector publication staging, Neo4j/Milvus external write fencing/readability receipt, F-P01..06 unique publication commit pointer swap, cancel-vs-publish commit arbitration, partial physical GC reconciliation).",
+    "Formal C-JOB / C-DATA owner signoff receipts and section 7.3 production acceptance."
+  ]
+}

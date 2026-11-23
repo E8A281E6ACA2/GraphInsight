@@ -151,8 +151,8 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
     }
   };
 
-  const handleLogout = async () => {
-    await logoutAdminSession();
+  const handleLogout = () => {
+ void logoutAdminSession();
     navigate('/admin/login', { replace: true });
     if (isMobile) {
       setMobileOpen(false);

@@ -44,21 +44,15 @@ var supportedDocumentExts = map[string]struct{}{
 	".pdf":      {},
 }
 
-// vectorCleanupClient 是单文档删除后向量清理回调的窄接口；由 orchestrator.Client 实现
-// （M4 FIX #4：删除成功后 best-effort 通知 Python 清理该文档向量）。
 type vectorCleanupClient interface {
 	DoJSONWithOptions(ctx context.Context, method, path, rawQuery string, body []byte, headers map[string]string, options orchestrator.RequestOptions) (int, []byte, error)
 }
 
-// vectorCleanupRequest 与 Python internal 端点 POST /api/internal/vector/delete-doc
-// 的请求契约（body {doc_id, kb_id}；由并行交付的 Python 侧实现）。
 type vectorCleanupRequest struct {
 	DocID string `json:"doc_id"`
 	KBID  string `json:"kb_id"`
 }
 
-// buildVectorCleanupHeaders 向量清理回调的转发头（X-Go-Orchestrator、X-Trace-Id
-// 与 KB 作用域三元组，取服务端 KB 行的权威作用域）。
 func buildVectorCleanupHeaders(r *http.Request, kb adminstore.KnowledgeBaseItem) map[string]string {
 	traceID := strings.TrimSpace(r.Header.Get("X-Trace-Id"))
 	if traceID == "" {
@@ -73,13 +67,13 @@ func buildVectorCleanupHeaders(r *http.Request, kb adminstore.KnowledgeBaseItem)
 	}
 }
 
-// vectorCleanupAttempts 是单文档删除后向量清理回调的最大尝试次数（M4-R1 FIX P1-a）。
 const vectorCleanupAttempts = 3
 
-// requestVectorCleanup 单文档删除成功后的 best-effort 向量清理回调。
-// 最多尝试 vectorCleanupAttempts 次（短退避）；全部失败返回 retryable=true，
-// 由调用方写 document_vector_cleanup_failed 审计并标记可重试。
-func requestVectorCleanup(r *http.Request, client vectorCleanupClient, logger *slog.Logger, docID string, kb adminstore.KnowledgeBaseItem) (attempted bool, success bool, retryable bool) {
+func requestVectorCleanup(r *http.Request, client vectorCleanupClient, logger *slog.Logger, docID string, kb adminstore.KnowledgeBaseItem, cfgOpt ...config.Config) (attempted bool, success bool, retryable bool) {
+	var cfg config.Config
+	if len(cfgOpt) > 0 {
+		cfg = cfgOpt[0]
+	}
 	if client == nil {
 		logger.Warn("vector cleanup skipped: orchestrator client unavailable", "doc_id", docID, "kb_id", kb.ID)
 		return false, false, false
@@ -95,13 +89,27 @@ func requestVectorCleanup(r *http.Request, client vectorCleanupClient, logger *s
 		if r.Context().Err() != nil {
 			return true, false, true
 		}
+		headers := buildVectorCleanupHeaders(r, kb)
+		if cfg.InternalAuthEnforce {
+			principal, hasP := resolveDelegationPrincipal(r, "kb:delete")
+			if !hasP || principal.UserID < 1 || principal.AuthVersion < 1 {
+				logger.Warn("vector cleanup aborted: missing valid delegation principal", "doc_id", docID, "kb_id", kb.ID)
+				return true, false, true
+			}
+			tok, signErr := SignUserDelegationToken(cfg, principal, "kb:delete", "/api/internal/vector/delete-doc", http.MethodPost, kb.TenantID, kb.ProjectID, []string{kb.ID}, headers["X-Trace-Id"])
+			if signErr != nil {
+				logger.Warn("vector cleanup aborted: sign internal delegation failed", "doc_id", docID, "kb_id", kb.ID, "error", signErr.Error())
+				return true, false, true
+			}
+			headers[internalTokenHeader] = tok
+		}
 		status, _, err := client.DoJSONWithOptions(
 			r.Context(),
 			http.MethodPost,
 			"/api/internal/vector/delete-doc",
 			"",
 			body,
-			buildVectorCleanupHeaders(r, kb),
+			headers,
 			orchestrator.RequestOptions{Timeout: 15 * time.Second},
 		)
 		if err == nil && status < http.StatusBadRequest {
@@ -125,22 +133,13 @@ func requestVectorCleanup(r *http.Request, client vectorCleanupClient, logger *s
 	return true, false, true
 }
 
-// auditVectorCleanupFailed 在向量清理最终失败时写审计（契约 §2.10：失败路径可追踪）。
 func auditVectorCleanupFailed(r *http.Request, guard businessPermissionGuard, logger *slog.Logger, docID string, kb adminstore.KnowledgeBaseItem) {
 	writer, ok := guard.adminStore.(businessAuditWriter)
 	if !ok {
 		return
 	}
-	var operatorID *int
-	if raw := strings.TrimSpace(r.Header.Get("x-auth-user-id")); raw != "" {
-		if id, err := strconv.Atoi(raw); err == nil && id > 0 {
-			operatorID = &id
-		}
-	}
-	var traceID *string
-	if v := strings.TrimSpace(r.Header.Get("X-Trace-Id")); v != "" {
-		traceID = &v
-	}
+	operatorID := resolveDocumentOperatorID(r, "kb:delete")
+	traceID := resolveRequestTraceID(r)
 	if err := writer.RecordBusinessAudit(r.Context(), adminstore.BusinessAuditRequest{
 		OperatorID: operatorID,
 		TenantID:   scopeStringPtr(kb.TenantID),
@@ -161,10 +160,6 @@ func auditVectorCleanupFailed(r *http.Request, guard businessPermissionGuard, lo
 	}
 }
 
-// deletedDocumentMeta 是回收站 meta 文件（.trash/*.meta.json）的内容。
-// KBID/RelativePath/SHA256 为 M3 新增：恢复与回收站列表都按 kb 隔离，
-// 恢复时按 same doc_id 重建注册表行。OriginalPath/TrashPath 仅存在于本地
-// meta 文件中用于恢复，不得出现在任何 API 响应里。
 type deletedDocumentMeta struct {
 	DocID        string      `json:"doc_id"`
 	KBID         string      `json:"kb_id,omitempty"`
@@ -172,6 +167,7 @@ type deletedDocumentMeta struct {
 	ProjectID    string      `json:"project_id,omitempty"`
 	RelativePath string      `json:"relative_path,omitempty"`
 	SHA256       string      `json:"sha256,omitempty"`
+	DeleteEpoch  int64       `json:"delete_epoch,omitempty"`
 	Name         string      `json:"name"`
 	Ext          string      `json:"ext"`
 	Size         int64       `json:"size"`
@@ -188,7 +184,6 @@ type deletedDocumentRecord struct {
 	MetaPath string
 }
 
-// documentTrashInput 汇总进入回收站前需要的全部上下文（kb 隔离字段一起落盘）。
 type documentTrashInput struct {
 	DocID        string
 	KBID         string
@@ -196,14 +191,26 @@ type documentTrashInput struct {
 	ProjectID    string
 	RelativePath string
 	SHA256       string
+	DeleteEpoch  int64
 	Name         string
 	FilePath     string
 	PurgeGraph   bool
 	Operator     string
 }
 
+func isDocumentRowTombstoned(row adminstore.DocumentRegistryItem) bool {
+	return row.DeletedAt != nil || strings.EqualFold(strings.TrimSpace(row.Status), adminstore.DocumentStatusDeleted)
+}
+
+func isValidSingleDocID(docID string) bool {
+	trimmed := strings.TrimSpace(docID)
+	if trimmed == "" || trimmed == "." || trimmed == ".." || len(trimmed) > 64 {
+		return false
+	}
+	return !strings.ContainsAny(trimmed, `/\`) && !strings.ContainsRune(trimmed, '\x00')
+}
+
 // buildNativeDocumentsListHandler GET /api/documents（kb:read，强制 kb 作用域）。
-// 列表权威来源是 knowledge_base_documents 注册表；响应不包含服务器绝对路径。
 func buildNativeDocumentsListHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -242,6 +249,9 @@ func buildNativeDocumentsListHandler(
 		}
 		items := make([]map[string]interface{}, 0, len(result.Items))
 		for _, row := range result.Items {
+			if isDocumentRowTombstoned(row) {
+				continue
+			}
 			items = append(items, documentRegistryItemResponse(cfg, kb, row))
 		}
 		WriteJSON(w, http.StatusOK, "ok", map[string]interface{}{
@@ -254,7 +264,6 @@ func buildNativeDocumentsListHandler(
 	})
 }
 
-// documentRegistryItemResponse 把注册表行转换为列表响应（mtime 优先取文件、size 优先取注册表）。
 func documentRegistryItemResponse(cfg config.Config, kb adminstore.KnowledgeBaseItem, row adminstore.DocumentRegistryItem) map[string]interface{} {
 	updatedAt := int64(0)
 	if filePath, scopeErr := resolveDocumentPhysicalPath(cfg, kb, row.RelativePath); scopeErr == nil {
@@ -276,17 +285,139 @@ func documentRegistryItemResponse(cfg config.Config, kb adminstore.KnowledgeBase
 		"name":          row.Name,
 		"ext":           strings.ToLower(filepath.Ext(row.Name)),
 		"size":          row.Size,
+		"sha256":        row.SHA256,
 		"updated_at":    updatedAt,
 		"relative_path": row.RelativePath,
 		"status":        row.Status,
+		"delete_epoch":  row.DeleteEpoch,
 		"graph_status":  row.GraphStatus,
 		"vector_status": row.VectorStatus,
 		"version":       row.Version,
 	}
 }
 
+func documentMetadataResponse(cfg config.Config, kb adminstore.KnowledgeBaseItem, row adminstore.DocumentRegistryItem) map[string]interface{} {
+	dto := documentRegistryItemResponse(cfg, kb, row)
+	dto["mime_type"] = row.MimeType
+	dto["created_at"] = row.CreatedAt.UnixMilli()
+	return dto
+}
+
+// buildNativeDocumentReadHandler GET /api/documents/{doc_id}, /content, /download（kb:read）。
+func buildNativeDocumentReadHandler(
+	cfg config.Config,
+	logger *slog.Logger,
+	guard businessPermissionGuard,
+	kbStore adminKBStore,
+	docStore adminDocumentStore,
+) http.HandlerFunc {
+	return withRouteOwner("go-native", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+			return
+		}
+		if !guard.allowRequest(w, r, "kb:read") {
+			return
+		}
+		if docStore == nil {
+			logger.Error("document registry store unavailable")
+			WriteJSON(w, http.StatusServiceUnavailable, "文档数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+		kb, ok := resolveAuthorizedKBForRequest(w, r, logger, guard, kbStore, "kb:read")
+		if !ok {
+			return
+		}
+
+		docID, mode, valid := parseDocumentReadSubpath(r.URL.Path)
+		if !valid {
+			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
+			return
+		}
+
+		row, err := docStore.GetDocument(r.Context(), docID)
+		if errors.Is(err, adminstore.ErrDocumentNotFound) || (err == nil && (row.KBID != kb.ID || isDocumentRowTombstoned(row))) {
+			WriteJSON(w, http.StatusNotFound, "知识库文档不存在", map[string]string{"error_code": scope.CodeKBNotFound})
+			return
+		}
+		if err != nil {
+			logger.Error("get document registry row failed", "doc_id", docID, "error", err.Error())
+			WriteJSON(w, http.StatusServiceUnavailable, "查询文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+
+		if mode == "meta" {
+			WriteJSON(w, http.StatusOK, "ok", documentMetadataResponse(cfg, kb, row))
+			return
+		}
+
+		kbRoot, rootErr := kbDocumentStorageRoot(cfg, kb)
+		if rootErr != nil {
+			writeScopeError(w, rootErr)
+			return
+		}
+		filePath, pathErr := resolveDocumentPhysicalPath(cfg, kb, row.RelativePath)
+		if pathErr != nil {
+			writeScopeError(w, pathErr)
+			return
+		}
+
+		payload, verifiedSHA, readErr := readVerifiedDocumentBytes(kbRoot, filePath, row.Size, row.SHA256)
+		if readErr != nil {
+			logger.Warn("document read integrity gate rejected", "doc_id", docID, "kb_id", kb.ID, "error", readErr.Error())
+			WriteJSON(w, http.StatusServiceUnavailable, "文档内容完整性校验失败", map[string]string{"error_code": "DOCUMENT_INTEGRITY_ERROR"})
+			return
+		}
+
+		safeName := safeDocumentDownloadFilename(row.Name)
+		disposition := fmt.Sprintf(`inline; filename="%s"`, safeName)
+		if mode == "download" {
+			disposition = fmt.Sprintf(`attachment; filename="%s"`, safeName)
+		}
+
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Document-SHA256", verifiedSHA)
+		w.Header().Set("X-Document-Version", writeDocumentVersionHeader(row.Version))
+		w.Header().Set("Content-Type", safeDocumentContentType(row.MimeType, row.Name))
+		w.Header().Set("Content-Disposition", disposition)
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		markRouteOwner(w, "go-native")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	})
+}
+
+func parseDocumentReadSubpath(rawPath string) (string, string, bool) {
+	if !strings.HasPrefix(rawPath, "/api/documents/") {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(rawPath, "/api/documents/")
+	if rest == "" || strings.HasPrefix(rest, "/") || strings.HasSuffix(rest, "/") ||
+		strings.Contains(rest, "//") || strings.Contains(rest, `\`) {
+		return "", "", false
+	}
+	parts := strings.Split(rest, "/")
+	switch len(parts) {
+	case 1:
+		if !isValidSingleDocID(parts[0]) {
+			return "", "", false
+		}
+		return parts[0], "meta", true
+	case 2:
+		if !isValidSingleDocID(parts[0]) {
+			return "", "", false
+		}
+		if parts[1] == "content" || parts[1] == "download" {
+			return parts[0], parts[1], true
+		}
+		return "", "", false
+	default:
+		return "", "", false
+	}
+}
+
 // buildNativeDeletedDocumentsListHandler GET /api/documents/deleted（kb:read，强制 kb 作用域）。
-// 回收站仍基于文件系统 meta，但只返回当前 KB 的条目，且不再泄露绝对路径。
 func buildNativeDeletedDocumentsListHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -315,9 +446,7 @@ func buildNativeDeletedDocumentsListHandler(
 	})
 }
 
-// buildNativeDocumentsUploadHandler POST /api/documents/upload（kb:write，强制 kb 作用域）。
-// 流程：scope 解析 → KB 加载（active 校验）→ 二阶段权限 → 落盘（边写边算 SHA-256）→
-// 服务端 UUID doc_id → 注册表行（status=uploaded，graph/vector=pending）。
+// buildNativeDocumentsUploadHandler POST /api/documents/upload（kb:write，强制 kb 作用域 + Idempotency-Key）。
 func buildNativeDocumentsUploadHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -338,12 +467,23 @@ func buildNativeDocumentsUploadHandler(
 			WriteJSON(w, http.StatusServiceUnavailable, "文档数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
 		}
-		// kb 作用域来自 header/query，先于 multipart body 解析执行全部校验。
 		kb, ok := resolveAuthorizedKBForRequest(w, r, logger, guard, kbStore, "kb:write")
 		if !ok {
 			return
 		}
-		if err := r.ParseMultipartForm(64 << 20); err != nil {
+
+		idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+		if len(idempotencyKey) > 128 {
+			WriteJSON(w, http.StatusBadRequest, "Idempotency-Key 长度无效", map[string]string{"error_code": "INVALID_REQUEST"})
+			return
+		}
+		lifecycleStore, hasLifecycle := asAdminDocumentLifecycleStore(docStore)
+		if idempotencyKey != "" && !hasLifecycle {
+			WriteJSON(w, http.StatusServiceUnavailable, "当前文档存储不支持幂等上传", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+
+		if err := r.ParseMultipartForm(maxDocumentReadBytes); err != nil {
 			logger.Error("parse upload form failed", "error", err.Error())
 			WriteJSON(w, http.StatusBadRequest, "无效上传请求", map[string]string{"error_code": "INVALID_REQUEST"})
 			return
@@ -354,6 +494,10 @@ func buildNativeDocumentsUploadHandler(
 			WriteJSON(w, http.StatusBadRequest, "缺少上传文件", map[string]string{"error_code": "INVALID_REQUEST"})
 			return
 		}
+		if idempotencyKey != "" && len(files) != 1 {
+			WriteJSON(w, http.StatusBadRequest, "幂等上传仅支持单文件", map[string]string{"error_code": "INVALID_REQUEST"})
+			return
+		}
 
 		root, scopeErr := ensureKBDocumentRoot(cfg, kb)
 		if scopeErr != nil {
@@ -361,9 +505,28 @@ func buildNativeDocumentsUploadHandler(
 			return
 		}
 
+		if idempotencyKey != "" {
+			handleIdempotentUpload(w, r, cfg, logger, kb, lifecycleStore, root, files[0], idempotencyKey)
+			return
+		}
+
 		uploaded := make([]map[string]interface{}, 0, len(files))
 		skipped := make([]map[string]interface{}, 0)
+		dbUnavailable := false
 		for _, header := range files {
+			if hasLifecycle {
+				item, skippedItem, storeDown := stageAndBindLegacyUploadItem(cfg, kb, lifecycleStore, root, header, r, logger)
+				if storeDown {
+					dbUnavailable = true
+				}
+				if item != nil {
+					uploaded = append(uploaded, item)
+				}
+				if skippedItem != nil {
+					skipped = append(skipped, skippedItem)
+				}
+				continue
+			}
 			item, skippedItem := saveUploadedDocument(kb, docStore, root, header, r, logger)
 			if item != nil {
 				uploaded = append(uploaded, item)
@@ -371,6 +534,11 @@ func buildNativeDocumentsUploadHandler(
 			if skippedItem != nil {
 				skipped = append(skipped, skippedItem)
 			}
+		}
+
+		if len(uploaded) == 0 && len(skipped) == 0 && dbUnavailable {
+			WriteJSON(w, http.StatusServiceUnavailable, "文档数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
 		}
 
 		WriteJSON(w, http.StatusOK, "上传完成", map[string]interface{}{
@@ -381,8 +549,265 @@ func buildNativeDocumentsUploadHandler(
 	})
 }
 
-// saveUploadedDocument 保存单个上传文件并写入注册表。
-// 注册表写入失败时删除已落盘文件，避免不可追踪的孤儿文件（手册 §7.3）。
+func handleIdempotentUpload(
+	w http.ResponseWriter,
+	r *http.Request,
+	cfg config.Config,
+	logger *slog.Logger,
+	kb adminstore.KnowledgeBaseItem,
+	lifecycleStore adminDocumentLifecycleStore,
+	root string,
+	header *multipart.FileHeader,
+	idempotencyKey string,
+) {
+	if header == nil {
+		WriteJSON(w, http.StatusBadRequest, "文件名无效", map[string]string{"error_code": "INVALID_REQUEST"})
+		return
+	}
+	filename := sanitizeDocumentRelativeName(header.Filename)
+	if filename == "" {
+		WriteJSON(w, http.StatusBadRequest, "文件名无效", map[string]string{"error_code": "INVALID_REQUEST"})
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	if _, ok := supportedDocumentExts[ext]; !ok {
+		WriteJSON(w, http.StatusBadRequest, "不支持的文件类型", map[string]string{"error_code": "INVALID_REQUEST"})
+		return
+	}
+
+	src, err := header.Open()
+	if err != nil {
+		WriteJSON(w, http.StatusBadRequest, "读取上传文件失败", map[string]string{"error_code": "INVALID_REQUEST"})
+		return
+	}
+	defer src.Close()
+
+	principalID := resolveDocumentOperatorID(r, "kb:write")
+	artifact, stageErr := WriteStagedUploadFile(root, kb, filename, principalID, idempotencyKey, src)
+	if stageErr != nil {
+		if errors.Is(stageErr, errDocumentTooLarge) {
+			WriteJSON(w, http.StatusBadRequest, "文件超过大小限制", map[string]string{"error_code": "INVALID_REQUEST"})
+			return
+		}
+		logger.Error("write staged upload file failed", "kb_id", kb.ID, "error", stageErr.Error())
+		WriteJSON(w, http.StatusInternalServerError, "写入暂存文件失败", map[string]string{"error_code": "INTERNAL_ERROR"})
+		return
+	}
+
+	_, createErr := lifecycleStore.CreateDocumentStaging(r.Context(), adminstore.DocumentStagingCreateRequest{
+		StagingID:          artifact.Manifest.StagingID,
+		KBID:               kb.ID,
+		TenantID:           kb.TenantID,
+		ProjectID:          kb.ProjectID,
+		PrincipalID:        principalID,
+		IdempotencyKey:     idempotencyKey,
+		RequestFingerprint: artifact.Manifest.RequestFingerprint,
+		OriginalName:       filename,
+		StagedRelPath:      artifact.StagedRelPath,
+		Size:               artifact.Manifest.Size,
+		SHA256:             artifact.Manifest.SHA256,
+	})
+	if createErr != nil {
+		logger.Error("create document staging failed (preserving staging files)", "staging_id", artifact.Manifest.StagingID, "error", createErr.Error())
+		WriteJSON(w, http.StatusServiceUnavailable, "文档暂存服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+		return
+	}
+
+	existingBound, preErr := lifecycleStore.GetBoundStagingByIdempotencyKey(r.Context(), kb.ID, idempotencyKey)
+	if preErr == nil {
+		_ = lifecycleStore.MarkDocumentStagingAbandoned(r.Context(), artifact.Manifest.StagingID, kb.ID)
+		if existingBound.RequestFingerprint != artifact.Manifest.RequestFingerprint {
+			WriteJSON(w, http.StatusConflict, "Idempotency-Key 与请求内容不一致", map[string]string{"error_code": "IDEMPOTENCY_CONFLICT"})
+			return
+		}
+		if existingBound.BoundDocID == nil || strings.TrimSpace(*existingBound.BoundDocID) == "" {
+			WriteJSON(w, http.StatusConflict, "暂存绑定状态冲突", map[string]string{"error_code": "STAGING_NOT_BINDABLE"})
+			return
+		}
+		winningDoc, docErr := lifecycleStore.GetDocument(r.Context(), *existingBound.BoundDocID)
+		if docErr != nil {
+			logger.Error("fetch bound winning doc failed", "doc_id", *existingBound.BoundDocID, "error", docErr.Error())
+			WriteJSON(w, http.StatusServiceUnavailable, "读取已绑定文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+			return
+		}
+		WriteJSON(w, http.StatusOK, "上传完成", map[string]interface{}{
+			"kb_id":             kb.ID,
+			"uploaded":          []map[string]interface{}{documentRegistryItemResponse(cfg, kb, winningDoc)},
+			"skipped":           []map[string]interface{}{},
+			"idempotent_replay": true,
+		})
+		return
+	}
+	if !errors.Is(preErr, adminstore.ErrStagingNotFound) {
+		logger.Error("idempotency pre-check failed", "kb_id", kb.ID, "error", preErr.Error())
+		WriteJSON(w, http.StatusServiceUnavailable, "文档数据服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+		return
+	}
+
+	var mimeTypePtr *string
+	if mimeType := mime.TypeByExtension(ext); strings.TrimSpace(mimeType) != "" {
+		mimeTypePtr = &mimeType
+	}
+	docID := scope.NewUUID()
+	bindRes, bindErr := lifecycleStore.BindStagedDocument(r.Context(), adminstore.DocumentBindRequest{
+		StagingID:          artifact.Manifest.StagingID,
+		DocID:              docID,
+		KBID:               kb.ID,
+		TenantID:           kb.TenantID,
+		ProjectID:          kb.ProjectID,
+		Name:               filename,
+		RelativePath:       filename,
+		SourceType:         adminstore.DocumentSourceTypeUpload,
+		MimeType:           mimeTypePtr,
+		Size:               artifact.Manifest.Size,
+		SHA256:             artifact.Manifest.SHA256,
+		IdempotencyKey:     idempotencyKey,
+		RequestFingerprint: artifact.Manifest.RequestFingerprint,
+		PrincipalID:        principalID,
+		TraceID:            optionalStringHeader(r, traceHeader),
+		MaterializeTarget: func(_ context.Context) (string, func(), error) {
+			finalRel, createdPath, matErr := materializeExclusiveDocumentFile(
+				root, artifact.PayloadPath, filename, artifact.Manifest.Size, artifact.Manifest.SHA256, ".mat-",
+			)
+			cleanup := func() {
+				if createdPath != "" {
+					_ = os.Remove(createdPath)
+				}
+			}
+			if matErr != nil {
+				return "", nil, matErr
+			}
+			return finalRel, cleanup, nil
+		},
+	})
+	if bindErr != nil {
+		switch {
+		case errors.Is(bindErr, adminstore.ErrIdempotencyConflict):
+			WriteJSON(w, http.StatusConflict, "Idempotency-Key 与请求内容不一致", map[string]string{"error_code": "IDEMPOTENCY_CONFLICT"})
+		case errors.Is(bindErr, adminstore.ErrStagingNotBindable):
+			WriteJSON(w, http.StatusConflict, "暂存记录当前不可绑定", map[string]string{"error_code": "STAGING_NOT_BINDABLE"})
+		case errors.Is(bindErr, adminstore.ErrDocumentDuplicate):
+			WriteJSON(w, http.StatusConflict, "相同内容已存在于该知识库", map[string]string{"error_code": "DOCUMENT_DUPLICATE"})
+		default:
+			logger.Error("bind staged document failed (preserving staging files)", "staging_id", artifact.Manifest.StagingID, "error", bindErr.Error())
+			WriteJSON(w, http.StatusServiceUnavailable, "文档绑定服务不可用", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+		}
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, "上传完成", map[string]interface{}{
+		"kb_id":             kb.ID,
+		"uploaded":          []map[string]interface{}{documentRegistryItemResponse(cfg, kb, bindRes.Document)},
+		"skipped":           []map[string]interface{}{},
+		"idempotent_replay": bindRes.Replay,
+	})
+}
+
+func stageAndBindLegacyUploadItem(
+	cfg config.Config,
+	kb adminstore.KnowledgeBaseItem,
+	lifecycleStore adminDocumentLifecycleStore,
+	root string,
+	header *multipart.FileHeader,
+	r *http.Request,
+	logger *slog.Logger,
+) (map[string]interface{}, map[string]interface{}, bool) {
+	originalName := ""
+	if header != nil {
+		originalName = header.Filename
+	}
+	skip := func(reason string) (map[string]interface{}, map[string]interface{}, bool) {
+		return nil, map[string]interface{}{"name": originalName, "reason": reason}, false
+	}
+
+	filename := sanitizeDocumentRelativeName(originalName)
+	if filename == "" {
+		return skip("文件名无效")
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	if _, ok := supportedDocumentExts[ext]; !ok {
+		return skip("不支持的文件类型")
+	}
+	if header == nil {
+		return skip("文件名无效")
+	}
+
+	src, err := header.Open()
+	if err != nil {
+		return skip(err.Error())
+	}
+	defer src.Close()
+
+	principalID := resolveDocumentOperatorID(r, "kb:write")
+	artifact, stageErr := WriteStagedUploadFile(root, kb, filename, principalID, "", src)
+	if stageErr != nil {
+		return skip(stageErr.Error())
+	}
+
+	if _, createErr := lifecycleStore.CreateDocumentStaging(r.Context(), adminstore.DocumentStagingCreateRequest{
+		StagingID:          artifact.Manifest.StagingID,
+		KBID:               kb.ID,
+		TenantID:           kb.TenantID,
+		ProjectID:          kb.ProjectID,
+		PrincipalID:        principalID,
+		RequestFingerprint: artifact.Manifest.RequestFingerprint,
+		OriginalName:       filename,
+		StagedRelPath:      artifact.StagedRelPath,
+		Size:               artifact.Manifest.Size,
+		SHA256:             artifact.Manifest.SHA256,
+	}); createErr != nil {
+		logger.Error("create staging row failed (leaving staging files for discovery)", "staging_id", artifact.Manifest.StagingID, "error", createErr.Error())
+		return nil, nil, true
+	}
+
+	var mimeTypePtr *string
+	if mimeType := mime.TypeByExtension(ext); strings.TrimSpace(mimeType) != "" {
+		mimeTypePtr = &mimeType
+	}
+	bindRes, bindErr := lifecycleStore.BindStagedDocument(r.Context(), adminstore.DocumentBindRequest{
+		StagingID:          artifact.Manifest.StagingID,
+		DocID:              scope.NewUUID(),
+		KBID:               kb.ID,
+		TenantID:           kb.TenantID,
+		ProjectID:          kb.ProjectID,
+		Name:               filename,
+		RelativePath:       filename,
+		SourceType:         adminstore.DocumentSourceTypeUpload,
+		MimeType:           mimeTypePtr,
+		Size:               artifact.Manifest.Size,
+		SHA256:             artifact.Manifest.SHA256,
+		RequestFingerprint: artifact.Manifest.RequestFingerprint,
+		PrincipalID:        principalID,
+		TraceID:            optionalStringHeader(r, traceHeader),
+		MaterializeTarget: func(_ context.Context) (string, func(), error) {
+			finalRel, createdPath, matErr := materializeExclusiveDocumentFile(
+				root, artifact.PayloadPath, filename, artifact.Manifest.Size, artifact.Manifest.SHA256, ".mat-",
+			)
+			cleanup := func() {
+				if createdPath != "" {
+					_ = os.Remove(createdPath)
+				}
+			}
+			if matErr != nil {
+				return "", nil, matErr
+			}
+			return finalRel, cleanup, nil
+		},
+	})
+	if bindErr != nil {
+		if errors.Is(bindErr, adminstore.ErrDocumentDuplicate) {
+			return skip("相同内容已存在于该知识库")
+		}
+		if errors.Is(bindErr, adminstore.ErrStagingNotBindable) {
+			return skip("暂存记录不可绑定")
+		}
+		logger.Error("bind staged document failed (leaving staging files)", "staging_id", artifact.Manifest.StagingID, "error", bindErr.Error())
+		return nil, nil, true
+	}
+
+	return documentRegistryItemResponse(cfg, kb, bindRes.Document), nil, false
+}
+
 func saveUploadedDocument(
 	kb adminstore.KnowledgeBaseItem,
 	docStore adminDocumentStore,
@@ -411,55 +836,42 @@ func saveUploadedDocument(
 		return skip("文件名无效")
 	}
 
-	finalName := filename
-	target := filepath.Join(root, finalName)
-	if _, err := os.Stat(target); err == nil {
-		stamp := time.Now().Unix()
-		finalName = renameDocumentWithStamp(filename, stamp)
-		target = filepath.Join(root, finalName)
-		for idx := 1; ; idx++ {
-			if _, err := os.Stat(target); os.IsNotExist(err) {
-				break
-			}
-			finalName = renameDocumentWithStampIndex(filename, stamp, idx)
-			target = filepath.Join(root, finalName)
-		}
-	}
-
 	src, err := header.Open()
 	if err != nil {
 		return skip(err.Error())
 	}
 	defer src.Close()
 
+	tempPath := filepath.Join(root, ".legacy-"+scope.NewUUID()+".tmp")
+	defer func() {
+		_ = os.Remove(tempPath)
+	}()
+	dst, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return skip(err.Error())
+	}
 	hasher := sha256.New()
-	dst, err := os.Create(target)
-	if err != nil {
-		return skip(err.Error())
+	written, copyErr := io.Copy(dst, io.TeeReader(src, hasher))
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return skip(copyErr.Error())
 	}
-	if _, err := io.Copy(dst, io.TeeReader(src, hasher)); err != nil {
-		_ = dst.Close()
-		_ = os.Remove(target)
-		return skip(err.Error())
-	}
-	if err := dst.Close(); err != nil {
-		_ = os.Remove(target)
-		return skip(err.Error())
-	}
-
-	info, err := os.Stat(target)
-	if err != nil {
-		_ = os.Remove(target)
-		return skip(err.Error())
+	if closeErr != nil {
+		return skip(closeErr.Error())
 	}
 	shaHex := hex.EncodeToString(hasher.Sum(nil))
+
+	finalName, createdTargetPath, matErr := materializeExclusiveDocumentFile(root, tempPath, filename, written, shaHex, ".mat-")
+	if matErr != nil {
+		return skip(matErr.Error())
+	}
 
 	docID := scope.NewUUID()
 	var mimeTypePtr *string
 	if mimeType := mime.TypeByExtension(ext); strings.TrimSpace(mimeType) != "" {
 		mimeTypePtr = &mimeType
 	}
-	operatorID := optionalIntHeader(r, "x-auth-user-id")
+	operatorID := resolveDocumentOperatorID(r, "kb:write")
 	_, err = docStore.InsertDocument(r.Context(), adminstore.DocumentInsertRequest{
 		DocID:        docID,
 		KBID:         kb.ID,
@@ -469,7 +881,7 @@ func saveUploadedDocument(
 		RelativePath: finalName,
 		SourceType:   adminstore.DocumentSourceTypeUpload,
 		MimeType:     mimeTypePtr,
-		Size:         info.Size(),
+		Size:         written,
 		SHA256:       shaHex,
 		Version:      1,
 		Status:       adminstore.DocumentStatusUploaded,
@@ -477,7 +889,9 @@ func saveUploadedDocument(
 		UpdatedBy:    operatorID,
 	})
 	if err != nil {
-		_ = os.Remove(target)
+		if createdTargetPath != "" {
+			_ = os.Remove(createdTargetPath)
+		}
 		if errors.Is(err, adminstore.ErrDocumentDuplicate) {
 			return skip("相同内容已存在于该知识库")
 		}
@@ -491,17 +905,13 @@ func saveUploadedDocument(
 		"kb_id":         kb.ID,
 		"name":          finalName,
 		"ext":           ext,
-		"size":          info.Size(),
+		"size":          written,
 		"sha256":        shaHex,
 		"relative_path": finalName,
 	}, nil
 }
 
-// buildNativeDocumentDeleteHandler DELETE /api/documents/{doc_id}（kb:delete，强制 kb 作用域）。
-// 注册表行必须存在且属于当前 KB（否则 404 KB_NOT_FOUND，不存在泄露）；
-// 回收站 meta 记录 kb_id；图谱清除按 (doc_id, kb_id) 双条件；成功后删除注册表行。
-// M4 FIX #5：verify 前后图谱统计使用 KB-scoped totals；M4 FIX #4：删除成功后
-// best-effort 调用 Python 向量清理端点，失败不影响删除。
+// buildNativeDocumentDeleteHandler DELETE /api/documents/{doc_id}（kb:delete，强制 kb 作用域 + Tombstone-First）。
 func buildNativeDocumentDeleteHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -530,7 +940,7 @@ func buildNativeDocumentDeleteHandler(
 		}
 
 		docID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/documents/"))
-		if docID == "" || strings.Contains(docID, "/") {
+		if !isValidSingleDocID(docID) {
 			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 			return
 		}
@@ -542,7 +952,6 @@ func buildNativeDocumentDeleteHandler(
 
 		row, err := docStore.GetDocument(r.Context(), docID)
 		if errors.Is(err, adminstore.ErrDocumentNotFound) || (err == nil && row.KBID != kb.ID) {
-			// 归属不匹配与不存在返回同一错误，避免跨 KB 存在性泄露。
 			WriteJSON(w, http.StatusNotFound, "知识库文档不存在", map[string]string{"error_code": scope.CodeKBNotFound})
 			return
 		}
@@ -550,6 +959,34 @@ func buildNativeDocumentDeleteHandler(
 			logger.Error("get document registry row failed", "doc_id", docID, "error", err.Error())
 			WriteJSON(w, http.StatusServiceUnavailable, "删除文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
 			return
+		}
+
+		lifecycleStore, hasLifecycle := asAdminDocumentLifecycleStore(docStore)
+		alreadyTombstoned := isDocumentRowTombstoned(row)
+
+		if alreadyTombstoned {
+			if dryRun {
+				WriteJSON(w, http.StatusNotFound, "知识库文档不存在", map[string]string{"error_code": scope.CodeKBNotFound})
+				return
+			}
+			if softDelete {
+				WriteJSON(w, http.StatusOK, "删除完成", map[string]interface{}{
+					"doc_id":          docID,
+					"kb_id":           kb.ID,
+					"dry_run":         false,
+					"mode":            deleteModeName(true),
+					"already_deleted": true,
+					"delete_epoch":    row.DeleteEpoch,
+					"file_deleted":    false,
+					"file_action":     "none",
+					"vector_cleanup": map[string]interface{}{
+						"attempted": false,
+						"success":   false,
+						"retryable": false,
+					},
+				})
+				return
+			}
 		}
 
 		filePath, pathScopeErr := resolveDocumentPhysicalPath(cfg, kb, row.RelativePath)
@@ -619,6 +1056,23 @@ func buildNativeDocumentDeleteHandler(
 			return
 		}
 
+		deleteEpoch := row.DeleteEpoch
+		if hasLifecycle && softDelete {
+			tombstonedRow, tombErr := lifecycleStore.TombstoneDocument(r.Context(), adminstore.DocumentTombstoneRequest{
+				DocID:      docID,
+				KBID:       kb.ID,
+				OperatorID: resolveDocumentOperatorID(r, "kb:delete"),
+				TraceID:    resolveRequestTraceID(r),
+				SoftDelete: true,
+			})
+			if tombErr != nil {
+				logger.Error("tombstone document failed before external moves", "doc_id", docID, "error", tombErr.Error())
+				WriteJSON(w, http.StatusServiceUnavailable, "删除文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			deleteEpoch = tombstonedRow.DeleteEpoch
+		}
+
 		fileDeleted := false
 		fileAction := "none"
 		var deletedEntry map[string]interface{}
@@ -631,6 +1085,7 @@ func buildNativeDocumentDeleteHandler(
 					ProjectID:    kb.ProjectID,
 					RelativePath: row.RelativePath,
 					SHA256:       row.SHA256,
+					DeleteEpoch:  deleteEpoch,
 					Name:         row.Name,
 					FilePath:     filePath,
 					PurgeGraph:   purgeGraph,
@@ -652,6 +1107,12 @@ func buildNativeDocumentDeleteHandler(
 				fileAction = "hard_deleted"
 			}
 			fileDeleted = true
+		} else if !softDelete && alreadyTombstoned {
+			if rec, recErr := findDeletedDocumentRecordByID(logger, cfg, docID); recErr == nil && rec != nil && rec.Meta != nil && rec.Meta.KBID == kb.ID {
+				cleanupExpiredDeletedItem(logger, rec.MetaPath, rec.Meta.TrashPath)
+				fileAction = "hard_deleted"
+				fileDeleted = true
+			}
 		}
 
 		var graphStats *graph.DocumentGraphStats
@@ -665,12 +1126,13 @@ func buildNativeDocumentDeleteHandler(
 			graphStats = &stats
 		}
 
-		// 文件与图谱处理成功后删除注册表行（注册表行是删除操作权威变更）。
-		if err := docStore.DeleteDocumentRow(r.Context(), docID, kb.ID); err != nil &&
-			!errors.Is(err, adminstore.ErrDocumentNotFound) {
-			logger.Error("delete document registry row failed", "doc_id", docID, "error", err.Error())
-			WriteJSON(w, http.StatusInternalServerError, "删除文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
-			return
+		if !hasLifecycle || !softDelete {
+			if err := docStore.DeleteDocumentRow(r.Context(), docID, kb.ID); err != nil &&
+				!errors.Is(err, adminstore.ErrDocumentNotFound) {
+				logger.Error("delete document registry row failed", "doc_id", docID, "error", err.Error())
+				WriteJSON(w, http.StatusInternalServerError, "删除文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
+				return
+			}
 		}
 
 		var verification map[string]interface{}
@@ -700,10 +1162,7 @@ func buildNativeDocumentDeleteHandler(
 			verification = buildDocumentVerification(beforeActiveDocs, afterActiveDocs, deletedCount, beforeGraph, afterGraph)
 		}
 
-		// M4 FIX #4 / M4-R1 FIX P1-a：删除成功后的向量清理回调；带重试，
-		// 最终失败写 document_vector_cleanup_failed 审计并在响应中标记可重试，
-		// 不改变删除本身的结果（文件/图谱/注册表已一致）。
-		cleanupAttempted, cleanupSuccess, cleanupRetryable := requestVectorCleanup(r, vectorClient, logger, docID, kb)
+		cleanupAttempted, cleanupSuccess, cleanupRetryable := requestVectorCleanup(r, vectorClient, logger, docID, kb, cfg)
 		if cleanupAttempted && !cleanupSuccess {
 			auditVectorCleanupFailed(r, guard, logger, docID, kb)
 		}
@@ -713,6 +1172,7 @@ func buildNativeDocumentDeleteHandler(
 			"kb_id":         kb.ID,
 			"dry_run":       false,
 			"mode":          deleteModeName(softDelete),
+			"delete_epoch":  deleteEpoch,
 			"file_deleted":  fileDeleted,
 			"file_action":   fileAction,
 			"deleted_entry": deletedEntry,
@@ -727,8 +1187,7 @@ func buildNativeDocumentDeleteHandler(
 	})
 }
 
-// buildNativeDocumentsClearHandler DELETE /api/documents（kb:delete，强制 kb 作用域）。
-// 只清空当前 KB 的文件 + 注册表行 + 图谱；缺失 kb 的全局清空一律 KB_SCOPE_REQUIRED。
+// buildNativeDocumentsClearHandler DELETE /api/documents（kb:delete，强制 kb 作用域 + Tombstone-First）。
 func buildNativeDocumentsClearHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -807,10 +1266,31 @@ func buildNativeDocumentsClearHandler(
 			return
 		}
 
+		lifecycleStore, hasLifecycle := asAdminDocumentLifecycleStore(docStore)
 		removedFiles := 0
 		removedErrors := make([]string, 0)
 		deletedEntries := make([]map[string]interface{}, 0)
+		operatorID := resolveDocumentOperatorID(r, "kb:delete")
+		traceID := resolveRequestTraceID(r)
+
 		for _, row := range rows {
+			deleteEpoch := row.DeleteEpoch
+			if hasLifecycle && softDelete {
+				tombRow, tombErr := lifecycleStore.TombstoneDocument(r.Context(), adminstore.DocumentTombstoneRequest{
+					DocID:      row.DocID,
+					KBID:       kb.ID,
+					OperatorID: operatorID,
+					TraceID:    traceID,
+					SoftDelete: true,
+				})
+				if tombErr != nil {
+					removedErrors = append(removedErrors, fmt.Sprintf("%s: tombstone: %v", row.Name, tombErr))
+					logger.Warn("tombstone document during clear failed", "doc_id", row.DocID, "error", tombErr.Error())
+					continue
+				}
+				deleteEpoch = tombRow.DeleteEpoch
+			}
+
 			filePath, pathScopeErr := resolveDocumentPhysicalPath(cfg, kb, row.RelativePath)
 			fileExists := false
 			if pathScopeErr == nil {
@@ -826,6 +1306,7 @@ func buildNativeDocumentsClearHandler(
 					ProjectID:    kb.ProjectID,
 					RelativePath: row.RelativePath,
 					SHA256:       row.SHA256,
+					DeleteEpoch:  deleteEpoch,
 					Name:         row.Name,
 					FilePath:     filePath,
 					PurgeGraph:   purgeGraph,
@@ -846,13 +1327,14 @@ func buildNativeDocumentsClearHandler(
 				}
 				removedFiles++
 			} else {
-				// 文件缺失（或路径非法）时仅清理注册表行，保持注册表与文件系统一致。
 				removedFiles++
 			}
-			if err := docStore.DeleteDocumentRow(r.Context(), row.DocID, kb.ID); err != nil &&
-				!errors.Is(err, adminstore.ErrDocumentNotFound) {
-				removedErrors = append(removedErrors, fmt.Sprintf("%s: registry: %v", row.Name, err))
-				logger.Warn("delete document registry row during clear failed", "doc_id", row.DocID, "error", err.Error())
+			if !hasLifecycle || !softDelete {
+				if err := docStore.DeleteDocumentRow(r.Context(), row.DocID, kb.ID); err != nil &&
+					!errors.Is(err, adminstore.ErrDocumentNotFound) {
+					removedErrors = append(removedErrors, fmt.Sprintf("%s: registry: %v", row.Name, err))
+					logger.Warn("delete document registry row during clear failed", "doc_id", row.DocID, "error", err.Error())
+				}
 			}
 		}
 
@@ -908,9 +1390,7 @@ func buildNativeDocumentsClearHandler(
 	})
 }
 
-// buildNativeDocumentRestoreHandler POST /api/documents/{doc_id}/restore（kb:write，强制 kb 作用域）。
-// 回收站 meta 必须匹配当前 KB；恢复到 storage_prefix 相对位置；
-// 以原 doc_id 重建注册表行（先建行、后移动文件，失败可重试）。
+// buildNativeDocumentRestoreHandler POST /api/documents/{doc_id}/restore（kb:write，排他落盘 + size/SHA-256 校验）。
 func buildNativeDocumentRestoreHandler(
 	cfg config.Config,
 	logger *slog.Logger,
@@ -941,7 +1421,7 @@ func buildNativeDocumentRestoreHandler(
 		}
 
 		docID := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/documents/"), "/restore"))
-		if docID == "" || strings.Contains(docID, "/") {
+		if !isValidSingleDocID(docID) {
 			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 			return
 		}
@@ -954,7 +1434,6 @@ func buildNativeDocumentRestoreHandler(
 			return
 		}
 		if record == nil || record.Meta == nil || record.Meta.KBID != kb.ID {
-			// meta 不属于当前 KB 与不存在同响应，避免跨 KB 回收站存在性泄露。
 			WriteJSON(w, http.StatusNotFound, "回收站中未找到该文档", map[string]string{"error_code": "NOT_FOUND"})
 			return
 		}
@@ -975,24 +1454,12 @@ func buildNativeDocumentRestoreHandler(
 			return
 		}
 
-		// 恢复目标：storage_prefix 下的相对位置（优先 meta.RelativePath，旧 meta 回退 meta.Name）。
 		relativePath := strings.TrimSpace(meta.RelativePath)
 		if relativePath == "" {
 			relativePath = sanitizeDocumentRelativeName(meta.Name)
 		}
-		targetPath, scopeErr := resolveDocumentPhysicalPath(cfg, kb, relativePath)
-		if scopeErr != nil {
+		if _, scopeErr := resolveDocumentPhysicalPath(cfg, kb, relativePath); scopeErr != nil {
 			writeScopeError(w, scopeErr)
-			return
-		}
-		if _, err := os.Stat(targetPath); err == nil {
-			stamp := time.Now().Unix()
-			targetPath = filepath.Join(filepath.Dir(targetPath), renameDocumentWithStamp(filepath.Base(targetPath), stamp))
-		}
-		finalRelative := filepath.Base(targetPath)
-		if err := validateRelativeSegments(finalRelative); err != nil {
-			logger.Error("restored relative path invalid", "doc_id", docID, "error", err.Error())
-			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
 			return
 		}
 
@@ -1010,9 +1477,124 @@ func buildNativeDocumentRestoreHandler(
 			return
 		}
 
-		// 同一 doc_id 恢复：先幂等清理潜在残留行，再以原 doc_id 重建注册表行。
+		lifecycleStore, hasLifecycle := asAdminDocumentLifecycleStore(docStore)
+		if hasLifecycle {
+			row, rowErr := docStore.GetDocument(r.Context(), docID)
+			if errors.Is(rowErr, adminstore.ErrDocumentNotFound) || (rowErr == nil && row.KBID != kb.ID) {
+				WriteJSON(w, http.StatusNotFound, "回收站中未找到该文档", map[string]string{"error_code": "NOT_FOUND"})
+				return
+			}
+			if rowErr != nil {
+				logger.Error("load tombstoned document for restore failed", "doc_id", docID, "error", rowErr.Error())
+				WriteJSON(w, http.StatusServiceUnavailable, "恢复文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+			if !isDocumentRowTombstoned(row) {
+				WriteJSON(w, http.StatusConflict, "文档未处于已删除状态", map[string]string{"error_code": "DOCUMENT_NOT_DELETED"})
+				return
+			}
+			if !strings.EqualFold(shaHex, strings.TrimSpace(row.SHA256)) || size != row.Size {
+				logger.Warn("trash file integrity mismatch before restore", "doc_id", docID, "expected_size", row.Size, "actual_size", size)
+				WriteJSON(w, http.StatusServiceUnavailable, "回收站文件完整性校验失败", map[string]string{"error_code": "DOCUMENT_INTEGRITY_ERROR"})
+				return
+			}
+
+			kbRoot, rootErr := ensureKBDocumentRoot(cfg, kb)
+			if rootErr != nil {
+				writeScopeError(w, rootErr)
+				return
+			}
+
+			finalRelative, exclusivelyCreatedRestorePath, matErr := materializeExclusiveDocumentFile(
+				kbRoot, trashPath, relativePath, size, shaHex, ".restore-",
+			)
+			if matErr != nil {
+				logger.Error("exclusive restore materialization failed", "doc_id", docID, "error", matErr.Error())
+				WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
+				return
+			}
+
+			var mimeTypePtr *string
+			if mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(finalRelative))); strings.TrimSpace(mimeType) != "" {
+				mimeTypePtr = &mimeType
+			}
+			restoredRow, restErr := lifecycleStore.RestoreTombstonedDocument(r.Context(), adminstore.DocumentRestoreRequest{
+				DocID:        docID,
+				KBID:         kb.ID,
+				Name:         filepath.Base(finalRelative),
+				RelativePath: finalRelative,
+				MimeType:     mimeTypePtr,
+				Size:         size,
+				SHA256:       shaHex,
+				OperatorID:   resolveDocumentOperatorID(r, "kb:write"),
+				TraceID:      resolveRequestTraceID(r),
+			})
+			if restErr != nil {
+				if exclusivelyCreatedRestorePath != "" {
+					_ = os.Remove(exclusivelyCreatedRestorePath)
+				}
+				if errors.Is(restErr, adminstore.ErrDocumentNotDeleted) {
+					WriteJSON(w, http.StatusConflict, "文档未处于已删除状态", map[string]string{"error_code": "DOCUMENT_NOT_DELETED"})
+					return
+				}
+				logger.Error("restore tombstoned document tx failed", "doc_id", docID, "error", restErr.Error())
+				WriteJSON(w, http.StatusServiceUnavailable, "恢复文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+				return
+			}
+
+			_ = os.Remove(trashPath)
+			_ = os.Remove(record.MetaPath)
+
+			var verification map[string]interface{}
+			if verifyAfter {
+				afterActiveDocs, err := registryDocumentTotal(r, docStore, kb.ID)
+				if err != nil {
+					logger.Error("count active documents after restore failed", "error", err.Error())
+					WriteJSON(w, http.StatusServiceUnavailable, "恢复文档失败", map[string]string{"error_code": "ADMIN_STORE_UNAVAILABLE"})
+					return
+				}
+				deletedCount, err := countDeletedDocuments(logger, cfg, kb.ID)
+				if err != nil {
+					logger.Error("count deleted documents after restore failed", "error", err.Error())
+					WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
+					return
+				}
+				verification = buildDocumentVerification(beforeActiveDocs, afterActiveDocs, deletedCount, nil, nil)
+			}
+
+			WriteJSON(w, http.StatusOK, "恢复完成", map[string]interface{}{
+				"doc_id":          docID,
+				"original_doc_id": docID,
+				"kb_id":           kb.ID,
+				"restored_name":   filepath.Base(finalRelative),
+				"relative_path":   finalRelative,
+				"version":         restoredRow.Version,
+				"delete_epoch":    restoredRow.DeleteEpoch,
+				"graph_restored":  false,
+				"note":            "仅恢复文档文件，图谱需重新构建",
+				"verification":    verification,
+			})
+			return
+		}
+
+		// Legacy non-lifecycle fallback for fakeAdminDocumentStore unit fixtures.
+		kbRoot, rootErr := ensureKBDocumentRoot(cfg, kb)
+		if rootErr != nil {
+			writeScopeError(w, rootErr)
+			return
+		}
+		finalRelative, createdTargetPath, matErr := materializeExclusiveDocumentFile(kbRoot, trashPath, relativePath, size, shaHex, ".restore-")
+		if matErr != nil {
+			logger.Error("legacy restore materialization failed", "doc_id", docID, "error", matErr.Error())
+			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
+			return
+		}
+
 		if err := docStore.DeleteDocumentRow(r.Context(), docID, kb.ID); err != nil &&
 			!errors.Is(err, adminstore.ErrDocumentNotFound) {
+			if createdTargetPath != "" {
+				_ = os.Remove(createdTargetPath)
+			}
 			logger.Error("clear stale registry row before restore failed", "doc_id", docID, "error", err.Error())
 			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
 			return
@@ -1021,13 +1603,13 @@ func buildNativeDocumentRestoreHandler(
 		if mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(finalRelative))); strings.TrimSpace(mimeType) != "" {
 			mimeTypePtr = &mimeType
 		}
-		operatorID := optionalIntHeader(r, "x-auth-user-id")
+		operatorID := resolveDocumentOperatorID(r, "kb:write")
 		if _, err := docStore.InsertDocument(r.Context(), adminstore.DocumentInsertRequest{
 			DocID:        docID,
 			KBID:         kb.ID,
 			TenantID:     kb.TenantID,
 			ProjectID:    kb.ProjectID,
-			Name:         finalRelative,
+			Name:         filepath.Base(finalRelative),
 			RelativePath: finalRelative,
 			SourceType:   adminstore.DocumentSourceTypeUpload,
 			MimeType:     mimeTypePtr,
@@ -1038,24 +1620,15 @@ func buildNativeDocumentRestoreHandler(
 			CreatedBy:    operatorID,
 			UpdatedBy:    operatorID,
 		}); err != nil {
+			if createdTargetPath != "" {
+				_ = os.Remove(createdTargetPath)
+			}
 			logger.Error("reinsert document registry row failed", "doc_id", docID, "error", err.Error())
 			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
 			return
 		}
 
-		if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-			_ = docStore.DeleteDocumentRow(r.Context(), docID, kb.ID)
-			logger.Error("ensure restore target dir failed", "doc_id", docID, "error", err.Error())
-			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
-			return
-		}
-		if err := os.Rename(trashPath, targetPath); err != nil {
-			// 回滚注册表行，保留回收站 meta 与文件，恢复操作可重试。
-			_ = docStore.DeleteDocumentRow(r.Context(), docID, kb.ID)
-			logger.Error("restore document move failed", "doc_id", docID, "error", err.Error())
-			WriteJSON(w, http.StatusInternalServerError, "恢复文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
-			return
-		}
+		_ = os.Remove(trashPath)
 		_ = os.Remove(record.MetaPath)
 
 		var verification map[string]interface{}
@@ -1079,7 +1652,7 @@ func buildNativeDocumentRestoreHandler(
 			"doc_id":          docID,
 			"original_doc_id": docID,
 			"kb_id":           kb.ID,
-			"restored_name":   finalRelative,
+			"restored_name":   filepath.Base(finalRelative),
 			"relative_path":   finalRelative,
 			"graph_restored":  false,
 			"note":            "仅恢复文档文件，图谱需重新构建",
@@ -1088,8 +1661,6 @@ func buildNativeDocumentRestoreHandler(
 	})
 }
 
-// listDeletedDocumentItems 列出回收站条目；kbID 非空时按 meta.kb_id 过滤。
-// 响应不包含 original_path/trash_path（绝对路径泄露修复）。
 func listDeletedDocumentItems(logger *slog.Logger, cfg config.Config, kbID string) ([]map[string]interface{}, error) {
 	trashDir, err := ensureTrashDir(cfg)
 	if err != nil {
@@ -1138,7 +1709,7 @@ func listDeletedDocumentItems(logger *slog.Logger, cfg config.Config, kbID strin
 			remainingMS = remaining
 		}
 
-		items = append(items, map[string]interface{}{
+		entry := map[string]interface{}{
 			"doc_id":        meta.DocID,
 			"kb_id":         meta.KBID,
 			"name":          firstNonEmpty(meta.Name, filepath.Base(meta.TrashPath)),
@@ -1150,7 +1721,11 @@ func listDeletedDocumentItems(logger *slog.Logger, cfg config.Config, kbID strin
 			"remaining_ms":  remainingMS,
 			"purge_graph":   deletedMetaPurgeGraph(meta),
 			"operator":      meta.Operator,
-		})
+		}
+		if meta.DeleteEpoch > 0 {
+			entry["delete_epoch"] = meta.DeleteEpoch
+		}
+		items = append(items, entry)
 	}
 
 	sort.Slice(items, func(i, j int) bool {
@@ -1261,6 +1836,9 @@ func deletedMetaResponseMap(meta *deletedDocumentMeta) map[string]interface{} {
 		"purge_graph":   deletedMetaPurgeGraph(meta),
 		"operator":      meta.Operator,
 	}
+	if meta.DeleteEpoch > 0 {
+		item["delete_epoch"] = meta.DeleteEpoch
+	}
 	if strings.TrimSpace(meta.SHA256) != "" {
 		item["sha256"] = meta.SHA256
 	}
@@ -1291,7 +1869,6 @@ func parseBoolQuery(r *http.Request, key string, fallback bool) bool {
 	return parsed
 }
 
-// registryDocumentTotal 返回 KB 的注册表行总数（验证计数使用）。
 func registryDocumentTotal(r *http.Request, docStore adminDocumentStore, kbID string) (int, error) {
 	result, err := docStore.ListDocumentsByKB(r.Context(), adminstore.DocumentListQuery{KBID: kbID, Page: 1, PageSize: 1})
 	if err != nil {
@@ -1300,7 +1877,6 @@ func registryDocumentTotal(r *http.Request, docStore adminDocumentStore, kbID st
 	return result.Total, nil
 }
 
-// listAllRegistryRows 分页拉取 KB 的全部注册表行（clear 使用）。
 func listAllRegistryRows(r *http.Request, docStore adminDocumentStore, kbID string) ([]adminstore.DocumentRegistryItem, error) {
 	rows := make([]adminstore.DocumentRegistryItem, 0)
 	page := 1
@@ -1313,7 +1889,11 @@ func listAllRegistryRows(r *http.Request, docStore adminDocumentStore, kbID stri
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, result.Items...)
+		for _, item := range result.Items {
+			if !isDocumentRowTombstoned(item) {
+				rows = append(rows, item)
+			}
+		}
 		if len(result.Items) == 0 || len(rows) >= result.Total {
 			break
 		}
@@ -1358,7 +1938,6 @@ func findDeletedDocumentRecordByID(logger *slog.Logger, cfg config.Config, docID
 	return nil, nil
 }
 
-// softDeleteDocumentFile 将文档移入回收站并写 meta（含 kb 隔离字段），失败时回滚移动。
 func softDeleteDocumentFile(cfg config.Config, input documentTrashInput) (deletedDocumentMeta, error) {
 	info, err := os.Stat(input.FilePath)
 	if err != nil {
@@ -1390,6 +1969,7 @@ func softDeleteDocumentFile(cfg config.Config, input documentTrashInput) (delete
 		ProjectID:    input.ProjectID,
 		RelativePath: input.RelativePath,
 		SHA256:       input.SHA256,
+		DeleteEpoch:  input.DeleteEpoch,
 		Name:         firstNonEmpty(input.Name, filepath.Base(input.FilePath)),
 		Ext:          suffix,
 		Size:         info.Size(),
@@ -1426,7 +2006,6 @@ func softDeleteRetentionDays() int {
 	return value
 }
 
-// hashFileContents 计算文件 SHA-256 与大小（恢复时重建注册表行使用）。
 func hashFileContents(path string) (string, int64, error) {
 	file, err := os.Open(path)
 	if err != nil {

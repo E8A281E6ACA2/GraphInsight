@@ -76,6 +76,9 @@ type KBCreateRequest struct {
 	ParserProfile    map[string]interface{}
 	RetrievalProfile map[string]interface{}
 	CreatedBy        *int
+	TraceID          *string
+	IPAddress        *string
+	UserAgent        *string
 }
 
 // KBUpdateRequest 部分更新：nil 字段保持不变。
@@ -89,17 +92,26 @@ type KBUpdateRequest struct {
 	RetrievalProfile *map[string]interface{}
 	Status           *string
 	UpdatedBy        *int
+	TraceID          *string
+	IPAddress        *string
+	UserAgent        *string
 }
 
 type KBArchiveRequest struct {
 	KBID      string
 	UpdatedBy *int
+	TraceID   *string
+	IPAddress *string
+	UserAgent *string
 }
 
 // KBDeleteRequest 仅做状态软转换（status='deleting'），不做任何数据删除（M2 边界）。
 type KBDeleteRequest struct {
 	KBID      string
 	UpdatedBy *int
+	TraceID   *string
+	IPAddress *string
+	UserAgent *string
 }
 
 // ListKnowledgeBases 分页列出父作用域内的知识库。禁止无父作用域的全量返回。
@@ -274,6 +286,9 @@ func (c *Client) CreateKnowledgeBase(ctx context.Context, req KBCreateRequest) (
 	if c == nil || c.db == nil {
 		return KnowledgeBaseItem{}, errors.New("admin store is not initialized")
 	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return KnowledgeBaseItem{}, err
+	}
 	if err := validateKBCreateRequest(req); err != nil {
 		return KnowledgeBaseItem{}, err
 	}
@@ -344,6 +359,13 @@ func (c *Client) CreateKnowledgeBase(ctx context.Context, req KBCreateRequest) (
 	if err != nil {
 		return KnowledgeBaseItem{}, mapKnowledgeBaseConstraintError("insert knowledge base failed", err)
 	}
+	if err := c.insertKBAuditTx(ctx, tx, fmt.Sprintf("kb_create:%s", item.ID), "kb_created", item, req.CreatedBy, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
+		"name":           item.Name,
+		"status":         item.Status,
+		"storage_prefix": item.StoragePrefix,
+	}); err != nil {
+		return KnowledgeBaseItem{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("commit knowledge base create transaction failed: %w", err)
 	}
@@ -355,6 +377,9 @@ func (c *Client) CreateKnowledgeBase(ctx context.Context, req KBCreateRequest) (
 func (c *Client) UpdateKnowledgeBase(ctx context.Context, req KBUpdateRequest) (KnowledgeBaseItem, error) {
 	if c == nil || c.db == nil {
 		return KnowledgeBaseItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return KnowledgeBaseItem{}, err
 	}
 	if err := validateKBUpdateRequest(req); err != nil {
 		return KnowledgeBaseItem{}, err
@@ -449,6 +474,12 @@ func (c *Client) UpdateKnowledgeBase(ctx context.Context, req KBUpdateRequest) (
 	if err != nil {
 		return KnowledgeBaseItem{}, mapKnowledgeBaseConstraintError("update knowledge base failed", err)
 	}
+	if err := c.insertKBAuditTx(ctx, tx, fmt.Sprintf("kb_update:%s:%s", item.ID, randomAuditHex16()), "kb_updated", item, req.UpdatedBy, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
+		"previous_status": current.Status,
+		"status":          item.Status,
+	}); err != nil {
+		return KnowledgeBaseItem{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("commit knowledge base update transaction failed: %w", err)
 	}
@@ -459,6 +490,9 @@ func (c *Client) UpdateKnowledgeBase(ctx context.Context, req KBUpdateRequest) (
 func (c *Client) ArchiveKnowledgeBase(ctx context.Context, req KBArchiveRequest) (KnowledgeBaseItem, error) {
 	if c == nil || c.db == nil {
 		return KnowledgeBaseItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return KnowledgeBaseItem{}, err
 	}
 	if strings.TrimSpace(req.KBID) == "" {
 		return KnowledgeBaseItem{}, ErrKBNotFound
@@ -478,6 +512,12 @@ func (c *Client) ArchiveKnowledgeBase(ctx context.Context, req KBArchiveRequest)
 	}
 	if current.Status == KBStatusDeleting {
 		return KnowledgeBaseItem{}, ErrKBInvalidState
+	}
+	if current.Status == KBStatusArchived {
+		if err := tx.Commit(); err != nil {
+			return KnowledgeBaseItem{}, fmt.Errorf("commit knowledge base archive transaction failed: %w", err)
+		}
+		return current, nil
 	}
 	row := tx.QueryRowContext(ctx, `
 		UPDATE knowledge_bases
@@ -509,6 +549,11 @@ func (c *Client) ArchiveKnowledgeBase(ctx context.Context, req KBArchiveRequest)
 	if err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("archive knowledge base failed: %w", err)
 	}
+	if err := c.insertKBAuditTx(ctx, tx, fmt.Sprintf("kb_archive:%s:%s", item.ID, randomAuditHex16()), "kb_archived", item, req.UpdatedBy, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
+		"status": item.Status,
+	}); err != nil {
+		return KnowledgeBaseItem{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("commit knowledge base archive transaction failed: %w", err)
 	}
@@ -520,6 +565,9 @@ func (c *Client) ArchiveKnowledgeBase(ctx context.Context, req KBArchiveRequest)
 func (c *Client) DeleteKnowledgeBase(ctx context.Context, req KBDeleteRequest) (KnowledgeBaseItem, error) {
 	if c == nil || c.db == nil {
 		return KnowledgeBaseItem{}, errors.New("admin store is not initialized")
+	}
+	if err := c.checkOpsWriteAllowed(ctx); err != nil {
+		return KnowledgeBaseItem{}, err
 	}
 	if strings.TrimSpace(req.KBID) == "" {
 		return KnowledgeBaseItem{}, ErrKBNotFound
@@ -571,6 +619,12 @@ func (c *Client) DeleteKnowledgeBase(ctx context.Context, req KBDeleteRequest) (
 	item, err := scanKnowledgeBaseItem(row)
 	if err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("mark knowledge base deleting failed: %w", err)
+	}
+	if err := c.insertKBAuditTx(ctx, tx, fmt.Sprintf("kb_delete:%s:%s", item.ID, randomAuditHex16()), "kb_deleted", item, req.UpdatedBy, req.TraceID, req.IPAddress, req.UserAgent, map[string]interface{}{
+		"soft_delete": true,
+		"status":      item.Status,
+	}); err != nil {
+		return KnowledgeBaseItem{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return KnowledgeBaseItem{}, fmt.Errorf("commit knowledge base delete transaction failed: %w", err)
@@ -778,4 +832,45 @@ func mapKnowledgeBaseConstraintError(message string, err error) error {
 		return ErrKBDuplicateName
 	}
 	return fmt.Errorf("%s: %w", message, err)
+}
+
+func (c *Client) SupportsSameTXKBAudit() bool {
+	return true
+}
+
+func (c *Client) insertKBAuditTx(ctx context.Context, tx *sql.Tx, eventID string, action string, kb KnowledgeBaseItem, operatorID *int, traceID *string, ipAddress *string, userAgent *string, details map[string]interface{}) error {
+	cleanDetails := c.Redactor().RedactValue(details, "")
+	encodedDetails, err := json.Marshal(cleanDetails)
+	if err != nil {
+		return fmt.Errorf("encode knowledge base audit details failed: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO admin_logs (
+			user_id, operator_id, tenant_id, project_id, kb_id, trace_id,
+			action, resource, resource_id, details, ip_address, user_agent, status
+		)
+		VALUES ($1, $1, $2, $3, $4, $5, $6, 'knowledge_base', $7, $8, $9, $10, 'success')
+	`, operatorID, kb.TenantID, kb.ProjectID, kb.ID, traceID, action, kb.ID, string(encodedDetails), ipAddress, userAgent); err != nil {
+		return fmt.Errorf("insert knowledge base audit log failed: %w", err)
+	}
+	kbID := kb.ID
+	tenantID := kb.TenantID
+	projectID := kb.ProjectID
+	_, err = c.RecordAuditEventTx(ctx, tx, AuditEventRequest{
+		EventID:      eventID,
+		TraceID:      traceID,
+		ActorID:      operatorID,
+		ScopeType:    "kb",
+		TenantID:     &tenantID,
+		ProjectID:    &projectID,
+		KBID:         &kbID,
+		Action:       action,
+		Resource:     "knowledge_base",
+		ResourceID:   &kbID,
+		Outcome:      "success",
+		SourcePlane:  "go_control",
+		DeliveryMode: "same_tx",
+		Details:      details,
+	})
+	return err
 }

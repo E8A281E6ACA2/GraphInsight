@@ -1,10 +1,19 @@
 """Helpers for Python internal entrypoints reached from the Go gateway."""
 from __future__ import annotations
 
+import hmac
 from typing import Any, Dict, Optional
 
 from fastapi import Request, status
 
+from api.internal_delegation import (
+    DelegationVerificationError,
+    VerifiedDelegation,
+    compute_scope_hash,
+    delegation_error_response,
+    load_internal_auth_config,
+    require_signed_internal_request,
+)
 from core import error_response
 
 
@@ -22,7 +31,26 @@ def is_go_control_plane_request(request: Request) -> bool:
     return request.headers.get(GO_CONTROL_HEADER) == GO_HEADER_VALUE
 
 
-def require_go_capability_request(request: Request):
+def require_go_capability_request(
+    request: Request,
+    *,
+    allowed_planes_perms: Optional[Dict[str, str]] = None,
+    expected_scope_hash: Optional[str] = None,
+    check_system_governance: bool = False,
+):
+    cfg = load_internal_auth_config()
+    if cfg.enforce:
+        try:
+            require_signed_internal_request(
+                request,
+                allowed_planes_perms=allowed_planes_perms if allowed_planes_perms is not None else {},
+                expected_scope_hash=expected_scope_hash if expected_scope_hash is not None else None,
+                check_system_governance=check_system_governance,
+            )
+        except DelegationVerificationError as exc:
+            return delegation_error_response(exc)
+        return None
+
     if not is_go_orchestrator_request(request):
         return error_response(
             message="禁止访问",
@@ -37,6 +65,60 @@ def require_go_capability_request(request: Request):
         code=status.HTTP_400_BAD_REQUEST,
         error_code="MISSING_TRACE_ID",
     )
+
+
+def require_go_control_plane_request(
+    request: Request,
+    *,
+    allowed_planes_perms: Optional[Dict[str, str]] = None,
+    expected_scope_hash: Optional[str] = None,
+    check_system_governance: bool = False,
+):
+    cfg = load_internal_auth_config()
+    if cfg.enforce:
+        try:
+            require_signed_internal_request(
+                request,
+                allowed_planes_perms=allowed_planes_perms if allowed_planes_perms is not None else {},
+                expected_scope_hash=expected_scope_hash if expected_scope_hash is not None else None,
+                check_system_governance=check_system_governance,
+            )
+        except DelegationVerificationError as exc:
+            return delegation_error_response(exc)
+        return None
+
+    if not is_go_control_plane_request(request):
+        return error_response(
+            message="禁止访问",
+            code=status.HTTP_403_FORBIDDEN,
+            error_code="FORBIDDEN",
+        )
+    return None
+
+
+def verify_delegation_scope_binding(request: Request, scope) -> None:
+    """Bind verified token scope_hash to resolved SearchTarget after require_go_* succeeds."""
+    cfg = load_internal_auth_config()
+    if not cfg.enforce:
+        return
+    delegation: Optional[VerifiedDelegation] = getattr(request.state, "delegation", None)
+    if delegation is None:
+        raise DelegationVerificationError(
+            "缺少内部认证上下文",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            error_code="MISSING_INTERNAL_TOKEN",
+        )
+    expected_hash = compute_scope_hash(
+        getattr(scope, "tenant_id", ""),
+        getattr(scope, "project_id", ""),
+        getattr(scope, "kb_ids", ()),
+    )
+    if not hmac.compare_digest(delegation.scope_hash, expected_hash):
+        raise DelegationVerificationError(
+            "内部认证令牌作用域与请求不一致",
+            status_code=status.HTTP_403_FORBIDDEN,
+            error_code="KB_CROSS_SCOPE",
+        )
 
 
 def header_scope_map(request: Request) -> Dict[str, Any]:
@@ -77,12 +159,7 @@ def body_scope_map(payload: Any) -> Dict[str, Any]:
 
 
 def resolve_request_scope(request: Request, payload: Any = None):
-    """内部入口的严格作用域解析（契约 §2.4/§3.2，纵深防御层）。
-
-    header / query / body 三个来源统一交给 scope_contract.resolve_search_target：
-    缺少 kb 作用域 → KB_SCOPE_REQUIRED；多来源不一致 → KB_CROSS_SCOPE。
-    Go 侧已做授权，但 Python 数据面不把“来自 Go”当作授权证明。
-    """
+    """内部入口的严格作用域解析（契约 §2.4/§3.2，纵深防御层）。"""
     from services.scope_contract import resolve_search_target
 
     return resolve_search_target(
@@ -93,6 +170,13 @@ def resolve_request_scope(request: Request, payload: Any = None):
 
 
 def operator_id_from_headers(request: Request) -> Optional[int]:
+    delegation: Optional[VerifiedDelegation] = getattr(getattr(request, "state", None), "delegation", None)
+    if delegation is not None:
+        if delegation.plane == "user" and isinstance(delegation.uid, int) and delegation.uid > 0:
+            return int(delegation.uid)
+        return None
+    if load_internal_auth_config().enforce:
+        return None
     raw = (request.headers.get("x-auth-user-id") or "").strip()
     if not raw:
         return None

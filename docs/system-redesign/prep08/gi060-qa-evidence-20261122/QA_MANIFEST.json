@@ -1,0 +1,82 @@
+{
+  "stage": "Stage 10 (GI-WO-060.01..06)",
+  "generated_at_utc": "2026-11-22T19:28:06.650077+00:00",
+  "entry_count": 15,
+  "entries": [
+    {
+      "path": "integrity-verification.json",
+      "bytes": 10567,
+      "sha256": "e9af3e0da046a5ebae338b16dd215000f9b9bff0079ee8e79dae4b1976aefc2e"
+    },
+    {
+      "path": "qa-cleanup-proof.json",
+      "bytes": 395,
+      "sha256": "334d119c5e645cde46bb8ee48e97920dd9c0e7d2f107bdb5dc029b6bac7ba48d"
+    },
+    {
+      "path": "qa-frontend-offline-and-tsc.log",
+      "bytes": 5961,
+      "sha256": "f86dda14bdd747f48b6387b624e8a53452cb985895449974f15e9c957de2930b"
+    },
+    {
+      "path": "qa-go-gateway.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "qa-go-gateway.stdout",
+      "bytes": 6614,
+      "sha256": "dd79c9f3430293bca7e87db1a00eb925d272364d3b36b6695e86cdb36500246e"
+    },
+    {
+      "path": "qa-go-test-race-offline.log",
+      "bytes": 198203,
+      "sha256": "acbd1f73726c71d2334fedd875ae0c1959c5e53051cf7d61faedda87875734d7"
+    },
+    {
+      "path": "qa-host-preflight.json",
+      "bytes": 190,
+      "sha256": "1f004e42ecb77686773b6475329358a36ec9e6f901b0e213acb2f3c1084c654a"
+    },
+    {
+      "path": "qa-l2-real-pg-all9.log",
+      "bytes": 3873,
+      "sha256": "3c3132781797b043c0942ac966d8de197217d0ec12856b84103fc2d953edfaa7"
+    },
+    {
+      "path": "qa-live-generations-probes.json",
+      "bytes": 1864,
+      "sha256": "613def61d3d17bf24d545e2a53cb8454e71c01d6240795450da9fd3b85ba5bed"
+    },
+    {
+      "path": "qa-main-head-migration-cleanup-direct.log",
+      "bytes": 1506,
+      "sha256": "8985f244f270e7f2024848360e254c7af79d8c9b53698546e39d660ffb162ff8"
+    },
+    {
+      "path": "qa-pg16-migrations-and-constraints.log",
+      "bytes": 21119,
+      "sha256": "365f843e42a20d3b14e3daefc5f757307f100b56db1a6154d50a82145d267f0d"
+    },
+    {
+      "path": "qa-python-offline-units-and-smoke.log",
+      "bytes": 31951,
+      "sha256": "10f38701c693cd4572ff23e5638c77b9f3616b578e9d659a5c4275caf1e18380"
+    },
+    {
+      "path": "qa-python-stage10-ast-selfcheck.log",
+      "bytes": 92,
+      "sha256": "4ef51c6dff3214e78e740508229ef37ff8b8493a4a01fa78474a82104f4ea7ed"
+    },
+    {
+      "path": "qa-python-unified-boundary-guards.log",
+      "bytes": 76532,
+      "sha256": "b7671f97cdfecf7fb9d0bd7ad65f6b53d22062b51a49a3602781c92a64c52cd5"
+    },
+    {
+      "path": "run_qa10_live_probes.py",
+      "bytes": 40979,
+      "sha256": "19b4facb3405dedb85b3f7210f3f9245e8eda775d49009a0fc1303084ab0dada"
+    }
+  ]
+}

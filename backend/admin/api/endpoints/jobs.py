@@ -11,7 +11,8 @@ import threading
 from fastapi import APIRouter, Request, status
 
 from ...services import job_service
-from api.internal_access import is_go_control_plane_request
+from api.internal_access import require_go_control_plane_request
+from api.internal_delegation import compute_scope_hash
 from core import (
     error_response,
     success_response,
@@ -25,12 +26,13 @@ internal_router = APIRouter(prefix="/internal/jobs", tags=["任务中心"])
 
 async def _wake_job_worker(request: Request):
     try:
-        if not is_go_control_plane_request(request):
-            return error_response(
-                message="禁止访问",
-                code=status.HTTP_403_FORBIDDEN,
-                error_code="FORBIDDEN",
-            )
+        denied = require_go_control_plane_request(
+            request,
+            allowed_planes_perms={"system": "system:jobs:wake"},
+            expected_scope_hash=compute_scope_hash("", "", ()),
+        )
+        if denied is not None:
+            return denied
 
         threading.Thread(
             target=job_service.wake_worker,

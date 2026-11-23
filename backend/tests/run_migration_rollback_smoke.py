@@ -28,6 +28,14 @@ CASES: tuple[SmokeCase, ...] = (
     SmokeCase("migrate_rbac_core", "check_migrate_rbac_core_rollback_unit.py", 120),
     SmokeCase("migrate_jobs_table", "check_migrate_jobs_table_rollback_unit.py", 120),
     SmokeCase("migrate_qa_traces_table", "check_migrate_qa_traces_table_rollback_unit.py", 120),
+    SmokeCase("migrate_add_auth_version", "check_migrate_add_auth_version_rollback_unit.py", 120),
+    SmokeCase("migrate_add_job_auth_version", "check_migrate_add_job_auth_version_rollback_unit.py", 120),
+    SmokeCase("migrate_document_upload_staging", "check_migrate_document_upload_staging_rollback_unit.py", 120),
+    SmokeCase("migrate_job_fencing_epoch", "check_migrate_job_fencing_epoch_rollback_unit.py", 120),
+    SmokeCase("migrate_publication_and_gc", "check_migrate_publication_and_gc_rollback_unit.py", 120),
+    SmokeCase("migrate_generations_and_streams", "check_migrate_generations_and_streams_rollback_unit.py", 120),
+    SmokeCase("migrate_audit_event_ledger", "check_migrate_audit_event_ledger_rollback_unit.py", 120),
+    SmokeCase("migrate_ops_control_plane", "check_migrate_ops_control_plane_rollback_unit.py", 120),
 )
 
 
