@@ -1,0 +1,205 @@
+{
+  "stage": "Stage 15",
+  "work_orders": [
+    "GI-WO-110.05"
+  ],
+  "baseline_commit": "b4e8ea244d6b1992fefd49e5571d1dbd73d81f9b",
+  "worktree": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage15-audit-ops",
+  "generated_at_utc": "2026-11-23T22:21:10Z",
+  "governing_contract": {
+    "path": "docs/system-redesign/prep08/GI_WO_110_05_STAGE15_CONTRACT_20261124.md",
+    "sha256": "6654818cf793013d527c8cd531bbfe7a4b30e4297b7f6765c30e5ca90d0e0d73"
+  },
+  "governing_contract_review": {
+    "path": "docs/system-redesign/prep08/GI_WO_110_05_STAGE15_CONTRACT_REVIEW_20261124.md",
+    "sha256": "fcca7c800b4e578ae2e035430294ee0f22a65ec3fd0ab1e6eae041381b0e19b0"
+  },
+  "verification_summary": {
+    "python_migration_rollback_smoke": "18/18 PASS",
+    "python_unified_boundary_guards": "30/30 PASS",
+    "python_internal_route_inventory": "7/7 PASS",
+    "frontend_offline_tests": "33/33 PASS (node --test tests/*.test.cjs)",
+    "frontend_tsc_noemit": "0 errors",
+    "frontend_vite_build": "PASS",
+    "go_offline_race": "PASS (all packages)",
+    "go_real_pg16_l2_race": "12/12 PASS (SKIP=0, FAIL=0)",
+    "pg16_container_cleanup": "0 leftover containers, 0 listeners on 55441",
+    "frozen_files_zero_drift": true
+  },
+  "frozen_files_sha256": {
+    "go-backend/internal/adminstore/config_offline_reader.go": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+    "go-backend/internal/adminstore/config_authz_facts.go": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+    "go-backend/internal/adminstore/retrieval_mode_cas.go": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+    "go-backend/internal/httpserver/retrieval_mode_input.go": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+    "go-backend/internal/adminstore/client_test.go": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+    "frontend/tests/identity-client-offline.test.cjs": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+    "go-backend/internal/httpserver/admin_identity_contract_test.go": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+    "go-backend/internal/adminstore/configs.go": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+    "go-backend/internal/adminstore/rbac_seed.go": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+    "frontend/src/services/generationSession.ts": "ecc5685ef150340a8138f17bd872285667aad56a39ee1b32c087f7c74a2710c9",
+    "frontend/src/services/docQa.ts": "8eeed51db41c14a631859d7b9939ed8ba369995ebe61c8ab88a1b6b2800c1209",
+    "go-backend/internal/httpserver/admin_audit_native.go": "af7a95a41316ad7c9b989351af729901103abb80caf3bea3f0891fd48847edbd",
+    "go-backend/internal/adminstore/audit_ledger.go": "f65ff8f33d7d1e93cc7e5c56189f4fcf283fc99b0072a49113e6c523243ff5ba"
+  },
+  "changed_files": [
+    {
+      "path": "frontend/src/App.tsx",
+      "status": "M",
+      "size_bytes": 10334,
+      "sha256": "b2503f0711f4fc9c7d017cfcabe20657d7b669998d5fdad08c08cd9593c72e01"
+    },
+    {
+      "path": "frontend/src/components/Admin/AdminLayout.tsx",
+      "status": "M",
+      "size_bytes": 12195,
+      "sha256": "8bb333f57ab0d4920d4e4ac9a5ba8f93be6ad00a200d3d11c380e8a2042799ef"
+    },
+    {
+      "path": "frontend/src/components/Layout/commandPaletteUtils.ts",
+      "status": "M",
+      "size_bytes": 6697,
+      "sha256": "891e508a5c720bbc3ea987c08b3bad1e42d88e709c4b1b165576d2450c78f3ca"
+    },
+    {
+      "path": "frontend/src/i18n/dictionaries.ts",
+      "status": "M",
+      "size_bytes": 27030,
+      "sha256": "3221271a3761f8f25c96cef81c68047b40ae1ead246ec2d59e370ee6e6182d65"
+    },
+    {
+      "path": "frontend/src/pages/Admin/LogsPage.tsx",
+      "status": "M",
+      "size_bytes": 13315,
+      "sha256": "44e664558d0e55c0773b0c481cdb282c08444ad5426c146f4eba135bd17aed07"
+    },
+    {
+      "path": "frontend/src/pages/Admin/MonitorPage.tsx",
+      "status": "M",
+      "size_bytes": 25902,
+      "sha256": "ff614578a2d2724d155d8050e820e392b46bddf9bfbeaeaf6268f24b1d72b282"
+    },
+    {
+      "path": "go-backend/internal/adminstore/ops_lifecycle.go",
+      "status": "M",
+      "size_bytes": 13103,
+      "sha256": "54e6ccf48d654ae8554ff9ab00c715b72553eca2ceaa876a37004eb38c24b697"
+    },
+    {
+      "path": "go-backend/internal/adminstore/ops_lifecycle_test.go",
+      "status": "M",
+      "size_bytes": 7694,
+      "sha256": "0acdb9be3b6bf13654f226b089d7cf6a5f2b10e9e421093a9086bd72348774d2"
+    },
+    {
+      "path": "go-backend/internal/httpserver/handlers.go",
+      "status": "M",
+      "size_bytes": 91087,
+      "sha256": "d6e3a904e8eee9a448c8663704e616dac4d5d7d0d84770a95ec79ac512253c75"
+    },
+    {
+      "path": "frontend/src/pages/Admin/AuditLedgerPage.tsx",
+      "status": "??",
+      "size_bytes": 16465,
+      "sha256": "6575f12a7995d46d5c9b60edbdcfd13f95fc3dfef6ab7a0c118a014ac3d62924"
+    },
+    {
+      "path": "frontend/src/pages/Admin/OpsControlPage.tsx",
+      "status": "??",
+      "size_bytes": 10760,
+      "sha256": "4af8a72b87a91df242f52bccfde2313149cf0fa28b96d7c04cca2bc3d2204431"
+    },
+    {
+      "path": "frontend/src/services/auditOpsService.ts",
+      "status": "??",
+      "size_bytes": 2979,
+      "sha256": "53c05772c3d29b6bb1d33e717ca5c63ceb98c71f913e31037ff286f07bb525c6"
+    },
+    {
+      "path": "frontend/src/services/auditOpsUtils.ts",
+      "status": "??",
+      "size_bytes": 4355,
+      "sha256": "f1cf231d5de7a27ef44103098f51e955c1a49e5ac173b4dda0b288958808d943"
+    },
+    {
+      "path": "frontend/tests/stage15-audit-ops-offline.test.cjs",
+      "status": "??",
+      "size_bytes": 6283,
+      "sha256": "a3fc4f48d97e9e1b461bc6b61e18147aefe4107ec8f5b7ed4157a363bdf005fc"
+    },
+    {
+      "path": "go-backend/internal/httpserver/ops_control_l2_realpg_test.go",
+      "status": "??",
+      "size_bytes": 7504,
+      "sha256": "c4fba7e96d4e06a4cab183dab39635405e731a889956fac11a0d3b99bc56facb"
+    },
+    {
+      "path": "go-backend/internal/httpserver/ops_control_native.go",
+      "status": "??",
+      "size_bytes": 13688,
+      "sha256": "690b146ed538f2d4e0ee078d9a962724c3516991b77faf022ab43a5b655717a7"
+    },
+    {
+      "path": "go-backend/internal/httpserver/ops_control_native_test.go",
+      "status": "??",
+      "size_bytes": 9297,
+      "sha256": "96e25fdc9bc557a54ef22451d9ebddcd0ee82c86965a290737a1f9f04c053170"
+    }
+  ],
+  "evidence_logs": [
+    {
+      "file": "01_python_migration_rollback_smoke.log",
+      "size_bytes": 3554,
+      "sha256": "8ee647484aa978cf538d8a86755b943df86527c870b7bb758c1862a3567c1ba9"
+    },
+    {
+      "file": "02_python_unified_boundary_guards.log",
+      "size_bytes": 74446,
+      "sha256": "f16f2e7b73aa019203ea7161fa635b19132d5a3c3f4d7b07e3a06d0494e4d205"
+    },
+    {
+      "file": "03_python_internal_route_inventory.log",
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    {
+      "file": "04_frontend_verify.log",
+      "size_bytes": 11839,
+      "sha256": "83c48f6027ffd31ed2ea3f271cbe50319ab4e170c88facc685632c653d754a5c"
+    },
+    {
+      "file": "05_frozen_files_check.log",
+      "size_bytes": 1492,
+      "sha256": "35280e1b4bf6d201798767c2567df00979740fda2ff47b9113807da5465f0d5b"
+    },
+    {
+      "file": "06_go_offline_race.log",
+      "size_bytes": 653,
+      "sha256": "b2443275c8f61cadbac6cb63dbd7cf783ff2f9c330da3e0626b77bcb978af7ca"
+    },
+    {
+      "file": "07_pg16_migrations.log",
+      "size_bytes": 16959,
+      "sha256": "f8e1fd93f5fb17f4faf2cffb68bfcab72c19864d26e07b10c11f778598e65642"
+    },
+    {
+      "file": "08_go_l2_realpg_race.log",
+      "size_bytes": 1723,
+      "sha256": "3d7fcea3e2e2e04efe3751190673ffdde6fd2db30c093f01c54bc6821c2f0e83"
+    },
+    {
+      "file": "09_pg16_cleanup.log",
+      "size_bytes": 40,
+      "sha256": "2a5a90733ad4b9d26c06f06d8c72572438eec529ddea9c90cbe1de5963d7aef7"
+    },
+    {
+      "file": "10_wt15_git_status.txt",
+      "size_bytes": 837,
+      "sha256": "c6eb66cdc62e6c0dde399460a815fb8c54af49a05db7f613bc6b968740fc239b"
+    },
+    {
+      "file": "11_wt15_diff_stat.txt",
+      "size_bytes": 641,
+      "sha256": "d615680f0163773d88e6af90d10717b4e39adce2c0f68652cd530426bb08f371"
+    }
+  ]
+}

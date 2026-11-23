@@ -1,0 +1,10 @@
+ frontend/src/App.tsx                               |   4 +
+ frontend/src/components/Admin/AdminLayout.tsx      |   3 +
+ .../src/components/Layout/commandPaletteUtils.ts   |  20 ++
+ frontend/src/i18n/dictionaries.ts                  | 106 ++++++++++
+ frontend/src/pages/Admin/LogsPage.tsx              |  11 +-
+ frontend/src/pages/Admin/MonitorPage.tsx           |   6 +
+ go-backend/internal/adminstore/ops_lifecycle.go    | 226 +++++++++++++++++++++
+ .../internal/adminstore/ops_lifecycle_test.go      | 195 ++++++++++++++++++
+ go-backend/internal/httpserver/handlers.go         |   6 +-
+ 9 files changed, 574 insertions(+), 3 deletions(-)

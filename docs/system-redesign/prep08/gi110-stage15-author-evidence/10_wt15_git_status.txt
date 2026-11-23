@@ -1,0 +1,18 @@
+ M frontend/src/App.tsx
+ M frontend/src/components/Admin/AdminLayout.tsx
+ M frontend/src/components/Layout/commandPaletteUtils.ts
+ M frontend/src/i18n/dictionaries.ts
+ M frontend/src/pages/Admin/LogsPage.tsx
+ M frontend/src/pages/Admin/MonitorPage.tsx
+ M go-backend/internal/adminstore/ops_lifecycle.go
+ M go-backend/internal/adminstore/ops_lifecycle_test.go
+ M go-backend/internal/httpserver/handlers.go
+?? backend/.venv
+?? frontend/src/pages/Admin/AuditLedgerPage.tsx
+?? frontend/src/pages/Admin/OpsControlPage.tsx
+?? frontend/src/services/auditOpsService.ts
+?? frontend/src/services/auditOpsUtils.ts
+?? frontend/tests/stage15-audit-ops-offline.test.cjs
+?? go-backend/internal/httpserver/ops_control_l2_realpg_test.go
+?? go-backend/internal/httpserver/ops_control_native.go
+?? go-backend/internal/httpserver/ops_control_native_test.go

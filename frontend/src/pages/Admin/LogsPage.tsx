@@ -27,7 +27,8 @@ import {
   DialogTitle,
   Stack,
 } from '@mui/material';
-import { FilterList, Download, DeleteSweep } from '@mui/icons-material';
+import { FilterList, Download, DeleteSweep, FactCheck } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { logApi } from '../../services/adminService';
 import type { LogItem } from '../../types/admin';
 import AdminLayout from '../../components/Admin/AdminLayout';
@@ -38,6 +39,7 @@ import { getErrorMessage } from '../../utils/errorMessage';
 type LogStatusFilter = 'success' | 'failed' | '';
 
 const LogsPage: React.FC = () => {
+  const navigate = useNavigate();
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -155,7 +157,12 @@ const LogsPage: React.FC = () => {
   };
 
   const actionBar = (
-    <AdminRefreshButton onClick={loadLogs} loading={loading} />
+    <Stack direction="row" spacing={1}>
+      <Button variant="outlined" size="small" startIcon={<FactCheck />} onClick={() => navigate('/admin/audit')}>
+        可信审计账本
+      </Button>
+      <AdminRefreshButton onClick={loadLogs} loading={loading} />
+    </Stack>
   );
 
   return (

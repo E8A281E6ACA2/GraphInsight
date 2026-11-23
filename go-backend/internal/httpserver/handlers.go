@@ -60,7 +60,8 @@ func isOpsWriteFreezeExemptPOSTPath(p string) bool {
 		"/api/v1/internal/delegation/verify",
 		"/api/v1/admin/auth/login",
 		"/api/v1/admin/auth/logout",
-		"/api/v1/admin/audit/events/replay":
+		"/api/v1/admin/audit/events/replay",
+		"/api/v1/admin/ops/write-freeze":
 		return true
 	default:
 		return false
@@ -920,6 +921,9 @@ func registerAdminControlPlaneRoutesWithContext(
 
 	mux.HandleFunc("/api/v1/admin/audit/events", buildAdminAuditEventsHandler(logger, guard, asAdminAuditLedgerStore(adminStore), asAdminKBStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/audit/events/", buildAdminAuditEventsHandler(logger, guard, asAdminAuditLedgerStore(adminStore), asAdminKBStore(adminStore)))
+
+	mux.HandleFunc("/api/v1/admin/ops/status", buildAdminOpsStatusHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asAdminOpsControlStore(adminStore), adminStore))
+	mux.HandleFunc("/api/v1/admin/ops/write-freeze", buildAdminOpsWriteFreezeHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asAdminOpsControlStore(adminStore), adminStore))
 
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())

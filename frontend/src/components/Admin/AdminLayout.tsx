@@ -33,6 +33,7 @@ import {
   Person,
   Search as SearchIcon,
   Settings,
+  Tune,
   Shield,
   WorkHistory,
 } from '@mui/icons-material';
@@ -196,6 +197,8 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
         items: [
           { label: t('nav.item.monitor'), icon: <MonitorHeart />, path: '/admin/monitor' },
           { label: t('nav.item.logs'), icon: <FactCheck />, path: '/admin/logs' },
+          { label: t('nav.item.audit'), icon: <Shield />, path: '/admin/audit' },
+          { label: t('nav.item.ops'), icon: <Tune />, path: '/admin/ops' },
           { label: t('nav.item.analytics'), icon: <Analytics />, path: '/admin/analytics' },
         ],
       },

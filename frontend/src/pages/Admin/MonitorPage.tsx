@@ -21,7 +21,9 @@ import {
   Memory,
   Storage,
   Speed,
+  Tune,
 } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { monitorApi } from '../../services/adminService';
 import type { AlertCheckResult, HealthStatus, SloSnapshot, SystemStats, PerformanceMetricsData, QAQualityMetrics } from '../../types/admin';
 import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
@@ -36,6 +38,7 @@ const API_WINDOW_SECONDS = 900;
 const JOB_WINDOW_MINUTES = 60;
 
 const MonitorPage: React.FC = () => {
+  const navigate = useNavigate();
   const pageVisible = usePageVisible();
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [stats, setStats] = useState<SystemStats | null>(null);
@@ -185,6 +188,9 @@ const MonitorPage: React.FC = () => {
 
   const actionBar = (
     <Stack direction="row" spacing={1}>
+      <Button variant="outlined" size="small" startIcon={<Tune />} onClick={() => navigate('/admin/ops')}>
+        运维写冻结控制
+      </Button>
       <AdminRefreshButton onClick={loadData} loading={loading} />
       <Button
         variant="contained"

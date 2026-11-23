@@ -1,0 +1,55 @@
+{
+  "stage": "Stage 15",
+  "role": "independent_qa",
+  "work_orders": [
+    "GI-WO-110.05"
+  ],
+  "created_at_utc": "2026-11-23T22:27:15Z",
+  "baseline_anchor": "b4e8ea244d6b1992fefd49e5571d1dbd73d81f9b",
+  "files": {
+    "qa_frontend_build.log": {
+      "size_bytes": 3620,
+      "sha256": "dbe1db071b02e8afdcf60662a17da5199e08abbb0561aaa0c9a64e971ce218f6"
+    },
+    "qa_frontend_node_tests.log": {
+      "size_bytes": 8219,
+      "sha256": "0f772ed0eed21920ae2feddbae135aa2255db6c833f60782c7c70f6c248ae576"
+    },
+    "qa_frontend_tsc.log": {
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "qa_frozen_files_drift.log": {
+      "size_bytes": 1018,
+      "sha256": "54298d19d90c1551419629749b5fd4f1a651a87fc8bae08ad1282a94e29af972"
+    },
+    "qa_go_race_offline.log": {
+      "size_bytes": 653,
+      "sha256": "ad133c3dff9734a3b8ea5746641060d2806689d3f49e994dc64fd0c86f3e923e"
+    },
+    "qa_post_cleanup_absence.log": {
+      "size_bytes": 240,
+      "sha256": "7006963ac5488c63bbaf6005b38728f19677bc789ff73d9e21663521c098aab3"
+    },
+    "qa_python_internal_routes.log": {
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    "qa_python_rollback_smoke.log": {
+      "size_bytes": 3554,
+      "sha256": "1d4944affd172e47be2a7d687f2b28fbe006a5719d0084dfc173062818b4cc38"
+    },
+    "qa_python_unified_guards.log": {
+      "size_bytes": 74446,
+      "sha256": "34e3bdc139556224cd5d098e6694f719462ab244ca477d5484e346170d58c66a"
+    },
+    "qa_worktree_diff_stat.log": {
+      "size_bytes": 641,
+      "sha256": "d615680f0163773d88e6af90d10717b4e39adce2c0f68652cd530426bb08f371"
+    },
+    "qa_worktree_git_status.log": {
+      "size_bytes": 837,
+      "sha256": "c6eb66cdc62e6c0dde399460a815fb8c54af49a05db7f613bc6b968740fc239b"
+    }
+  }
+}

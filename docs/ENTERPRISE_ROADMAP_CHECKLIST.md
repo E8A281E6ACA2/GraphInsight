@@ -701,3 +701,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI110_STAGE14_DELIVERY.md`（SHA-256: `8698f7839dcab8c574d3cf415b9eee7854a65cbf1e9576b076e3d5f70dbdad4f`）。
   - 独立 QA 验收：`GI110_STAGE14_INDEPENDENT_QA.md`（SHA-256: `af3d6131b73d2ed31ac9133c87bad5a3fc7ade2a531707e7958c2d7eba6690f9`，结论 `PASS_STAGE14_CHAT_AND_KB`）。
   - 独立非作者评审：`GI110_STAGE14_INDEPENDENT_REVIEW.md`（SHA-256: `da06ca47a228cc1e45d1eb2c56332ca13dc34130dd6479f0990755f6f8bc81b3`，结论 `ACCEPT_STAGE14_CHAT_AND_KB`）。
+
+## 阶段 15（Batch 1 收官: 企业级审计账本与运维写冻结控制管理台，2026-11-24）
+
+- [x] **`GI-WO-110.05` 企业审计账本与运维写冻结控制管理台（`/admin/audit` & `/admin/ops`）**：
+  - Go 控制面扩展 `ops_lifecycle.go`（`GetOpsProtocolStatus`、`SetOpsWriteFreezeWithAudit`）与 `ops_control_native.go`（`GET /api/v1/admin/ops/status`、`POST /api/v1/admin/ops/write-freeze`）。
+  - 在 `handlers.go` 的 `isOpsWriteFreezeExemptPOSTPath` 中豁免 `/api/v1/admin/ops/write-freeze`，并免除 `checkOpsWriteAllowed` 检查，确保全局写冻结开启后管理员依然可无死锁一键解冻恢复；严格按照 `401 -> 400 INVALID_SCOPE -> 403 PERMISSION_DENIED + 拒绝审计 -> 503` 全局鉴权规范执行，修改操作经 `same_tx` 脱敏写入 `audit_event_ledger`。
+  - 保持全部 13 项冻结文件（9 项 Stage 2–4 核心文件 + `generationSession.ts` + `docQa.ts` + `admin_audit_native.go` + `audit_ledger.go`）及 `backend/` 目录零变更，Python `7/7` 内部能力路由与 `18/18` 迁移回滚用例零破坏。
+  - 前端落地纯 TS 助手 `auditOpsUtils.ts`、未加域专用客户端 `auditOpsService.ts`（严禁注入 `X-KB-ID`）、审计账本控制台 `AuditLedgerPage.tsx`（多维检索 + Durable Spill 状态卡 + 全局重放按钮，作用域管理员优雅降级 `403`）、运维控制台 `OpsControlPage.tsx`（实时写冻结告警 + 需输入 `FREEZE`/`UNFREEZE` 二次确认弹窗）以及 `LogsPage` / `MonitorPage` / `CommandPalette` 交叉导航入口。
+- [x] **治理与多角色审计矩阵（Batch 1 全面收官）**：
+  - 契约冻结：`GI_WO_110_05_STAGE15_CONTRACT_20261124.md`（SHA-256: `6654818cf793013d527c8cd531bbfe7a4b30e4297b7f6765c30e5ca90d0e0d73`）。
+  - 契约评审：`GI_WO_110_05_STAGE15_CONTRACT_REVIEW_20261124.md`（SHA-256: `fcca7c800b4e578ae2e035430294ee0f22a65ec3fd0ab1e6eae041381b0e19b0`，结论 `ACCEPT_STAGE15_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI110_STAGE15_DELIVERY.md`（SHA-256: `fb9d58c53bc2b9fae60f9fda804b1d40cf7c84293d7e2d16da89efece985c0d7`）。
+  - 独立 QA 验收：`GI110_STAGE15_INDEPENDENT_QA.md`（SHA-256: `3c175f19015cac137b60595bd9d9ab7a4f90af5d6113a7e40a1a2e7c9d295133`，结论 `PASS_STAGE15_AUDIT_AND_OPS`）。
+  - 独立非作者评审：`GI110_STAGE15_INDEPENDENT_REVIEW.md`（SHA-256: `e990a9778f7bf955b00b88a228d8ad80445a33ba52b93254702aed031994db9a`，结论 `ACCEPT_STAGE15_AUDIT_AND_OPS`）。

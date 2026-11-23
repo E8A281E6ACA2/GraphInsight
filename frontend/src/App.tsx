@@ -31,6 +31,8 @@ const QATracesPage = lazy(() => import('./pages/Admin/QATracesPage'));
 const KnowledgeBasePage = lazy(() => import('./pages/Admin/KnowledgeBasePage'));
 const ModelsPage = lazy(() => import('./pages/Admin/ModelsPage'));
 const ChatWorkbenchPage = lazy(() => import('./pages/Chat/ChatWorkbenchPage'));
+const AuditLedgerPage = lazy(() => import('./pages/Admin/AuditLedgerPage'));
+const OpsControlPage = lazy(() => import('./pages/Admin/OpsControlPage'));
 
 const PanelLoading = ({ label }: { label: string }) => (
   <LoadingState label={label} minHeight="100%" size={38} sx={{ bgcolor: '#f8fafc' }} />
@@ -275,6 +277,8 @@ function App() {
         <Route path="models" element={<ModelsPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="qa-traces" element={<QATracesPage />} />
+        <Route path="audit" element={<AuditLedgerPage />} />
+        <Route path="ops" element={<OpsControlPage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
       </Routes>
