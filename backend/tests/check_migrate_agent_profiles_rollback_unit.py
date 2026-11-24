@@ -118,6 +118,8 @@ def _test_orm_create_all_parity_and_rollback() -> None:
 
         engine = create_engine(db_url, future=True)
         try:
+            if engine.dialect.name != "sqlite":
+                raise SystemExit(9)
             Base.metadata.create_all(bind=engine, tables=[AgentProfile.__table__])
         finally:
             engine.dispose()

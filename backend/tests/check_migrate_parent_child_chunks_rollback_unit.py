@@ -141,6 +141,8 @@ def _test_orm_web_search_parity() -> None:
 
         engine = create_engine(db_url, future=True)
         try:
+            if engine.dialect.name != "sqlite":
+                raise SystemExit(9)
             Base.metadata.create_all(bind=engine, tables=[AdminWebSearchProvider.__table__])
         finally:
             engine.dispose()

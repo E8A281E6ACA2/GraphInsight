@@ -308,6 +308,8 @@ def _check_b11_parent_child_and_questions() -> None:
         env["GRAPHINSIGHT_BACKEND_ENV_FILE"] = str(env_file)
         subprocess.run([sys.executable, str(BACKEND_ROOT / "admin" / "migrate_chunk_revisions.py"), "--action", "migrate"], env=env, check=True)
         engine = create_engine(f"sqlite:///{db_path}", future=True)
+        if engine.dialect.name != "sqlite":
+            raise SystemExit(9)
         migrate_parent_child(engine, "migrate")
         engine2 = engine
         with engine2.begin() as conn:
