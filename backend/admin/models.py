@@ -1051,3 +1051,148 @@ class WebhookNonce(Base):
         UniqueConstraint("provider", "channel_uid", "nonce_hash", name="uq_webhook_nonces_provider_channel_hash"),
         Index("idx_webhook_nonces_expires_at", "expires_at"),
     )
+
+
+class WikiPage(Base):
+    """ReadSnapshot-pinned compiled knowledge base wiki pages (GI-WO-130.03)."""
+    __tablename__ = "wiki_pages"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    page_uid = Column(String(64), nullable=False)
+    kb_id = Column(String(64), nullable=False)
+    slug = Column(String(128), nullable=False)
+    title = Column(String(255), nullable=False)
+    summary = Column(Text, nullable=False, default="", server_default=text("''"))
+    content_md = Column(Text, nullable=False, default="", server_default=text("''"))
+    parent_page_uid = Column(String(64), nullable=True)
+    source_doc_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    source_epochs_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    graph_entities_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    citations_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    read_snapshot_id = Column(String(64), nullable=True)
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    is_stale = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    stale_reason = Column(String(255), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("page_uid", name="uq_wiki_pages_uid"),
+        Index("idx_wiki_pages_kb_stale", "kb_id", "is_stale", "deleted_at"),
+        Index(
+            "uq_wiki_pages_active_kb_slug",
+            "kb_id",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+
+class GeneratedArtifact(Base):
+    """Sandboxed versioned generated artifacts (GI-WO-130.03)."""
+    __tablename__ = "generated_artifacts"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    artifact_uid = Column(String(64), nullable=False)
+    kb_id = Column(String(64), nullable=True)
+    session_uid = Column(String(64), nullable=True)
+    title = Column(String(255), nullable=False)
+    artifact_type = Column(String(24), nullable=False)
+    mime_type = Column(String(64), nullable=False, default="text/markdown", server_default=text("'text/markdown'"))
+    content_text = Column(Text, nullable=False, default="", server_default=text("''"))
+    metadata_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    owner_user_id = Column(Integer, nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("artifact_uid", name="uq_generated_artifacts_uid"),
+        CheckConstraint(
+            "artifact_type IN ('markdown', 'table', 'chart', 'html', 'svg', 'json')",
+            name="ck_generated_artifacts_type",
+        ),
+        Index("idx_generated_artifacts_type_owner", "artifact_type", "owner_user_id", "deleted_at"),
+    )
+
+
+class AIAutomation(Base):
+    """Fenced-lease scheduled AI automation rule (GI-WO-130.03)."""
+    __tablename__ = "ai_automations"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    automation_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    kb_id = Column(String(64), nullable=False)
+    agent_uid = Column(String(64), nullable=True)
+    prompt_template = Column(Text, nullable=False, default="", server_default=text("''"))
+    schedule_type = Column(String(24), nullable=False, default="manual", server_default=text("'manual'"))
+    schedule_expr = Column(String(128), nullable=False, default="", server_default=text("''"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    has_write_actions = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    requires_hitl_approval = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    lease_owner = Column(String(128), nullable=True)
+    lease_epoch = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=0, server_default=text("0"))
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_run_at = Column(DateTime(timezone=True), nullable=True)
+    next_run_at = Column(DateTime(timezone=True), nullable=True)
+    owner_user_id = Column(Integer, nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("automation_uid", name="uq_ai_automations_uid"),
+        CheckConstraint(
+            "schedule_type IN ('cron', 'interval', 'manual')",
+            name="ck_ai_automations_schedule_type",
+        ),
+        Index(
+            "uq_ai_automations_active_name",
+            "kb_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+
+class AutomationRun(Base):
+    """Fenced execution & HITL approval ledger for AI automations (GI-WO-130.03)."""
+    __tablename__ = "automation_runs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    run_uid = Column(String(64), nullable=False)
+    automation_uid = Column(String(64), nullable=False)
+    kb_id = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False)
+    fencing_epoch = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=0, server_default=text("0"))
+    read_snapshot_id = Column(String(64), nullable=True)
+    trigger_source = Column(String(32), nullable=False, default="manual", server_default=text("'manual'"))
+    action_payload_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    output_artifact_uid = Column(String(64), nullable=True)
+    output_summary = Column(Text, nullable=False, default="", server_default=text("''"))
+    error_message = Column(Text, nullable=True)
+    approval_token_hash = Column(String(64), nullable=True)
+    approved_by = Column(Integer, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("run_uid", name="uq_automation_runs_uid"),
+        CheckConstraint(
+            "status IN ('queued', 'pending', 'running', 'pending_approval', 'approved', 'rejected', 'completed', 'skipped_write_freeze', 'failed')",
+            name="ck_automation_runs_status",
+        ),
+        Index("idx_automation_runs_auto_status", "automation_uid", "status", "created_at"),
+    )
