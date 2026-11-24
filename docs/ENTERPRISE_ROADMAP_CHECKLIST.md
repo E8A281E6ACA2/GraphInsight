@@ -804,3 +804,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI130_STAGE21_DELIVERY.md`（SHA-256: `113851ec1a50e02b8ec128d150be66acc8e8cd478beef02dbefe37d60aa56e37`）。
   - 独立 QA 验收：`STAGE21_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `d01a22434bb5ef14841d0b95fa6ab337641afbf059fb5602fba4d5c40be2fb6d`，结论 `PASS_STAGE21_WIKI_ARTIFACTS_AUTOMATIONS`）。
   - 独立非作者评审：`GI_WO_130_03_STAGE21_CODE_REVIEW_20261124.md`（SHA-256: `6d075654d7ff898658501b8685fb46f71ec2072ecb8ffb4a6a2bd36f9588a8b7`，结论 `ACCEPT_STAGE21_WIKI_ARTIFACTS_AUTOMATIONS`）。
+
+## 阶段 22（Batch 3 收官: 共享协作空间与跨会话长期记忆中心，2026-11-24）
+
+- [x] **`GI-WO-130.04` 共享空间（邀请码协同 ACL）与跨会话长期记忆中心**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_spaces_and_memory.py`（使用 `ADMIN_DATABASE_URL`，登记为第 25 号回滚用例）中落地 `shared_spaces`、`space_members`、`space_invites`、`space_resources` 与 `user_memories`，含双方言部分唯一索引（`uq_shared_spaces_active_owner_name`、`uq_space_resources_active_unique`）、仅存储 SHA-256 哈希邀请码（`uq_space_invites_code_hash`）及全套约束。
+  - Go 控制面新增 `shared_spaces.go`（`gi_inv_` 邀请码一次展示与 `audit_redact.go` / `NewRequestRedactor` 全链路脱敏、原子 `used_count < max_uses` 兑码、实时 `RevokeSpaceMember` 递进 `grant_version++`、严格按 `user_id` 隔离的个人长期记忆 CRUD 与 JSON 导出）及对 `read_snapshot.go` / `qa_scope.go` 的纯增量扩展（零触碰 13 项冻结文件、零默认 KB 回退、撤权即刻返回 `403 KB_ACCESS_DENIED`），并上线 `spaces_memory_native.go`（`/api/v1/spaces*`、`/api/v1/memories*` 及带 `X-Content-Type-Options: nosniff` 的 `/api/v1/memories:export`，全面受 `OpsWriteFreezeGuard` 保护）。
+  - Python 服务层新增无状态 `backend/services/memory_service.py`（零 `admin`/`fastapi`/`sqlalchemy` 导入、零新增路由维持 `10/10` 清单）并在 `backend/services/read_snapshot.py` 增量补充 `verify_space_grant_snapshot`。
+  - 前端新增纯 TS 助手 `stage22CollaborationUtils.ts`、客户端 `stage22CollaborationService.ts`、协作空间控制台 `SharedSpacesPage.tsx`（`/admin/spaces`，含一次性邀请码复制弹窗）与个人记忆中心 `MemoryCenterPage.tsx`（`/admin/memories`，含严格个人私有提示、审核/归档/编辑/删除/JSON 导出）及离线测试 `stage22-spaces-memory-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 22 · Batch 3 全面收官）**：
+  - 契约冻结：`GI_WO_130_04_STAGE22_CONTRACT_20261124.md`（SHA-256: `ed646d149596ee095bfbab4cd5ab65e6c5c2b9a1a615537180b5171b97da740e`）。
+  - 契约评审：`GI_WO_130_04_STAGE22_CONTRACT_REVIEW_20261124.md`（SHA-256: `5ddd83b91a62213a28587a92bddd2e4bc928b253bc960537faf9a797c613da3d`，结论 `ACCEPT_STAGE22_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI130_STAGE22_DELIVERY.md`（SHA-256: `83a43aa4e5af2e452fcffaf6d779b68cd67a60e5aab1eea7b195cb9a21d8cd01`）。
+  - 独立 QA 验收：`STAGE22_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `00439bf5969d7b718f93217739114ae1aea61be93c93700f46e7bed4531f3d4a`，结论 `PASS_STAGE22_SPACES_AND_MEMORY`）。
+  - 独立非作者评审：`GI_WO_130_04_STAGE22_CODE_REVIEW_20261124.md`（SHA-256: `e25b00be6e448c54be7bb87268fe91f264d1a8dd9e6e428275f4f50b31769018`，结论 `ACCEPT_STAGE22_SPACES_AND_MEMORY`）。
