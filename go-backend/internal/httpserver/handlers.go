@@ -766,6 +766,7 @@ func registerOrchestratedBusinessRoutes(
 	documentDeleteNativeHandler := buildNativeDocumentDeleteHandler(cfg, logger, guard, kbStore, docStore, graphSvc, orchestratorClient)
 	documentRestoreNativeHandler := buildNativeDocumentRestoreHandler(cfg, logger, guard, kbStore, docStore)
 	documentsClearHandler := buildNativeDocumentsClearHandler(cfg, logger, guard, kbStore, docStore, graphSvc)
+	chunkOverrideNativeHandler := buildNativeChunkOverrideHandler(cfg, logger, guard, kbStore, docStore)
 	mux.HandleFunc("/api/documents", wrapOpsFreezeFunc(cfg, docStore, logger, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -778,6 +779,14 @@ func registerOrchestratedBusinessRoutes(
 	}))
 	mux.HandleFunc("/api/documents/deleted", documentsDeletedListHandler)
 	mux.HandleFunc("/api/documents/", wrapOpsFreezeFunc(cfg, docStore, logger, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/chunks/") {
+			if _, _, ok := isChunkOverridePath(r.URL.Path); ok {
+				chunkOverrideNativeHandler(w, r)
+				return
+			}
+			WriteJSON(w, http.StatusBadRequest, "非法的文档或分块路径", map[string]string{"error_code": "INVALID_PATH"})
+			return
+		}
 		switch {
 		case r.Method == http.MethodGet:
 			documentReadNativeHandler(w, r)

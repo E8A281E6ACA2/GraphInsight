@@ -1471,3 +1471,21 @@ class SystemBrandingConfig(Base):
     __table_args__ = (
         UniqueConstraint("brand_key", name="uq_system_branding_key"),
     )
+class ChunkOverride(Base):
+    """Scoped single-chunk content, enablement, and QA hint overrides (GI-WO-140.04)."""
+    __tablename__ = "chunk_overrides"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    kb_id = Column(String(64), nullable=False)
+    doc_id = Column(String(64), nullable=False)
+    chunk_id = Column(String(128), nullable=False)
+    override_content = Column(Text, nullable=True)
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    qa_hints_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    updated_by = Column(Integer, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("kb_id", "doc_id", "chunk_id", name="uq_chunk_overrides_kb_doc_chunk"),
+        Index("idx_chunk_overrides_kb_doc_enabled", "kb_id", "doc_id", "is_enabled"),
+    )

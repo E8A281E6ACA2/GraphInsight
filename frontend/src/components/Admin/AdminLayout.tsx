@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Box,
@@ -54,6 +54,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { useBranding } from '../../contexts/BrandingContext';
 import { resolveBrandAssetUrl } from '../../services/brandingUtils';
+import { resolveNavModeForPath, WORKSPACE_NAV_PATHS, type NavMode } from '../../services/stage26UxRecallUtils';
 import { logoutAdminSession } from '../../services/adminSession';
 import { adminTheme } from '../../theme/adminTheme';
 import { dispatchOpenCommandPalette } from '../Layout/CommandPalette';
@@ -178,6 +179,11 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
   const { t } = useI18n();
   const { branding } = useBranding();
   const isMobile = useMediaQuery(adminTheme.breakpoints.down('md'));
+  const [navMode, setNavMode] = useState<NavMode>(() => resolveNavModeForPath(location.pathname));
+
+  useEffect(() => {
+    setNavMode(resolveNavModeForPath(location.pathname));
+  }, [location.pathname]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const openMobileNav = useCallback(() => setMobileOpen(true), []);
   const controls = useMemo(() => ({ isMobile, openMobileNav }), [isMobile, openMobileNav]);
@@ -240,6 +246,18 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
     [t]
   );
 
+  const visibleNavGroups = useMemo<AdminNavGroup[]>(() => {
+    const workspaceSet = new Set<string>(WORKSPACE_NAV_PATHS);
+    return navGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          navMode === 'workspace' ? workspaceSet.has(item.path) : !workspaceSet.has(item.path)
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [navGroups, navMode]);
+
   const handleNavigate = (path: string) => {
     if (location.pathname !== path) {
       navigate(path);
@@ -276,8 +294,38 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
         </Box>
       </Stack>
 
+      <Stack
+        direction="row"
+        spacing={0.75}
+        sx={{
+          mb: 2,
+          p: 0.5,
+          borderRadius: 2,
+          bgcolor: 'rgba(15, 31, 45, 0.05)',
+        }}
+      >
+        <Button
+          fullWidth
+          size="small"
+          variant={navMode === 'workspace' ? 'contained' : 'text'}
+          onClick={() => setNavMode('workspace')}
+          sx={{ borderRadius: 1.5, py: 0.5, fontWeight: 600 }}
+        >
+          {t('nav.mode.workspace')}
+        </Button>
+        <Button
+          fullWidth
+          size="small"
+          variant={navMode === 'admin' ? 'contained' : 'text'}
+          onClick={() => setNavMode('admin')}
+          sx={{ borderRadius: 1.5, py: 0.5, fontWeight: 600 }}
+        >
+          {t('nav.mode.admin')}
+        </Button>
+      </Stack>
+
       <List sx={{ flex: 1, py: 0 }}>
-        {navGroups.map((group) => (
+        {visibleNavGroups.map((group) => (
           <Box key={group.label} sx={{ mb: 1.25 }}>
             <Typography
               variant="caption"
