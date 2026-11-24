@@ -1340,3 +1340,78 @@ class UserMemory(Base):
         CheckConstraint("source IN ('manual', 'extracted')", name="ck_user_memories_source"),
         Index("idx_user_memories_user_status", "user_id", "status", "deleted_at"),
     )
+
+
+class DocumentParserEngine(Base):
+    """Pluggable document parser engine registry (GI-WO-140.01)."""
+    __tablename__ = "admin_parser_engines"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    engine_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    provider = Column(String(32), nullable=False)
+    deployment_mode = Column(String(32), nullable=False)
+    base_url = Column(String(512), nullable=False, default="", server_default=text("''"))
+    endpoint_path = Column(String(128), nullable=False, default="/file_parse", server_default=text("'/file_parse'"))
+    api_key_encrypted = Column(Text, nullable=True)
+    api_key_masked = Column(String(64), nullable=False, default="", server_default=text("''"))
+    supported_extensions_json = Column(
+        Text,
+        nullable=False,
+        default='["pdf","docx","md","txt"]',
+        server_default=text("'[\"pdf\",\"docx\",\"md\",\"txt\"]'"),
+    )
+    fallback_policy = Column(String(32), nullable=False, default="fallback_native", server_default=text("'fallback_native'"))
+    timeout_seconds = Column(Integer, nullable=False, default=120, server_default=text("120"))
+    extra_config_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    is_builtin = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_default = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    last_health_status = Column(String(24), nullable=True)
+    last_health_version = Column(String(64), nullable=True)
+    last_health_checked_at = Column(DateTime(timezone=True), nullable=True)
+    last_health_error = Column(Text, nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("engine_uid", name="uq_admin_parser_engines_uid"),
+        CheckConstraint(
+            "provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'markitdown', 'asr')",
+            name="ck_admin_parser_engines_provider",
+        ),
+        CheckConstraint(
+            "deployment_mode IN ('builtin', 'local_self_hosted', 'cloud_api')",
+            name="ck_admin_parser_engines_mode",
+        ),
+        CheckConstraint(
+            "fallback_policy IN ('fallback_native', 'strict_fail')",
+            name="ck_admin_parser_engines_fallback",
+        ),
+        CheckConstraint(
+            "timeout_seconds >= 5 AND timeout_seconds <= 600",
+            name="ck_admin_parser_engines_timeout",
+        ),
+        CheckConstraint(
+            "last_health_status IS NULL OR last_health_status IN ('healthy', 'degraded', 'unreachable', 'error')",
+            name="ck_admin_parser_engines_health",
+        ),
+        Index(
+            "uq_admin_parser_engines_active_name",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "uq_admin_parser_engines_single_default",
+            "is_default",
+            unique=True,
+            postgresql_where=text("is_default = true AND deleted_at IS NULL"),
+            sqlite_where=text("is_default = 1 AND deleted_at IS NULL"),
+        ),
+        Index("idx_admin_parser_engines_provider_mode", "provider", "deployment_mode", "deleted_at"),
+    )

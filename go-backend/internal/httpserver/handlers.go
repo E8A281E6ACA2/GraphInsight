@@ -960,6 +960,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/im/channels", imChannelsHandler)
 	mux.HandleFunc("/api/v1/admin/im/channels/", imChannelsHandler)
 
+	parsersHandler := buildAdminParsersHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminParserEngineStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/parsers", parsersHandler)
+	mux.HandleFunc("/api/v1/admin/parsers/", parsersHandler)
+
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())
 	guardedAdmin := OpsWriteFreezeGuard(cfg, adminStore, logger, targetMux)
