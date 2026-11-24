@@ -220,10 +220,17 @@ const KnowledgeBasePage: React.FC = () => {
   }, [selectedKbId, setStoreKbId, storeKbId]);
 
   const loadData = useCallback(async (showSpinner = true) => {
+    if (!selectedKbId) {
+      setDocuments([]);
+      setDeletedDocuments([]);
+      setPubSummary(null);
+      if (showSpinner) setLoading(false);
+      return;
+    }
     if (showSpinner) setLoading(true);
     setError('');
     try {
-      if (selectedKbId && useGraphStore.getState().activeKbId !== selectedKbId) {
+      if (useGraphStore.getState().activeKbId !== selectedKbId) {
         setStoreKbId(selectedKbId);
       }
       const [activeItems, deletedItems] = await Promise.all([

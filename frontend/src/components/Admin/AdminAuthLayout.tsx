@@ -131,7 +131,7 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
                   <Stack spacing={2.5}>
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Chip
-                        label="GraphInsight"
+                        label={t('brand.controlPlane')}
                         size="small"
                         sx={{
                           bgcolor: 'rgba(242, 183, 5, 0.2)',

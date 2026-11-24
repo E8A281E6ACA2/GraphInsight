@@ -264,13 +264,13 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
 
       <List sx={{ flex: 1, py: 0 }}>
         {navGroups.map((group) => (
-          <Box key={group.label} sx={{ mb: 2 }}>
+          <Box key={group.label} sx={{ mb: 1.25 }}>
             <Typography
               variant="caption"
               sx={{
                 display: 'block',
                 px: 1.5,
-                pb: 0.75,
+                pb: 0.35,
                 fontWeight: 700,
                 color: 'text.secondary',
               }}
@@ -287,7 +287,8 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
                   onClick={() => handleNavigate(item.path)}
                   sx={{
                     borderRadius: 2,
-                    mb: 0.5,
+                    mb: 0.25,
+                    py: 0.55,
                     '&.Mui-selected': {
                       backgroundColor: 'rgba(27, 127, 121, 0.12)',
                     },
@@ -296,7 +297,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
                     },
                   }}
                 >
-                  <ListItemIcon sx={{ minWidth: 40, color: selected ? 'primary.main' : 'text.secondary' }}>
+                  <ListItemIcon sx={{ minWidth: 34, color: selected ? 'primary.main' : 'text.secondary' }}>
                     {item.icon}
                   </ListItemIcon>
                   <ListItemText primary={item.label} />
