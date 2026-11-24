@@ -715,3 +715,21 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI110_STAGE15_DELIVERY.md`（SHA-256: `fb9d58c53bc2b9fae60f9fda804b1d40cf7c84293d7e2d16da89efece985c0d7`）。
   - 独立 QA 验收：`GI110_STAGE15_INDEPENDENT_QA.md`（SHA-256: `3c175f19015cac137b60595bd9d9ab7a4f90af5d6113a7e40a1a2e7c9d295133`，结论 `PASS_STAGE15_AUDIT_AND_OPS`）。
   - 独立非作者评审：`GI110_STAGE15_INDEPENDENT_REVIEW.md`（SHA-256: `e990a9778f7bf955b00b88a228d8ad80445a33ba52b93254702aed031994db9a`，结论 `ACCEPT_STAGE15_AUDIT_AND_OPS`）。
+
+## 阶段 16（Batch 2 启幕: 自定义 Agent 注册表、ReAct 推理引擎、联网搜索与父子分段管道，2026-11-24）
+
+- [x] **`GI-WO-120.01` 自定义 Agent 注册表与 ReAct 多步推理引擎**：
+  - 数据库层新增 `agent_profiles`（PG16/SQLite 双方言可逆迁移 `migrate_agent_profiles.py`，登记为回滚冒烟第 19 号用例），幂等预置 `builtin-fast-qa`、`builtin-smart-react`、`builtin-graph-analyst`、`builtin-wiki-qa` 四大内置预设；删除内置预设严格返回 `409 Conflict`（`BUILTIN_AGENT_PROTECTED`）。
+  - Go 控制面落地 `agent_profiles.go` 与 `agents_native.go`，读写分别接入 `qa:ask`（含 live `auth_version`）与全局 `config:write` + `OpsWriteFreezeGuard` + `same_tx` 脱敏审计。
+  - Python 服务层新增 `agent_react_engine.py` 与 `/api/internal/agent/execute`（`agent_internal.py`），内部能力路由安全由 `7` 条升级至 `8` 条（`8/8 PASS`），零 `admin.*` 导入，10 项 ReAct 工具全部在知识库/文档/图谱读取前强制打开 `ReadSnapshot` 读快照、过滤 `delete_epoch` 与软删墓碑，并在每步循环间检查取消/撤权钩子。
+- [x] **`GI-WO-120.03` 可插拔联网搜索与多解析器 / 父子分层分段管道**：
+  - 数据库层通过 `migrate_parent_child_chunks.py`（第 20 号回滚用例）为 `chunk_revisions` 增量扩展 `parent_chunk_id`、`chunk_level` 与 `generated_questions_json`（兼顾 `m5a_schema_check` 与 Milvus `content_revision` INT64 契约，SQLite 回滚先删索引再删列），并创建 `admin_web_search_providers`（单默认部分唯一索引 + AES-256-GCM 密文）。
+  - Python 管道落地 `ParentChildSplitter`、B11 `AppendWithExactOverlap`（Unicode 代码点精确后缀-前缀合并）、按扩展名多解析器路由与 B09 `validate_storage_provider_policy`、及 `web_search_service.py`（`duckduckgo`/`searxng`/`tavily`/`bing` + DNS `socket.getaddrinfo` SSRF 阻断）。
+  - Go 控制面落地 `web_search_config.go` 与 `admin_web_search_native.go`（复用 Stage 13 AEAD、脱敏及三阶段零锁库 SSRF 探活），并在 `knowledge_bases_business.go` 新增 `ValidateKBParserRoutingConfig`。
+  - 前端新增纯 TS 助手（`agentUtils.ts`、`webSearchUtils.ts`）与未加域客户端（`agentService.ts`、`webSearchService.ts`）。
+- [x] **治理与多角色审计矩阵**：
+  - 契约冻结：`GI_WO_120_01_03_STAGE16_CONTRACT_20261124.md`（SHA-256: `eaf53c2bca414063bf55817e001cdf4b9cfc411f5ac4f1f80b802ba77778c682`）。
+  - 契约评审：`GI_WO_120_01_03_STAGE16_CONTRACT_REVIEW_20261124.md`（SHA-256: `f57baa984d4b471d16cbcf20a78b787db0e14c3c34c0642203df62b1ecf69d59`，结论 `ACCEPT_STAGE16_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI120_STAGE16_DELIVERY.md`（SHA-256: `57d4fe8779ad7d7777c13a2b47372171f5623f1a552fd53f8e28f7cbe6abf45`）。
+  - 独立 QA 验收：`GI120_STAGE16_INDEPENDENT_QA.md`（SHA-256: `c65a8a271961000936e0d874d5032549fb3a1a4dca42c1884673d9a38640fdd8`，结论 `PASS_STAGE16_AGENT_AND_PIPELINE`）。
+  - 独立非作者评审：`GI120_STAGE16_INDEPENDENT_REVIEW.md`（SHA-256: `f0aa84a003513a0d5060c68d46b341b419c7e324802a719de5e603df631cff14`，结论 `ACCEPT_STAGE16_AGENT_AND_PIPELINE`）。

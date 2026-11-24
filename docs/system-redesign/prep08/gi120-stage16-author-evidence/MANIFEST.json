@@ -1,0 +1,385 @@
+{
+  "stage": "Stage 16 (GI-WO-120.01 & GI-WO-120.03)",
+  "role": "Author/Operator (Step 16B Isolated Implementation)",
+  "generated_at_utc": "2026-11-24T01:00:53Z",
+  "baseline_git_anchor": "5e6f9f0722318cd7bc644c858fdca153c45ad7d6",
+  "worktree_path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline",
+  "governing_contract": {
+    "path": "docs/system-redesign/prep08/GI_WO_120_01_03_STAGE16_CONTRACT_20261124.md",
+    "sha256": "eaf53c2bca414063bf55817e001cdf4b9cfc411f5ac4f1f80b802ba77778c682"
+  },
+  "governing_contract_review": {
+    "path": "docs/system-redesign/prep08/GI_WO_120_01_03_STAGE16_CONTRACT_REVIEW_20261124.md",
+    "sha256": "f57baa984d4b471d16cbcf20a78b787db0e14c3c34c0642203df62b1ecf69d59",
+    "verdict": "ACCEPT_STAGE16_CONTRACT_FOR_IMPLEMENTATION"
+  },
+  "checks": [
+    {
+      "name": "python_internal_route_inventory",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline/backend/tests/check_python_internal_route_inventory_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "8/8 routes PASS (including /api/internal/agent/execute)",
+      "log_file": "python_internal_route_inventory.log"
+    },
+    {
+      "name": "python_document_parser_unit",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline/backend/tests/check_document_parser_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "DOCUMENT_PARSER_UNIT_OK",
+      "log_file": "python_document_parser_unit.log"
+    },
+    {
+      "name": "python_stage16_agent_react_and_chunking_unit",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline/backend/tests/check_stage16_agent_react_and_chunking_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "STAGE16_AGENT_REACT_AND_CHUNKING_UNIT_OK",
+      "log_file": "python_stage16_unit.log"
+    },
+    {
+      "name": "python_migration_rollback_smoke",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline/backend/tests/run_migration_rollback_smoke.py"
+      ],
+      "exit_code": 0,
+      "summary": "20/20 PASS (Cases #1..#20 including migrate_agent_profiles & migrate_parent_child_chunks)",
+      "log_file": "python_migration_rollback.log"
+    },
+    {
+      "name": "python_unified_boundary_guards",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage16-agent-pipeline/backend/tests/run_unified_boundary_guards.py"
+      ],
+      "exit_code": 0,
+      "summary": "30/30 PASS",
+      "log_file": "python_boundary_guards.log"
+    },
+    {
+      "name": "frontend_offline_tsc_build",
+      "argv": [
+        "node --test tests/*.test.cjs",
+        "npx tsc --noEmit --incremental false",
+        "npm run build"
+      ],
+      "exit_code": 0,
+      "summary": "35/35 node --test PASS, 0 tsc errors, vite build clean",
+      "log_file": "frontend_offline_build.log"
+    },
+    {
+      "name": "go_offline_race",
+      "argv": [
+        "/home/yuanhuan/.local/go/bin/go",
+        "test",
+        "-race",
+        "-count=1",
+        "./..."
+      ],
+      "exit_code": 0,
+      "summary": "all Go packages PASS under -race",
+      "log_file": "go_offline_race.log"
+    },
+    {
+      "name": "pg16_migrations_and_go_l2_realpg_race",
+      "argv": [
+        "/home/yuanhuan/.local/go/bin/go",
+        "test",
+        "-v",
+        "-race",
+        "-count=1",
+        "./internal/httpserver",
+        "-run",
+        "L2PG|L2RealPG"
+      ],
+      "container": "gi-stage16-pg16 (postgres:16-alpine, 127.0.0.1:55442, removed cleanly)",
+      "exit_code": 0,
+      "summary": "PASS=15 SKIP=0 FAIL=0 (including TestStage16AgentsAndWebSearchL2RealPG)",
+      "log_file": "go_l2_realpg.log"
+    }
+  ],
+  "frozen_files": [
+    {
+      "path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/client_test.go",
+      "sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/tests/identity-client-offline.test.cjs",
+      "sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/configs.go",
+      "sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/rbac_seed.go",
+      "sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/src/services/generationSession.ts",
+      "sha256": "ecc5685ef150340a8138f17bd872285667aad56a39ee1b32c087f7c74a2710c9",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/src/services/docQa.ts",
+      "sha256": "8eeed51db41c14a631859d7b9939ed8ba369995ebe61c8ab88a1b6b2800c1209",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_audit_native.go",
+      "sha256": "af7a95a41316ad7c9b989351af729901103abb80caf3bea3f0891fd48847edbd",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/audit_ledger.go",
+      "sha256": "f65ff8f33d7d1e93cc7e5c56189f4fcf283fc99b0072a49113e6c523243ff5ba",
+      "baseline_match": true
+    }
+  ],
+  "worktree_files": [
+    {
+      "path": "backend/admin/models.py",
+      "bytes": 43188,
+      "sha256": "8909287051969760c3a9f800c81058453911dfb4eba6d45d55dd2b944ad346bb"
+    },
+    {
+      "path": "backend/admin/migrate_agent_profiles.py",
+      "bytes": 12167,
+      "sha256": "fa8eebf3520b6591a4dd064104e85e397976d56572449c6420b61261516a2901"
+    },
+    {
+      "path": "backend/admin/migrate_parent_child_chunks.py",
+      "bytes": 12165,
+      "sha256": "1ebbb7d9581b203c152dd90b4d4edb27d2ee7ed6d62f8b57a1d75d6d969ee9b1"
+    },
+    {
+      "path": "backend/api/route_registry.py",
+      "bytes": 1036,
+      "sha256": "ad2322782ff62c0b1351450c4481456fcf2ff863f001ec24abde075d15985b79"
+    },
+    {
+      "path": "backend/api/routes/agent_internal.py",
+      "bytes": 5102,
+      "sha256": "c56b15de0fdec2cad2d03eead4031b008813cb92e86b1954817da9dbec742687"
+    },
+    {
+      "path": "backend/services/agent_react_engine.py",
+      "bytes": 34793,
+      "sha256": "af053884420505bf44b4479076eea9d28cc6b07f54417851d4acf16efda8758f"
+    },
+    {
+      "path": "backend/services/chunk_revision_lifecycle.py",
+      "bytes": 19584,
+      "sha256": "381af059316674806fda89e3cf120f502dc4384cc58bc48535f01719c9de7c88"
+    },
+    {
+      "path": "backend/services/document_parser.py",
+      "bytes": 20635,
+      "sha256": "6620e6a4580027f6634611b024362f67b1a1c04ba2f855edc5c0eb89d6b3101e"
+    },
+    {
+      "path": "backend/services/web_search_service.py",
+      "bytes": 12472,
+      "sha256": "1b5f3417c049bcffb45b923ebbefa23ec80403e97aae95f27caa9e74e07b870c"
+    },
+    {
+      "path": "backend/tests/check_migrate_agent_profiles_rollback_unit.py",
+      "bytes": 5519,
+      "sha256": "1de700eb2a4b344499a75f10e661876a2d1e07bb7db6ce57c8165d82f0fd2b6e"
+    },
+    {
+      "path": "backend/tests/check_migrate_parent_child_chunks_rollback_unit.py",
+      "bytes": 6982,
+      "sha256": "584dfd1e0d68cad49a772e180b27fbdfc3ce5515fddbd23ea9c98cda23f3f060"
+    },
+    {
+      "path": "backend/tests/check_python_internal_route_inventory_unit.py",
+      "bytes": 1592,
+      "sha256": "8b4879f29ddd63a20e966c5398e6d4f65ba703e656b7d539b2697bf97b8208a3"
+    },
+    {
+      "path": "backend/tests/check_stage16_agent_react_and_chunking_unit.py",
+      "bytes": 18433,
+      "sha256": "555a67ca6baff1f436070a0f7779c79e90137e611070a3b8b30065c2a5c57548"
+    },
+    {
+      "path": "backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 3738,
+      "sha256": "2ecd1a79fd3c62bc5fc5e9202b9f7ebb0921629fd150a092352c07f1557308ea"
+    },
+    {
+      "path": "go-backend/internal/adminstore/agent_profiles.go",
+      "bytes": 23189,
+      "sha256": "b4f26405ec30a5e6fb2856392efd8e436adc1bb723e5431dd24a7395dd9c98c3"
+    },
+    {
+      "path": "go-backend/internal/adminstore/agent_profiles_test.go",
+      "bytes": 3870,
+      "sha256": "eca9db321f7865d12d2dd97c88d589a1fa25ddb9cede7f69899a4e447dbaa3d4"
+    },
+    {
+      "path": "go-backend/internal/adminstore/web_search_config.go",
+      "bytes": 25187,
+      "sha256": "aee73f9bdfed8b5ca466d6bb3eef71ed4e49bf241167d473c4cbf685b1d2e20f"
+    },
+    {
+      "path": "go-backend/internal/adminstore/web_search_config_test.go",
+      "bytes": 3249,
+      "sha256": "583cc13854a5d05e506e0912f491194ca7fdb57f012ca5311b9f04d4d049286a"
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_web_search_native.go",
+      "bytes": 15657,
+      "sha256": "80f04d783fd5c3662a4111a78511bf9ea5dd467e17f524f998c366300a758d6e"
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_web_search_native_test.go",
+      "bytes": 8325,
+      "sha256": "3e2044051b3c6b7b4e19dd1f9cba1782c69e67ede7f14141a96b88d0d8b495df"
+    },
+    {
+      "path": "go-backend/internal/httpserver/agents_native.go",
+      "bytes": 13919,
+      "sha256": "37c0ec37226abc1a9bbb9c2420d8bf2b8d731f3eac7f847e81b3b9c0102708e7"
+    },
+    {
+      "path": "go-backend/internal/httpserver/agents_native_test.go",
+      "bytes": 10019,
+      "sha256": "2a21728c2062ddf93f67e8fe2cc408075b0a623ecd4c50aed1d8f2eba371cb4d"
+    },
+    {
+      "path": "go-backend/internal/httpserver/handlers.go",
+      "bytes": 91761,
+      "sha256": "576ba908d4e76a8ee7427a0e2bd51a1683dbce5a7a3f8a7df060b06fa1d62b62"
+    },
+    {
+      "path": "go-backend/internal/httpserver/knowledge_bases_business.go",
+      "bytes": 9927,
+      "sha256": "6d828cf18f502f45d954bba3c65fc71e7ef668d5d51cc504501f2f0db629d0df"
+    },
+    {
+      "path": "go-backend/internal/httpserver/stage16_agents_websearch_l2_realpg_test.go",
+      "bytes": 15857,
+      "sha256": "be9345c6b27395c45fea8f5abba0effb64ff65ab5a0cc4d4028333f26d904e91"
+    },
+    {
+      "path": "frontend/src/services/agentService.ts",
+      "bytes": 2714,
+      "sha256": "85f1a65fb28e05570b04931f0af81d63b22c65b1b430fc9273d07211d9c846b1"
+    },
+    {
+      "path": "frontend/src/services/agentUtils.ts",
+      "bytes": 5861,
+      "sha256": "9a1c1016f13b0516365dc8e84689e5399d724ba08a3d7fe4662c73180d9f5658"
+    },
+    {
+      "path": "frontend/src/services/webSearchService.ts",
+      "bytes": 3311,
+      "sha256": "2e131f2c1576f60482cde27de1bff3fcc66735953bb6322dd4ae2df2fdf9c235"
+    },
+    {
+      "path": "frontend/src/services/webSearchUtils.ts",
+      "bytes": 4810,
+      "sha256": "4a88fdd76614424b027d83b2bb3e9bbc21839398758f70b0705d5afe6a01e714"
+    },
+    {
+      "path": "frontend/tests/stage16-agent-websearch-offline.test.cjs",
+      "bytes": 6183,
+      "sha256": "2558a797cf554e25a229bb5f104565d08a408115cc796e1e1ba06ce83a39c6f7"
+    }
+  ],
+  "evidence_logs": [
+    {
+      "file": "frontend_offline_build.log",
+      "bytes": 12317,
+      "sha256": "9da1a8ae1ca8d214de635fea50abd946f2604c39f5186133cbe365a84eddc983"
+    },
+    {
+      "file": "frozen_sha256.log",
+      "bytes": 1492,
+      "sha256": "35280e1b4bf6d201798767c2567df00979740fda2ff47b9113807da5465f0d5b"
+    },
+    {
+      "file": "go_l2_realpg.log",
+      "bytes": 3663,
+      "sha256": "2499d69867c9fcc4e7be1012b4c678464b6b53b4a9191073665dc2df8bd11ac8"
+    },
+    {
+      "file": "go_offline_race.log",
+      "bytes": 653,
+      "sha256": "752574bbbf79f4175bc50dcbdbd04a77076ead220e2e87c3aa3280569e665f1e"
+    },
+    {
+      "file": "pg16_migrations.log",
+      "bytes": 18266,
+      "sha256": "3839941f1b3115f032ca9b81c319d6ce469230c363414b1c43c1afa47e57c4f2"
+    },
+    {
+      "file": "python_boundary_guards.log",
+      "bytes": 74472,
+      "sha256": "ce7bbb29d802e88f365eb4125924063dd82d19b2cf2f027d6ac988056216a5d6"
+    },
+    {
+      "file": "python_document_parser_unit.log",
+      "bytes": 320,
+      "sha256": "54837b78214c73bc4a21946e9d7989114c0ba6659e261c71b94500d1d3fb17f2"
+    },
+    {
+      "file": "python_internal_route_inventory.log",
+      "bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    {
+      "file": "python_migration_rollback.log",
+      "bytes": 3935,
+      "sha256": "fce9b9fa1613c0f3239e2c7339c7cacb8188a25f3ddd2199699860dd58343885"
+    },
+    {
+      "file": "python_stage16_unit.log",
+      "bytes": 3208,
+      "sha256": "afb6ab0fafcf4f891e261ee8e68e589f7a494a0404a5b6a035feed03d99c30ce"
+    },
+    {
+      "file": "worktree_git_status.log",
+      "bytes": 1556,
+      "sha256": "afae1c84dde4d9d768bf008cb4b0f9c29bae56bb11f289fcaa0a7adaa4593a45"
+    }
+  ]
+}

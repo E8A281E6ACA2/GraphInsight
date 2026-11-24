@@ -7,6 +7,7 @@ from sqlalchemy import (
     BigInteger,
     String,
     Boolean,
+    Float,
     Text,
     DateTime,
     ForeignKey,
@@ -745,4 +746,93 @@ class ChatMessage(Base):
         CheckConstraint("role IN ('user', 'assistant', 'system')", name="chk_chat_messages_role"),
         CheckConstraint("seq >= 1", name="chk_chat_messages_seq_pos"),
         Index("idx_chat_messages_generation", "generation_id"),
+    )
+
+
+class AgentProfile(Base):
+    """Custom & builtin ReAct / QA agent profile registry (GI-WO-120.01)."""
+    __tablename__ = "agent_profiles"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    agent_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    mode = Column(String(32), nullable=False)
+    is_builtin = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    model_uid = Column(String(64), nullable=True)
+    system_prompt = Column(Text, nullable=False, default="", server_default=text("''"))
+    prompt_template = Column(Text, nullable=False, default="", server_default=text("''"))
+    max_iterations = Column(Integer, nullable=False, default=6, server_default=text("6"))
+    temperature = Column(Float, nullable=False, default=0.2, server_default=text("0.2"))
+    enabled_tools_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    kb_scope_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    extra_config_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("agent_uid", name="uq_agent_profiles_uid"),
+        CheckConstraint(
+            "mode IN ('fast_qa', 'react', 'graph_analyst', 'wiki_qa', 'custom')",
+            name="ck_agent_profiles_mode",
+        ),
+        CheckConstraint(
+            "max_iterations >= 1 AND max_iterations <= 12",
+            name="ck_agent_profiles_max_iterations",
+        ),
+        CheckConstraint(
+            "temperature >= 0.0 AND temperature <= 2.0",
+            name="ck_agent_profiles_temperature",
+        ),
+        Index("ix_agent_profiles_mode_enabled", "mode", "is_enabled"),
+    )
+
+
+class AdminWebSearchProvider(Base):
+    """Encrypted pluggable web search provider registry (GI-WO-120.03)."""
+    __tablename__ = "admin_web_search_providers"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    provider_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    provider_type = Column(String(32), nullable=False)
+    base_url = Column(String(512), nullable=False, default="", server_default=text("''"))
+    api_key_encrypted = Column(Text, nullable=False, default="", server_default=text("''"))
+    api_key_masked = Column(String(64), nullable=False, default="", server_default=text("''"))
+    is_default = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    extra_config_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    last_test_status = Column(String(32), nullable=True)
+    last_test_latency_ms = Column(Integer, nullable=True)
+    last_tested_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("provider_uid", name="uq_admin_web_search_providers_uid"),
+        CheckConstraint(
+            "provider_type IN ('duckduckgo', 'searxng', 'tavily', 'bing')",
+            name="ck_web_search_provider_type",
+        ),
+        CheckConstraint(
+            "last_test_status IS NULL OR last_test_status IN ('success', 'failed', 'timeout', 'unreachable')",
+            name="ck_web_search_test_status",
+        ),
+        CheckConstraint(
+            "last_test_latency_ms IS NULL OR last_test_latency_ms >= 0",
+            name="ck_web_search_latency_nonneg",
+        ),
+        Index("ix_web_search_type_enabled", "provider_type", "is_enabled"),
+        Index(
+            "uq_web_search_single_default",
+            "is_default",
+            unique=True,
+            postgresql_where=text("is_default IS TRUE"),
+            sqlite_where=text("is_default = 1"),
+        ),
     )

@@ -18,8 +18,11 @@ package httpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"strings"
 
 	"graphinsight/go-backend/internal/adminstore"
 	"graphinsight/go-backend/internal/authz"
@@ -171,4 +174,117 @@ func buildWorkspaceKnowledgeBasesHandler(
 		}
 		WriteJSON(w, http.StatusOK, "ok", data)
 	})
+}
+
+
+var allowedKBParserAdapters = map[string]struct{}{
+	"native":     {},
+	"docreader":  {},
+	"mineru":     {},
+	"markitdown": {},
+	"simple":     {},
+	"vlm_ocr":    {},
+	"asr":        {},
+}
+
+func parseProfileInt(raw interface{}) (int, bool, error) {
+	if raw == nil {
+		return 0, false, nil
+	}
+	switch v := raw.(type) {
+	case int:
+		return v, true, nil
+	case int64:
+		return int(v), true, nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || math.Trunc(v) != v {
+			return 0, true, errors.New("chunk size must be an integer")
+		}
+		return int(v), true, nil
+	default:
+		return 0, true, errors.New("chunk size must be an integer")
+	}
+}
+
+// ValidateKBParserRoutingConfig validates optional KB parser_profile routing adapters and parent-child chunk sizes.
+func ValidateKBParserRoutingConfig(profile map[string]interface{}) error {
+	if len(profile) == 0 {
+		return nil
+	}
+	for _, key := range []string{"parser", "default_parser"} {
+		if raw, exists := profile[key]; exists && raw != nil {
+			s, ok := raw.(string)
+			if !ok {
+				return fmt.Errorf("%s must be a string", key)
+			}
+			adapter := strings.ToLower(strings.TrimSpace(s))
+			if adapter == "" {
+				return fmt.Errorf("%s cannot be empty", key)
+			}
+			if _, valid := allowedKBParserAdapters[adapter]; !valid {
+				return fmt.Errorf("unsupported parser adapter %q in %s", adapter, key)
+			}
+		}
+	}
+	if rawExt, exists := profile["extension_parsers"]; exists && rawExt != nil {
+		extMap, ok := rawExt.(map[string]interface{})
+		if !ok {
+			if strMap, ok2 := rawExt.(map[string]string); ok2 {
+				extMap = make(map[string]interface{}, len(strMap))
+				for k, v := range strMap {
+					extMap[k] = v
+				}
+			} else {
+				return errors.New("extension_parsers must be an object")
+			}
+		}
+		for ext, val := range extMap {
+			s, ok := val.(string)
+			if !ok {
+				return fmt.Errorf("extension_parsers[%q] must be a string", ext)
+			}
+			adapter := strings.ToLower(strings.TrimSpace(s))
+			if _, valid := allowedKBParserAdapters[adapter]; !valid {
+				return fmt.Errorf("unsupported parser adapter %q for extension %q", adapter, ext)
+			}
+		}
+	}
+
+	parentSize, hasParent, err := parseProfileInt(profile["parent_chunk_size"])
+	if err != nil {
+		return err
+	}
+	childSize, hasChild, err := parseProfileInt(profile["child_chunk_size"])
+	if err != nil {
+		return err
+	}
+	overlap, hasOverlap, err := parseProfileInt(profile["chunk_overlap"])
+	if err != nil {
+		return err
+	}
+	if hasParent && parentSize <= 0 {
+		return errors.New("parent_chunk_size must be positive")
+	}
+	if hasChild && childSize <= 0 {
+		return errors.New("child_chunk_size must be positive")
+	}
+	if hasParent && !hasChild {
+		childSize = 320
+	}
+	if hasChild && !hasParent {
+		parentSize = 1200
+	}
+	if (hasParent || hasChild) && parentSize <= childSize {
+		return errors.New("parent_chunk_size must be greater than child_chunk_size")
+	}
+	if hasOverlap {
+		effectiveChild := childSize
+		if !hasChild && !hasParent {
+			effectiveChild = 320
+		}
+		if overlap < 0 || overlap >= effectiveChild {
+			return errors.New("chunk_overlap must satisfy 0 <= chunk_overlap < child_chunk_size")
+		}
+	}
+	return nil
 }

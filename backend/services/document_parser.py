@@ -337,13 +337,137 @@ class MinerUDocumentParser:
         return None
 
 
+ALLOWED_STORAGE_PROVIDERS = frozenset({"local", "minio", "s3"})
+ALLOWED_PARSER_ADAPTERS = frozenset(
+    {"native", "docreader", "mineru", "markitdown", "vlm_ocr", "asr", "simple"}
+)
+EXTENSION_DEFAULT_PARSERS: Dict[str, str] = {
+    ".pdf": "mineru",
+    ".docx": "docreader",
+    ".pptx": "docreader",
+    ".xlsx": "docreader",
+    ".md": "markitdown",
+    ".txt": "simple",
+    ".html": "markitdown",
+    ".htm": "markitdown",
+    ".png": "vlm_ocr",
+    ".jpg": "vlm_ocr",
+    ".jpeg": "vlm_ocr",
+    ".webp": "vlm_ocr",
+    ".mp3": "asr",
+    ".wav": "asr",
+    ".m4a": "asr",
+}
+
+
+class StoragePolicyError(ValueError):
+    """Raised when storage provider or relative prefix violates B09 allowlist rules."""
+
+
+def validate_storage_provider_policy(provider: str, prefix: str = "") -> tuple[str, str]:
+    """B09 storage provider allowlist & clean relative prefix check."""
+    clean_provider = str(provider or "").strip().lower()
+    if clean_provider not in ALLOWED_STORAGE_PROVIDERS:
+        raise StoragePolicyError(f"unsupported storage provider: {clean_provider!r}")
+
+    raw_prefix = str(prefix or "").strip()
+    if not raw_prefix:
+        return clean_provider, ""
+    if any(ord(ch) < 32 for ch in raw_prefix):
+        raise StoragePolicyError("control characters rejected in storage prefix")
+    if raw_prefix.startswith(("/", "\\")) or ":" in raw_prefix:
+        raise StoragePolicyError("absolute paths or drive prefixes are rejected")
+    normalized_parts = []
+    for seg in raw_prefix.replace("\\", "/").split("/"):
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            raise StoragePolicyError("path traversal segment '..' rejected in storage prefix")
+        normalized_parts.append(seg)
+    return clean_provider, "/".join(normalized_parts)
+
+
+def resolve_parser_for_path(
+    path: Path,
+    *,
+    extension_overrides: Optional[Dict[str, str]] = None,
+    default_provider: str = "native",
+) -> str:
+    """Resolve parser adapter from file extension with deterministic allowlist fallback."""
+    ext = path.suffix.lower()
+    if extension_overrides:
+        override = str(extension_overrides.get(ext) or "").strip().lower()
+        if override in ALLOWED_PARSER_ADAPTERS:
+            return override
+    mapped = EXTENSION_DEFAULT_PARSERS.get(ext)
+    if mapped in ALLOWED_PARSER_ADAPTERS:
+        return mapped
+    fallback = str(default_provider or "native").strip().lower()
+    return fallback if fallback in ALLOWED_PARSER_ADAPTERS else "native"
+
+
+class RemoteAdapterDocumentParser:
+    """Clean-room HTTP adapter for docreader/markitdown/vlm_ocr/asr microservices."""
+
+    def __init__(self, adapter_name: str, config: Optional[Dict[str, Any]] = None) -> None:
+        self.provider = adapter_name
+        self.config = config or {}
+
+    def parse(self, path: Path) -> ParsedDocument:
+        adapter_cfg = (self.config.get("adapters") or {}).get(self.provider) or {}
+        base_url = str(adapter_cfg.get("base_url") or self.config.get(f"{self.provider}_base_url") or "").strip().rstrip("/")
+        if not base_url:
+            raise DocumentParserError(f"{self.provider}_base_url_not_configured")
+        endpoint_path = str(adapter_cfg.get("endpoint_path") or "/parse").strip() or "/parse"
+        if not endpoint_path.startswith("/"):
+            endpoint_path = f"/{endpoint_path}"
+        timeout_seconds = max(1, min(int(adapter_cfg.get("timeout_seconds") or 10), 30))
+        mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        with httpx.Client(timeout=timeout_seconds, follow_redirects=False) as client:
+            with path.open("rb") as fh:
+                response = client.post(
+                    f"{base_url}{endpoint_path}",
+                    files={"file": (path.name, fh, mime_type)},
+                )
+        if response.status_code >= 400:
+            raise DocumentParserError(f"{self.provider}_http_{response.status_code}")
+        payload = response.json()
+        text = str((payload or {}).get("text") or (payload or {}).get("markdown") or "").strip()
+        if not text:
+            raise DocumentParserError(f"{self.provider}_empty_text")
+        return ParsedDocument(
+            text=text,
+            parser_provider=self.provider,
+            parser_version=str((payload or {}).get("parser_version") or self.provider),
+            blocks=[ParsedBlock(text=text, source_location=path.name)],
+            raw_payload=payload,
+        )
+
+
+class SimpleDocumentParser(NativeDocumentParser):
+    """Lightweight plain-text parser adapter tagged as `simple`."""
+
+    def parse(self, path: Path) -> ParsedDocument:
+        parsed = super().parse(path)
+        parsed.parser_provider = "simple"
+        return parsed
+
+
 class DocumentParserManager:
     def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
         self.config = config or get_document_parser_runtime_config()
         self.native = NativeDocumentParser()
 
     def parse(self, path: Path, provider_override: Optional[str] = None) -> ParsedDocument:
-        provider = self._normalize_provider(provider_override or self.config.get("provider") or "native")
+        raw_provider = str(provider_override or self.config.get("provider") or "native").strip().lower()
+        if raw_provider == "auto":
+            provider = resolve_parser_for_path(
+                path,
+                extension_overrides=self.config.get("extension_parsers"),
+                default_provider="native",
+            )
+        else:
+            provider = self._normalize_provider(raw_provider)
         candidates = self._candidate_providers(path, provider)
         failures: List[str] = []
         for candidate in candidates:
@@ -372,8 +496,12 @@ class DocumentParserManager:
     def _parser(self, provider: str):
         if provider == "native":
             return self.native
+        if provider == "simple":
+            return SimpleDocumentParser()
         if provider == "mineru":
             return MinerUDocumentParser(self.config)
+        if provider in {"docreader", "markitdown", "vlm_ocr", "asr"}:
+            return RemoteAdapterDocumentParser(provider, self.config)
         raise DocumentParserError(f"unsupported_parser_provider: {provider}")
 
     @staticmethod
@@ -381,14 +509,22 @@ class DocumentParserManager:
         provider = str(value or "native").strip().lower()
         if allow_none and provider == "none":
             return "none"
-        return provider if provider in {"native", "mineru"} else "native"
+        return provider if provider in ALLOWED_PARSER_ADAPTERS else "native"
 
 
 __all__ = [
+    "ALLOWED_PARSER_ADAPTERS",
+    "ALLOWED_STORAGE_PROVIDERS",
     "DocumentParserError",
     "DocumentParserManager",
+    "EXTENSION_DEFAULT_PARSERS",
     "MinerUDocumentParser",
     "NativeDocumentParser",
     "ParsedBlock",
     "ParsedDocument",
+    "RemoteAdapterDocumentParser",
+    "SimpleDocumentParser",
+    "StoragePolicyError",
+    "resolve_parser_for_path",
+    "validate_storage_provider_policy",
 ]

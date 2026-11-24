@@ -34,6 +34,7 @@ EXPECTED_INTERNAL_PATHS = {
     "/api/internal/nl2cypher",
     "/api/internal/vector/delete-doc",
     "/api/internal/jobs/wake",
+    "/api/internal/agent/execute",
 }
 
 

@@ -6,6 +6,7 @@ from typing import Iterable
 from fastapi import APIRouter, FastAPI
 
 from api.routes import (
+    agent_internal,
     doc_qa_internal,
     nl2cypher_internal,
     vector_internal,
@@ -18,6 +19,7 @@ INTERNAL_CAPABILITY_ROUTERS: tuple[RouterSpec, ...] = (
     (doc_qa_internal.internal_router, "/api", ["文档问答"]),
     (nl2cypher_internal.internal_router, "/api", ["AI 查询"]),
     (vector_internal.internal_router, "/api", ["向量维护"]),
+    (agent_internal.internal_router, "/api", ["智能体执行"]),
 )
 
 

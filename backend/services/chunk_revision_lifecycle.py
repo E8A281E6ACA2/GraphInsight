@@ -299,3 +299,213 @@ def _insert_current(
             "trace_id": trace_id or None,
         },
     )
+
+
+def AppendWithExactOverlap(prev_text: str, next_text: str, max_overlap: int) -> str:
+    """B11 clean-room overlap merger in Unicode codepoints.
+
+    Finds the longest exact suffix of `prev_text` matching a prefix of `next_text`
+    bounded by `min(len(prev_text), len(next_text), max_overlap)`.
+    """
+    prev = str(prev_text or "")
+    nxt = str(next_text or "")
+    if not prev:
+        return nxt
+    if not nxt:
+        return prev
+    limit = int(max_overlap or 0)
+    if limit <= 0:
+        return prev + nxt
+    max_k = min(len(prev), len(nxt), limit)
+    for k in range(max_k, 0, -1):
+        if prev.endswith(nxt[:k]):
+            return prev + nxt[k:]
+    return prev + nxt
+
+
+class ParentChildSplitter:
+    """Clean-room two-level parent-child chunk splitter for GraphInsight Stage 16."""
+
+    def __init__(
+        self,
+        *,
+        parent_chunk_size: int = 1200,
+        child_chunk_size: int = 320,
+        child_overlap: int = 64,
+    ) -> None:
+        p_size = int(parent_chunk_size)
+        c_size = int(child_chunk_size)
+        c_ov = int(child_overlap)
+        if c_size <= 0 or p_size <= c_size:
+            raise ValueError("parent_chunk_size must be greater than child_chunk_size > 0")
+        if c_ov < 0 or c_ov >= c_size:
+            raise ValueError("child_overlap must satisfy 0 <= child_overlap < child_chunk_size")
+        self.parent_chunk_size = p_size
+        self.child_chunk_size = c_size
+        self.child_overlap = c_ov
+
+    def split(self, text_value: str, *, doc_id: str) -> List[Dict[str, Any]]:
+        clean_doc_id = str(doc_id or "").strip()
+        if not clean_doc_id:
+            raise ValueError("doc_id is required for ParentChildSplitter")
+        body = str(text_value or "")
+        if not body.strip():
+            return []
+
+        chunks: List[Dict[str, Any]] = []
+        seq = 0
+        p_start = 0
+        p_idx = 0
+        total_len = len(body)
+        step_child = self.child_chunk_size - self.child_overlap
+
+        while p_start < total_len:
+            p_end = min(total_len, p_start + self.parent_chunk_size)
+            parent_text = body[p_start:p_end]
+            if parent_text.strip():
+                parent_id = f"{clean_doc_id}::p{p_idx}"
+                chunks.append(
+                    {
+                        "chunk_id": parent_id,
+                        "doc_id": clean_doc_id,
+                        "chunk_index": seq,
+                        "text": parent_text,
+                        "source_content": parent_text,
+                        "chunk_level": "parent",
+                        "parent_chunk_id": None,
+                    }
+                )
+                seq += 1
+
+                c_start = 0
+                c_idx = 0
+                p_len = len(parent_text)
+                while c_start < p_len:
+                    c_end = min(p_len, c_start + self.child_chunk_size)
+                    child_text = parent_text[c_start:c_end]
+                    if child_text.strip():
+                        chunks.append(
+                            {
+                                "chunk_id": f"{parent_id}::c{c_idx}",
+                                "doc_id": clean_doc_id,
+                                "chunk_index": seq,
+                                "text": child_text,
+                                "source_content": child_text,
+                                "chunk_level": "child",
+                                "parent_chunk_id": parent_id,
+                            }
+                        )
+                        seq += 1
+                        c_idx += 1
+                    if c_end >= p_len:
+                        break
+                    c_start += step_child
+                p_idx += 1
+            p_start = p_end
+        return chunks
+
+
+def generate_chunk_questions_heuristic_or_llm(
+    content: str,
+    *,
+    max_questions: int = 3,
+    llm_callable: Optional[Any] = None,
+) -> List[str]:
+    """Generate concise chunk questions via optional LLM with fail-closed heuristic fallback."""
+    limit = max(1, min(int(max_questions or 3), 8))
+    clean = " ".join(str(content or "").split()).strip()
+    if not clean:
+        return []
+
+    if llm_callable is not None:
+        try:
+            raw = llm_callable(clean)
+            if isinstance(raw, (list, tuple)):
+                out = [str(item).strip()[:200] for item in raw if str(item).strip()][:limit]
+                if out:
+                    return out
+        except Exception:
+            pass
+
+    # Deterministic heuristic fallback: extract first sentence / clauses cleanly.
+    import re as _re
+
+    sentences = [
+        seg.strip(" .。?!？！:：;-")
+        for seg in _re.split(r"[。！？.!?;\n]+", clean)
+        if seg.strip(" .。?!？！:：;-")
+    ]
+    questions: List[str] = []
+    for seg in sentences[:limit]:
+        snippet = seg[:60]
+        questions.append(f"What does this section state about: {snippet}?")
+    return questions
+
+
+def write_parent_child_revisions_on_connection(
+    conn,
+    *,
+    kb_id: str,
+    tenant_id: str,
+    project_id: str,
+    doc_id: str,
+    chunks: Iterable[Dict[str, Any]],
+    source_version: Any = "",
+    parser_version: str = "",
+    revision_source: str = "system_initial",
+    reason: str = "parent_child_stage16",
+    trace_id: str = "",
+) -> Dict[str, Any]:
+    """Persist parent-child chunk revisions while preserving base 23-column compatibility."""
+    import json as _json
+    from sqlalchemy import inspect as _sa_inspect
+
+    chunk_list = list(chunks)
+    result = write_revisions_on_connection(
+        conn,
+        kb_id=kb_id,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        doc_id=doc_id,
+        chunks=chunk_list,
+        source_version=source_version,
+        parser_version=parser_version,
+        revision_source=revision_source,
+        reason=reason,
+        trace_id=trace_id,
+    )
+
+    cols = {c["name"] for c in _sa_inspect(conn).get_columns("chunk_revisions")}
+    if {"parent_chunk_id", "chunk_level", "generated_questions_json"}.issubset(cols):
+        for item in chunk_list:
+            cid = str(item.get("chunk_id") or "").strip()
+            if not cid or cid not in result["revisions"]:
+                continue
+            level = str(item.get("chunk_level") or "child").strip() or "child"
+            if level not in ("parent", "child"):
+                level = "child"
+            parent_id = str(item.get("parent_chunk_id") or "").strip() or None
+            questions = item.get("generated_questions")
+            if questions is None:
+                questions = generate_chunk_questions_heuristic_or_llm(
+                    str(item.get("text") or item.get("content") or "")
+                )
+            q_json = _json.dumps(list(questions), ensure_ascii=False)
+            conn.execute(
+                text(
+                    "UPDATE chunk_revisions "
+                    "SET parent_chunk_id = :pid, chunk_level = :lvl, generated_questions_json = :qjson "
+                    "WHERE kb_id = :kb_id AND doc_id = :doc_id AND chunk_id = :cid "
+                    "AND content_revision = :rev AND revision_status = 'current'"
+                ),
+                {
+                    "pid": parent_id,
+                    "lvl": level,
+                    "qjson": q_json,
+                    "kb_id": kb_id,
+                    "doc_id": doc_id,
+                    "cid": cid,
+                    "rev": int(result["revisions"][cid]),
+                },
+            )
+    return result

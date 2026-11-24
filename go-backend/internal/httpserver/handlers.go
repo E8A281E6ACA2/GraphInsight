@@ -328,6 +328,10 @@ func registerRoutesForServer(
 	registerNativeChatSessionRoutes(chatMux, logger, guard, asChatSessionStore(adminStore), asAdminLogStore(adminStore))
 	mux.Handle("/api/v1/chat/sessions", OpsWriteFreezeGuard(cfg, adminStore, logger, chatMux))
 	mux.Handle("/api/v1/chat/sessions/", OpsWriteFreezeGuard(cfg, adminStore, logger, chatMux))
+	agentsMux := http.NewServeMux()
+	registerNativeAgentRoutes(agentsMux, cfg, logger, guard, asModelConfigAuthzStore(adminStore), asAgentProfileStore(adminStore), adminStore)
+	mux.Handle("/api/v1/agents", OpsWriteFreezeGuard(cfg, adminStore, logger, agentsMux))
+	mux.Handle("/api/v1/agents/", OpsWriteFreezeGuard(cfg, adminStore, logger, agentsMux))
 	// M4-R1 步骤 3：业务面 KB 目录（workspace KB 选择器数据源，按 graph:read 授权集合返回 active KB）。
 	mux.HandleFunc(workspaceKnowledgeBasesRoute, buildWorkspaceKnowledgeBasesHandler(logger, guard, asWorkspaceKBStore(adminStore)))
 	registerOrchestratedBusinessRoutes(
@@ -900,6 +904,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	modelsHandler := buildAdminModelsHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), adminStore)
 	mux.HandleFunc("/api/v1/admin/models", modelsHandler)
 	mux.HandleFunc("/api/v1/admin/models/", modelsHandler)
+
+	webSearchHandler := buildAdminWebSearchHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asWebSearchConfigStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/web-search/providers", webSearchHandler)
+	mux.HandleFunc("/api/v1/admin/web-search/providers/", webSearchHandler)
 
 	mux.HandleFunc("/api/v1/admin/logs", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/logs/", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))

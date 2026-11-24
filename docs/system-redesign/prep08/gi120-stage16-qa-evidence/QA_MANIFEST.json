@@ -1,0 +1,64 @@
+{
+  "stage": "Stage 16",
+  "role": "independent_qa",
+  "work_orders": [
+    "GI-WO-120.01",
+    "GI-WO-120.03"
+  ],
+  "created_at_utc": "2026-11-24T01:07:57Z",
+  "baseline_anchor": "5e6f9f0722318cd7bc644c858fdca153c45ad7d6",
+  "files": {
+    "qa_frontend_build.log": {
+      "size_bytes": 3620,
+      "sha256": "914b455dadb95501be5ec0fa75b56238323e07dd5865afdc71c203a024af62e7"
+    },
+    "qa_frontend_node_tests.log": {
+      "size_bytes": 8692,
+      "sha256": "d3e3ba2dfbbdf0a1a51900f4162612cd4f60e25df73e11bf0ae85adbc0170fd4"
+    },
+    "qa_frontend_tsc.log": {
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "qa_frozen_files_drift.log": {
+      "size_bytes": 959,
+      "sha256": "8cb9a8e64c2201bf00d432b4928b8d331d2d770b547a31df86c1a76ce8332534"
+    },
+    "qa_go_offline_race.log": {
+      "size_bytes": 653,
+      "sha256": "417e832b6c6cf9d11c61f2ee7a015a0561eb5295d996f3ca0ff11a3854b5c4c1"
+    },
+    "qa_post_cleanup_absence.log": {
+      "size_bytes": 271,
+      "sha256": "1fb7b55bd32974f976ee5e0b81fea02f5ed0abc429809694bb418daecf4e26bd"
+    },
+    "qa_python_boundary_guards.log": {
+      "size_bytes": 74472,
+      "sha256": "946af47ce6e2d89afd8b4c4e2cda493e590d3fb4735cb14f1e7e1e011a0f15a1"
+    },
+    "qa_python_document_parser_unit.log": {
+      "size_bytes": 320,
+      "sha256": "8dd2ac7951a54b9aa2e33dd4e7bc64faf608971ca9e0d971f96fae357a628224"
+    },
+    "qa_python_internal_route_inventory.log": {
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    "qa_python_migration_rollback.log": {
+      "size_bytes": 3935,
+      "sha256": "217139653e0bec032e192ed9b8c68909c65c6c8e9ab9d72330944784afa33fc8"
+    },
+    "qa_python_stage16_unit.log": {
+      "size_bytes": 3208,
+      "sha256": "bb796c618a5b2bdad5ebfee550b8618ae083aee83a112bcd96f395a284a4489a"
+    },
+    "qa_worktree_diff_stat.log": {
+      "size_bytes": 584,
+      "sha256": "7cfe2e70f054bc23f6f904da1178fc4959a811950f0963cb1006fd0b135db862"
+    },
+    "qa_worktree_git_status.log": {
+      "size_bytes": 1556,
+      "sha256": "afae1c84dde4d9d768bf008cb4b0f9c29bae56bb11f289fcaa0a7adaa4593a45"
+    }
+  }
+}
