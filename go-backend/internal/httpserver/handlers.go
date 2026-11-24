@@ -357,6 +357,8 @@ func registerRoutesForServer(
 	embedShellHandler := buildPublicEmbedShellHandler(asAPIKeysAndEmbedStore(adminStore))
 	mux.HandleFunc("/embed/", embedShellHandler)
 	mux.HandleFunc("/embed", embedShellHandler)
+	mux.HandleFunc("/api/v1/mcp", buildOutboundMCPHandler(logger, guard, graphSvc, orchestratorClient, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA))
+	mux.HandleFunc("/api/v1/webhooks/im/", buildPublicIMWebhookHandler(cfg, logger, guard, asAdminIMWebhookStore(adminStore), adminStore, orchestratorClient, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA))
 	registerPublicCompatibilityRoutes(mux, logger)
 	registerMediaRoutes(mux, logger, cfg)
 }
@@ -951,6 +953,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	embedAdminHandler := buildAdminEmbedWidgetsHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAPIKeysAndEmbedStore(adminStore), adminStore)
 	mux.HandleFunc("/api/v1/admin/embed/widgets", embedAdminHandler)
 	mux.HandleFunc("/api/v1/admin/embed/widgets/", embedAdminHandler)
+
+	imChannelsHandler := buildAdminIMChannelsHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminIMWebhookStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/im/channels", imChannelsHandler)
+	mux.HandleFunc("/api/v1/admin/im/channels/", imChannelsHandler)
 
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())
