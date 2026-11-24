@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import {
   Analytics,
+  AutoStories,
   Chat,
   Code,
   Dashboard,
@@ -39,6 +40,8 @@ import {
   Settings,
   Tune,
   Shield,
+  Schedule,
+  Widgets,
   WorkHistory,
 } from '@mui/icons-material';
 import { ThemeProvider } from '@mui/material/styles';
@@ -198,6 +201,9 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.config'), icon: <Settings />, path: '/admin/config' },
           { label: t('nav.item.developer'), icon: <Code />, path: '/admin/developer' },
           { label: t('nav.item.integrations'), icon: <ElectricalServices />, path: '/admin/integrations' },
+          { label: t('nav.item.wiki'), icon: <AutoStories />, path: '/admin/wiki' },
+          { label: t('nav.item.artifacts'), icon: <Widgets />, path: '/admin/artifacts' },
+          { label: t('nav.item.automations'), icon: <Schedule />, path: '/admin/automations' },
         ],
       },
       {
