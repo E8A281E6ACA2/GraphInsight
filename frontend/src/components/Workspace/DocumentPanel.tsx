@@ -35,6 +35,7 @@ function buildVerificationSummary(verification?: DocumentVerificationSnapshot) {
 }
 
 export function DocumentPanel() {
+  const activeKbId = useGraphStore((state) => state.activeKbId);
   const selectedCitation = useGraphStore((state) => state.selectedCitation);
   const setSelectedCitation = useGraphStore((state) => state.setSelectedCitation);
   const recentUploadedDocIds = useGraphStore((state) => state.recentUploadedDocIds);
@@ -54,6 +55,13 @@ export function DocumentPanel() {
   }, [selectedCitation]);
 
   const refreshDocuments = useCallback(async () => {
+    if (!activeKbId) {
+      setDocuments([]);
+      setDocumentsLoaded(false);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -67,7 +75,7 @@ export function DocumentPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeKbId]);
 
   useEffect(() => {
     refreshDocuments();
@@ -233,7 +241,33 @@ export function DocumentPanel() {
               <AppleSpinner size={28} label="正在加载文档" />
             </Box>
           )}
-          {!loading && documentsLoaded && documents.length === 0 && (
+          {!loading && !activeKbId && (
+            <Box
+              sx={(theme) => ({
+                p: 2.5,
+                borderRadius: 2,
+                border: `1px dashed ${theme.palette.divider}`,
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 1.5,
+              })}
+            >
+              <Typography variant="body2" color="text.secondary">
+                请先在顶部选择或创建知识库，即可查看文档列表与引用证据。
+              </Typography>
+              <Button
+                component={RouterLink}
+                to="/admin/knowledge-base"
+                variant="outlined"
+                size="small"
+              >
+                前往知识库管理
+              </Button>
+            </Box>
+          )}
+          {!loading && activeKbId && documentsLoaded && documents.length === 0 && (
             <Typography variant="body2" color="text.secondary">
               提问后可在这里查看引用片段。当前知识库还没有文档。
             </Typography>

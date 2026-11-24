@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Box,
+  Button,
   CircularProgress,
   IconButton,
   MenuItem,
@@ -8,6 +9,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import { Refresh as RefreshIcon } from '@mui/icons-material';
 import type { SelectChangeEvent } from '@mui/material';
 import { listWorkspaceKnowledgeBases } from '../../services/kbService';
@@ -76,6 +78,15 @@ export function KnowledgeBaseSelector() {
             <RefreshIcon fontSize="small" />
           </IconButton>
         </Tooltip>
+        <Button
+          component={RouterLink}
+          to="/admin/knowledge-base"
+          size="small"
+          variant="outlined"
+          sx={{ py: 0.25, px: 1, fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+        >
+          前往创建
+        </Button>
       </Box>
     );
   }

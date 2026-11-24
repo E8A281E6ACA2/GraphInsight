@@ -745,9 +745,18 @@ const KnowledgeBasePage: React.FC = () => {
               {loading ? (
                 <LoadingState label="正在加载知识库" minHeight={260} />
               ) : documents.length === 0 ? (
-                <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
-                  {t('kbGov.emptyActiveDocs')}
-                </Typography>
+                <Stack spacing={1.5} alignItems="center" sx={{ py: 5 }}>
+                  <Typography color="text.secondary" textAlign="center">
+                    {t('kbGov.emptyActiveDocs')}
+                  </Typography>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    onClick={() => navigate('/workspace')}
+                  >
+                    前往图谱工作台上传文档
+                  </Button>
+                </Stack>
               ) : (
                 <TableContainer>
                   <Table>

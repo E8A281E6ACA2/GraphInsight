@@ -26,6 +26,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -50,6 +51,63 @@ import {
   type AuditSpillStatus,
 } from '../../services/auditOpsUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  login: '管理员登录',
+  logout: '退出登录',
+  chat_session_created: '创建对话会话',
+  chat_message_sent: '发送对话消息',
+  authz_rejected: '权限校验拦截',
+  branding_read_rejected: '品牌配置读取拦截',
+  branding_updated: '更新品牌配置',
+  license_read_rejected: '授权信息读取拦截',
+  license_activated: '激活商业授权',
+  parser_engine_read_rejected: '解析引擎读取拦截',
+  parser_engine_created: '新增解析引擎',
+  parser_engine_updated: '更新解析引擎',
+  parser_engine_deleted: '删除解析引擎',
+  document_uploaded: '上传文档',
+  document_deleted: '删除文档',
+  document_restored: '恢复文档',
+  kb_created: '创建知识库',
+  kb_updated: '更新知识库',
+  chunk_override_updated: '更新单切片覆写',
+  chunk_override_deleted: '重置单切片覆写',
+};
+
+const AUDIT_OUTCOME_LABELS: Record<string, string> = {
+  success: '成功',
+  rejected: '已拦截',
+  error: '异常',
+};
+
+const AUDIT_ERROR_CODE_LABELS: Record<string, string> = {
+  UNAUTHORIZED: '未登录或令牌失效',
+  FORBIDDEN: '权限不足',
+};
+
+const AUDIT_SCOPE_LABELS: Record<string, string> = {
+  global: '全局',
+  kb: '知识库',
+  tenant: '租户',
+};
+
+const AUDIT_DELIVERY_LABELS: Record<string, string> = {
+  independent_tx: '独立事务',
+  spill: '溢出缓冲',
+  inline_tx: '同步事务',
+};
+
+function formatAuditAction(action: string): string {
+  return AUDIT_ACTION_LABELS[action] || action;
+}
+
+function formatAuditOutcome(outcome: string, errorCode?: string | null): string {
+  const base = AUDIT_OUTCOME_LABELS[outcome] || outcome;
+  if (!errorCode) return base;
+  const errLabel = AUDIT_ERROR_CODE_LABELS[errorCode] || errorCode;
+  return `${base} (${errLabel})`;
+}
 
 const AuditLedgerPage: React.FC = () => {
   const navigate = useNavigate();
@@ -262,9 +320,9 @@ const AuditLedgerPage: React.FC = () => {
                   }}
                 >
                   <MenuItem value="">{t('auditLedger.filter.all')}</MenuItem>
-                  <MenuItem value="success">success</MenuItem>
-                  <MenuItem value="rejected">rejected</MenuItem>
-                  <MenuItem value="error">error</MenuItem>
+                  <MenuItem value="success">成功 (success)</MenuItem>
+                  <MenuItem value="rejected">已拦截 (rejected)</MenuItem>
+                  <MenuItem value="error">异常 (error)</MenuItem>
                 </Select>
               </FormControl>
               <TextField
@@ -331,29 +389,45 @@ const AuditLedgerPage: React.FC = () => {
                           <TableCell sx={{ whiteSpace: 'nowrap' }}>
                             {new Date(row.occurred_at).toLocaleString()}
                           </TableCell>
-                          <TableCell>
-                            <Typography variant="body2" fontWeight={600}>
-                              {row.action}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
+                          <TableCell sx={{ maxWidth: 260 }}>
+                            <Tooltip title={`${row.action} · ${row.resource}${row.resource_id ? `:${row.resource_id}` : ''}`} arrow>
+                              <Typography variant="body2" fontWeight={600}>
+                                {formatAuditAction(row.action)}
+                              </Typography>
+                            </Tooltip>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              sx={{ wordBreak: 'break-all' }}
+                            >
                               {row.resource}{row.resource_id ? `:${row.resource_id}` : ''}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Chip
-                              size="small"
-                              color={getAuditOutcomeChipColor(row.outcome)}
-                              label={row.error_code ? `${row.outcome} (${row.error_code})` : row.outcome}
-                            />
+                            <Tooltip title={row.error_code ? `${row.outcome} (${row.error_code})` : row.outcome} arrow>
+                              <Chip
+                                size="small"
+                                color={getAuditOutcomeChipColor(row.outcome)}
+                                label={formatAuditOutcome(row.outcome, row.error_code)}
+                              />
+                            </Tooltip>
                           </TableCell>
-                          <TableCell>
+                          <TableCell sx={{ maxWidth: 200 }}>
                             <Typography variant="body2">{row.actor_subject || '-'}</Typography>
-                            <Typography variant="caption" color="text.secondary">
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              sx={{ wordBreak: 'break-all' }}
+                            >
                               {row.trace_id || row.event_id}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Chip size="small" variant="outlined" label={row.scope_type} />
+                            <Tooltip title={row.scope_type} arrow>
+                              <Chip size="small" variant="outlined" label={AUDIT_SCOPE_LABELS[row.scope_type] || row.scope_type} />
+                            </Tooltip>
                             {row.kb_id && (
                               <Typography variant="caption" color="text.secondary" display="block">
                                 {row.kb_id}
@@ -361,7 +435,9 @@ const AuditLedgerPage: React.FC = () => {
                             )}
                           </TableCell>
                           <TableCell>
-                            <Chip size="small" variant="outlined" label={row.delivery_mode} />
+                            <Tooltip title={row.delivery_mode} arrow>
+                              <Chip size="small" variant="outlined" label={AUDIT_DELIVERY_LABELS[row.delivery_mode] || row.delivery_mode} />
+                            </Tooltip>
                           </TableCell>
                           <TableCell align="right">
                             <Button

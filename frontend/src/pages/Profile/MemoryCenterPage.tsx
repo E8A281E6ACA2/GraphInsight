@@ -206,8 +206,8 @@ export default function MemoryCenterPage() {
       title="记忆中心"
       subtitle="管理跨会话长期记忆，所有记忆严格归属于个人账号并支持审核、归档与导出"
       actions={
-        <Stack direction="row" spacing={1.5} alignItems="center">
-          <FormControl size="small" sx={{ minWidth: 150 }}>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <FormControl size="small" sx={{ minWidth: 140 }}>
             <InputLabel>分类筛选</InputLabel>
             <Select label="分类筛选" value={categoryFilter} onChange={(e) => setCategoryFilter(String(e.target.value))}>
               <MenuItem value="">全部分类</MenuItem>
@@ -218,13 +218,13 @@ export default function MemoryCenterPage() {
               ))}
             </Select>
           </FormControl>
-          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => void loadMemories()} disabled={loading}>
+          <Button size="small" variant="outlined" startIcon={<RefreshIcon />} onClick={() => void loadMemories()} disabled={loading}>
             刷新
           </Button>
-          <Button variant="outlined" startIcon={<ExportIcon />} onClick={() => void handleExport()}>
+          <Button size="small" variant="outlined" startIcon={<ExportIcon />} onClick={() => void handleExport()}>
             导出 JSON
           </Button>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ bgcolor: '#0F5132', '&:hover': { bgcolor: '#0c4128' } }}>
+          <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ bgcolor: '#0F5132', '&:hover': { bgcolor: '#0c4128' } }}>
             新建记忆
           </Button>
         </Stack>
