@@ -1415,3 +1415,30 @@ class DocumentParserEngine(Base):
         ),
         Index("idx_admin_parser_engines_provider_mode", "provider", "deployment_mode", "deleted_at"),
     )
+
+
+class SystemLicenseState(Base):
+    """Single-active offline Ed25519 commercial license ledger (GI-WO-140.02)."""
+    __tablename__ = "system_license_state"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    state_key = Column(String(32), nullable=False, default="active", server_default=text("'active'"))
+    license_token = Column(Text, nullable=False)
+    license_id = Column(String(64), nullable=False)
+    customer_name = Column(String(128), nullable=False)
+    edition = Column(String(32), nullable=False)
+    issued_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    grace_days = Column(Integer, nullable=False, default=14, server_default=text("14"))
+    machine_fingerprint = Column(String(128), nullable=False, default="", server_default=text("''"))
+    quotas_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    features_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    activated_by = Column(Integer, nullable=True)
+    activated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("state_key", name="uq_system_license_state_key"),
+        CheckConstraint("edition IN ('community', 'pro', 'enterprise', 'oem')", name="ck_system_license_edition"),
+        CheckConstraint("grace_days >= 0 AND grace_days <= 90", name="ck_system_license_grace_days"),
+    )

@@ -43,6 +43,7 @@ const AutomationsPage = lazy(() => import('./pages/Automations/AutomationsPage')
 const SharedSpacesPage = lazy(() => import('./pages/Spaces/SharedSpacesPage'));
 const MemoryCenterPage = lazy(() => import('./pages/Profile/MemoryCenterPage'));
 const ParserEnginesPage = lazy(() => import('./pages/Admin/ParserEnginesPage'));
+const LicensePage = lazy(() => import('./pages/Admin/LicensePage'));
 const EmbedChatWidget = lazy(() => import('./pages/Embed/EmbedChatWidget'));
 
 const PanelLoading = ({ label }: { label: string }) => (
@@ -308,6 +309,7 @@ function App() {
         <Route path="spaces" element={<SharedSpacesPage />} />
         <Route path="memories" element={<MemoryCenterPage />} />
         <Route path="parsers" element={<ParserEnginesPage />} />
+        <Route path="license" element={<LicensePage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
       </Routes>

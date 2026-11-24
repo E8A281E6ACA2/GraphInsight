@@ -61,7 +61,9 @@ func isOpsWriteFreezeExemptPOSTPath(p string) bool {
 		"/api/v1/admin/auth/login",
 		"/api/v1/admin/auth/logout",
 		"/api/v1/admin/audit/events/replay",
-		"/api/v1/admin/ops/write-freeze":
+		"/api/v1/admin/ops/write-freeze",
+		"/api/v1/admin/license/activate",
+		"/api/v1/admin/license/verify-preview":
 		return true
 	default:
 		return false
@@ -361,6 +363,7 @@ func registerRoutesForServer(
 	mux.HandleFunc("/api/v1/webhooks/im/", buildPublicIMWebhookHandler(cfg, logger, guard, asAdminIMWebhookStore(adminStore), adminStore, orchestratorClient, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA))
 	registerNativeStage21Routes(mux, cfg, logger, guard, adminStore)
 	registerNativeStage22Routes(mux, cfg, logger, guard, adminStore)
+	mux.HandleFunc("/api/v1/system/license", buildPublicLicenseSummaryHandler(asAdminLicenseStore(adminStore), ""))
 	registerPublicCompatibilityRoutes(mux, logger)
 	registerMediaRoutes(mux, logger, cfg)
 }
@@ -963,6 +966,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	parsersHandler := buildAdminParsersHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminParserEngineStore(adminStore), adminStore)
 	mux.HandleFunc("/api/v1/admin/parsers", parsersHandler)
 	mux.HandleFunc("/api/v1/admin/parsers/", parsersHandler)
+
+	licenseHandler := buildAdminLicenseHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminLicenseStore(adminStore), adminStore, "")
+	mux.HandleFunc("/api/v1/admin/license", licenseHandler)
+	mux.HandleFunc("/api/v1/admin/license/", licenseHandler)
 
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())
