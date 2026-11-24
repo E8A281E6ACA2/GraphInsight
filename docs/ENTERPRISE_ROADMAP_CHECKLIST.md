@@ -776,3 +776,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI130_STAGE19_DELIVERY.md`（SHA-256: `527cf0df7028e734a3fbfa4f16cae5688b455eab944a8717632c053d40d3d4d1`）。
   - 独立 QA 验收：`STAGE19_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `027e6cc3f064903614e13a5e8e5f7b6b953058523fa73328a5ad5a41ef5efcda`，结论 `PASS_STAGE19_APIKEYS_AND_EMBED`）。
   - 独立非作者评审：`GI_WO_130_01_STAGE19_CODE_REVIEW_20261124.md`（SHA-256: `81a566f01c6e998fce9fce16984bc2ab378a196c2ed759590d20016f3c525606`，结论 `ACCEPT_STAGE19_APIKEYS_AND_EMBED`）。
+
+## 阶段 20（对外 MCP 服务契约、无依赖 CLI 工具与企业 IM 签名 Webhook 集成，2026-11-24）
+
+- [x] **`GI-WO-130.02` 对外 MCP Server 端点、薄 CLI 工具契约与企业 IM 机器人接入框架**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_im_channels.py`（使用 `ADMIN_DATABASE_URL`，登记为第 23 号回滚用例）中新增 `im_webhook_channels`（含 `(provider, name)` 在 `deleted_at IS NULL` 下的双方言部分唯一索引 `uq_im_channels_active_name`）与 `webhook_nonces`（重放保护唯一索引 `uq_webhook_nonces_provider_channel_hash`）。
+  - Go 控制面新增 `im_channels.go`（Webhook 签名密钥经 `EncryptModelAPIKey` AES-256-GCM 密文落盘、读接口脱敏预览、原子 `RecordWebhookNonceOnce` 防重放）、`mcp_outbound_native.go`（`/api/v1/mcp` 支持 POST JSON-RPC 2.0 与 GET SSE，提供 `list_knowledge_bases`、`search_kb` 及严格禁用任意 Cypher 注入 `400 RAW_CYPHER_FORBIDDEN` 的 `query_graph`，强制 `EnforceAPIKeyKBScope` + `ReadSnapshot` 读快照校验）与 `im_webhooks_native.go`（全局未加域渠道管理 `/api/v1/admin/im/channels*` + 严格按“启用校验 -> `±300s` 时间戳窗口 -> 常量时间签名对比 -> 原子 Nonce 落库”四步顺序的入站端点 `/api/v1/webhooks/im/{provider}/{channel_uid}`，失败即写入脱敏拒绝审计）。
+  - Python 无状态适配与 CLI 层新增 `backend/services/im_adapters/`（零 `admin.*` 导入、零新增 FastAPI 路由，维持 `10/10` 内部路由清单）与零第三方依赖的 `scripts/gi_cli.py`（配合 `docs/CLI_CONTRACT.md` 支持非交互认证、知识库上传、构图轮询、问答与 MCP 探测）。
+  - 前端新增纯 TS 助手 `integrationsUtils.ts`、未加域客户端 `integrationsService.ts`、三页签开放集成管理台 `IntegrationsPage.tsx`（`/admin/integrations`、侧边栏 `nav.item.integrations`）及离线单测 `stage20-integrations-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 20）**：
+  - 契约冻结：`GI_WO_130_02_STAGE20_CONTRACT_20261124.md`（SHA-256: `15998848a6fd209f7da07a0e75f636dff2e74b79ee561d13b6a41f4783506206`）。
+  - 契约评审：`GI_WO_130_02_STAGE20_CONTRACT_REVIEW_20261124.md`（SHA-256: `293572131a3b54504c3b19e0e80cb5d70b3de33c06109cf0b692fd36bfc2fb1a`，结论 `ACCEPT_STAGE20_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI130_STAGE20_DELIVERY.md`（SHA-256: `e7133283317d3f278f5b26aa5312b5c667929572f6efece6533d7bf32d6bb911`）。
+  - 独立 QA 验收：`STAGE20_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `61bd347c7198b036c428d807c9b23c9e801299be815041d1de9af3b528c7e71e`，结论 `PASS_STAGE20_MCP_IM_CLI`）。
+  - 独立非作者评审：`GI_WO_130_02_STAGE20_CODE_REVIEW_20261124.md`（SHA-256: `da6a5a029b8d4b2c5901afa35574886c39528c478534d923831f7c20c888a98a`，结论 `ACCEPT_STAGE20_MCP_IM_CLI`）。
