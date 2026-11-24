@@ -846,3 +846,16 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI140_STAGE24_DELIVERY.md`（SHA-256: `d33c14309764526d3668e3a403cf2a48b02dc600439d5830c70b6126ed0335b0`）。
   - 独立 QA 验收：`STAGE24_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `354882c82038bf60c7eceadb98940ab418cbf85ba80bcd46da36e7f4ca574ca6`，结论 `PASS_STAGE24_LICENSE_ENGINE`）。
   - 独立非作者评审：`GI_WO_140_02_STAGE24_CODE_REVIEW_20261124.md`（SHA-256: `91e5f44fcdea35fce9598312694cb8b64d027d62fadc40ed4f9f6c6db3a210d0`，结论 `ACCEPT_STAGE24_LICENSE_ENGINE`）。
+
+## 阶段 25（动态白标 OEM 品牌管理与 SVG 安全净化中心，2026-11-24）
+
+- [x] **`GI-WO-140.03` 动态白标 OEM 品牌设置（自定义 Logo / Favicon / 配色与嵌入式组件继承）**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_branding_config.py`（使用 `ADMIN_DATABASE_URL`，登记为第 28 号回滚用例）中落地 `system_branding_configs`（单态唯一约束 `uq_system_branding_key`）。
+  - Go 控制面落地 `branding_config.go`（分级容量上限、光栅/ICO 魔数校验、严苛 `#RRGGBB` 色彩校验与 fail-closed SVG XSS 净化：阻断 `<script>`、`<foreignObject>`、`<iframe>`、`on*=` 事件及外部链接）与 `admin_branding_native.go`（公开无敏 `/api/v1/public/branding*` 在输出 SVG 时强制下发 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` + `nosniff`；管理端 `/api/v1/admin/branding*` 强制全局未加域鉴权 `400 INVALID_SCOPE`、`OpsWriteFreezeGuard` 及 Stage 24 `white_label` 授权门禁 `403 LICENSE_FEATURE_DISABLED` / `403 LICENSE_READONLY_GRACE`）。
+  - 前端新增纯 TS 助手 `brandingUtils.ts`、未加域客户端 `brandingService.ts`、全局上下文 `BrandingContext.tsx`（实时同步 `document.title`、Favicon 与 CSS 品牌色变量）、白标管理台 `BrandingPage.tsx`（`/admin/branding`），并在 `AdminAuthLayout`、`AdminLayout`、`TopBar` 与 `EmbedChatWidget` 完成全链路动态品牌继承及离线单测 `stage25-whitelabel-branding-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 25）**：
+  - 契约冻结：`GI_WO_140_03_STAGE25_CONTRACT_20261124.md`（SHA-256: `63ed348202fd66047fbae22b8f2f6d18c1b7106dac73dd67f5ea741545212430`）。
+  - 契约评审：`GI_WO_140_03_STAGE25_CONTRACT_REVIEW_20261124.md`（SHA-256: `68a71822b2540e7cec226b386ddd686f1dd278e27e5b5ee3a46f578bef1cd9d6`，结论 `ACCEPT_STAGE25_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI140_STAGE25_DELIVERY.md`（SHA-256: `144dd52e1ee56547cae37491ace6da76e81a2837883723328226f9c87cc655c0`）。
+  - 独立 QA 验收：`STAGE25_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `a013b08a0efa803510735d611388beaf48b3677214b29e80b3a89fe0cc8f6eb1`，结论 `PASS_STAGE25_WHITELABEL_BRANDING`）。
+  - 独立非作者评审：`GI_WO_140_03_STAGE25_CODE_REVIEW_20261124.md`（SHA-256: `57f9e62ba6efe52bd5f1884ab69c0d80ae0cb0b2bc66d89724d431e0add443eb`，结论 `ACCEPT_STAGE25_WHITELABEL_BRANDING`）。
