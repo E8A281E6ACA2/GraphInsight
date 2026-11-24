@@ -35,6 +35,8 @@ EXPECTED_INTERNAL_PATHS = {
     "/api/internal/vector/delete-doc",
     "/api/internal/jobs/wake",
     "/api/internal/agent/execute",
+    "/api/internal/mcp/discover",
+    "/api/internal/mcp/invoke",
 }
 
 

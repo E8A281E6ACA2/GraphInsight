@@ -72,6 +72,7 @@ type Config struct {
 	DrainLeaseNodeID              string
 	OpsWriteFreezeCheckEnabled    bool
 	ModelProbeAllowPrivateHosts   bool
+	MCPAllowStdio                 bool
 }
 
 func Load() Config {
@@ -149,6 +150,7 @@ func Load() Config {
 		DrainLeaseNodeID:              defaultDrainNodeID(),
 		OpsWriteFreezeCheckEnabled:    envBoolOrDefault("OPS_WRITE_FREEZE_CHECK_ENABLED", false),
 		ModelProbeAllowPrivateHosts:   envBoolOrDefault("MODEL_PROBE_ALLOW_PRIVATE_HOSTS", false),
+		MCPAllowStdio:                 envBoolOrDefault("MCP_ALLOW_STDIO", false),
 	}
 }
 

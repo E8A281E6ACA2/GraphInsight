@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
@@ -18,6 +19,13 @@ from services.read_snapshot import (
     ReadSnapshotError,
     close_read_snapshot,
     open_read_snapshot,
+)
+from services.mcp_client_service import (
+    MCPApprovalError,
+    MCPClientService,
+    compute_mcp_args_sha256,
+    decrypt_mcp_auth_headers,
+    verify_mcp_approval_token,
 )
 from services.web_search_service import WebSearchError, search_web
 
@@ -36,8 +44,9 @@ ALLOWED_AGENT_TOOLS: Tuple[str, ...] = (
 )
 ALLOWED_AGENT_TOOL_SET = frozenset(ALLOWED_AGENT_TOOLS)
 ALLOWED_TRACE_KINDS = frozenset(
-    {"thought", "action", "observation", "tool_error", "citation", "answer", "cancelled", "revoked"}
+    {"thought", "action", "observation", "tool_error", "citation", "answer", "cancelled", "revoked", "approval_required"}
 )
+_MCP_TOOL_NAME_RE = re.compile(r"^mcp:([a-z0-9][a-z0-9_-]{1,62}):([a-zA-Z0-9._:/-]{1,128})$")
 
 MIN_REACT_ITERATIONS = 1
 MAX_REACT_ITERATIONS = 12
@@ -67,6 +76,14 @@ class AgentTemplateError(AgentEngineError):
 
 class AgentToolValidationError(AgentEngineError):
     """Raised when tool allowlists or iteration bounds are invalid."""
+
+
+class MCPApprovalRequiredError(AgentEngineError):
+    """Raised when a confirm_before_write MCP tool lacks a valid signed approval token."""
+
+    def __init__(self, pending_approval: Dict[str, Any], message: str = "approval required for MCP tool") -> None:
+        super().__init__(message)
+        self.pending_approval = dict(pending_approval)
 
 
 @dataclass(frozen=True)
@@ -116,6 +133,8 @@ class AgentExecuteRequest:
     expected_auth_version: Optional[int] = None
     operator_id: Optional[int] = None
     web_search_provider: Optional[Dict[str, Any]] = None
+    mcp_approval_tokens: Dict[str, str] = field(default_factory=dict)
+    approval_secret: str = ""
 
 
 @dataclass
@@ -129,6 +148,7 @@ class AgentExecuteResult:
     generation_id: Optional[str] = None
     awaiting_user: bool = False
     termination_reason: str = "completed"
+    pending_approval: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -141,18 +161,26 @@ class AgentExecuteResult:
             "generation_id": self.generation_id,
             "awaiting_user": self.awaiting_user,
             "termination_reason": self.termination_reason,
+            "pending_approval": self.pending_approval,
         }
 
 
+def parse_mcp_tool_identifier(tool_name: str) -> Optional[Tuple[str, str]]:
+    match = _MCP_TOOL_NAME_RE.match(str(tool_name or "").strip())
+    if not match:
+        return None
+    return match.group(1), match.group(2)
+
+
 def validate_enabled_tools(tools: Optional[Sequence[str]]) -> List[str]:
-    """Validate and deduplicate tool names against the 10-tool contract allowlist."""
+    """Validate and deduplicate tool names against the 10-tool allowlist and mcp:<server>:<tool> identifiers."""
     if not tools:
         raise AgentToolValidationError("enabled_tools must contain at least one allowed tool")
     out: List[str] = []
     seen: set[str] = set()
     for raw in tools:
         name = str(raw or "").strip()
-        if name not in ALLOWED_AGENT_TOOL_SET:
+        if name not in ALLOWED_AGENT_TOOL_SET and parse_mcp_tool_identifier(name) is None:
             raise AgentToolValidationError(f"unsupported agent tool: {name!r}")
         if name not in seen:
             seen.add(name)
@@ -332,6 +360,8 @@ class ReActAgentEngine:
         snapshot_opener: Optional[Callable[..., ReadSnapshot]] = None,
         snapshot_closer: Optional[Callable[[Session, Optional[ReadSnapshot]], int]] = None,
         active_verifier: Optional[Callable[..., Tuple[bool, str]]] = None,
+        mcp_tool_resolver: Optional[Callable[[str, str], Optional[Dict[str, Any]]]] = None,
+        mcp_invoker: Optional[Callable[..., Any]] = None,
     ) -> None:
         self._planner = planner
         self._retriever = retriever
@@ -341,6 +371,8 @@ class ReActAgentEngine:
         self._snapshot_opener = snapshot_opener
         self._snapshot_closer = snapshot_closer
         self._active_verifier = active_verifier
+        self._mcp_tool_resolver = mcp_tool_resolver
+        self._mcp_invoker = mcp_invoker
 
     def _check_active(
         self,
@@ -631,6 +663,96 @@ class ReActAgentEngine:
             )
             return obs, [], False
 
+        mcp_parts = parse_mcp_tool_identifier(tool_name)
+        if mcp_parts is not None:
+            server_uid, remote_tool_name = mcp_parts
+            tool_meta: Optional[Dict[str, Any]] = None
+            if self._mcp_tool_resolver is not None:
+                tool_meta = self._mcp_tool_resolver(server_uid, remote_tool_name)
+            elif db is not None:
+                row = db.execute(
+                    text(
+                        "SELECT s.transport, s.endpoint_url, s.auth_headers_encrypted, "
+                        "s.timeout_seconds, s.allow_private_hosts, s.is_enabled, "
+                        "t.permission_mode, t.is_enabled "
+                        "FROM mcp_tools t JOIN mcp_servers s ON t.server_id = s.id "
+                        "WHERE s.server_uid = :suid AND t.tool_name = :tname"
+                    ),
+                    {"suid": server_uid, "tname": remote_tool_name},
+                ).fetchone()
+                if row is not None:
+                    tool_meta = {
+                        "transport": str(row[0] or ""),
+                        "endpoint_url": str(row[1] or ""),
+                        "auth_headers_encrypted": str(row[2] or ""),
+                        "timeout_seconds": float(row[3] or 15),
+                        "allow_private_hosts": bool(row[4]),
+                        "server_enabled": bool(row[5]),
+                        "permission_mode": str(row[6] or "read_only"),
+                        "tool_enabled": bool(row[7]),
+                    }
+            if not tool_meta or not bool(tool_meta.get("server_enabled", True)) or not bool(tool_meta.get("tool_enabled", True)):
+                raise AgentEngineError(f"MCP tool {tool_name} is missing or disabled")
+
+            perm_mode = str(tool_meta.get("permission_mode") or "read_only").strip().lower()
+            clean_args = {k: v for k, v in dict(tool_input or {}).items() if k != "_approval_token"}
+            args_sha256 = compute_mcp_args_sha256(clean_args)
+
+            if perm_mode == "confirm_before_write":
+                token = str(req.mcp_approval_tokens.get(tool_name) or tool_input.get("_approval_token") or "").strip()
+                secret = str(req.approval_secret or os.environ.get("ADMIN_SECRET_KEY") or "").strip()
+                pending_meta = {
+                    "server_uid": server_uid,
+                    "tool_name": remote_tool_name,
+                    "arguments": clean_args,
+                    "args_sha256": args_sha256,
+                    "permission_mode": perm_mode,
+                }
+                if not token or not secret:
+                    raise MCPApprovalRequiredError(pending_meta, "missing approval token for confirm_before_write MCP tool")
+                try:
+                    verify_mcp_approval_token(
+                        secret,
+                        token,
+                        principal_id=int(req.principal_id or 0),
+                        server_uid=server_uid,
+                        tool_name=remote_tool_name,
+                        args_sha256=args_sha256,
+                    )
+                except MCPApprovalError as exc:
+                    pending_meta["reason"] = str(exc)
+                    raise MCPApprovalRequiredError(pending_meta, str(exc)) from exc
+
+            auth_headers = dict(tool_meta.get("auth_headers") or {})
+            if not auth_headers and tool_meta.get("auth_headers_encrypted"):
+                secret = str(req.approval_secret or os.environ.get("ADMIN_SECRET_KEY") or "").strip()
+                auth_headers = decrypt_mcp_auth_headers(secret, str(tool_meta["auth_headers_encrypted"]))
+
+            if self._mcp_invoker is not None:
+                inv_res = self._mcp_invoker(
+                    server_uid=server_uid,
+                    transport=str(tool_meta.get("transport") or "streamable_http"),
+                    endpoint_url=str(tool_meta.get("endpoint_url") or ""),
+                    tool_name=remote_tool_name,
+                    arguments=clean_args,
+                    auth_headers=auth_headers,
+                    timeout_seconds=float(tool_meta.get("timeout_seconds") or 15.0),
+                    allow_private_hosts=bool(tool_meta.get("allow_private_hosts", False)),
+                )
+            else:
+                inv_res = MCPClientService().invoke_tool(
+                    server_uid=server_uid,
+                    transport=str(tool_meta.get("transport") or "streamable_http"),
+                    endpoint_url=str(tool_meta.get("endpoint_url") or ""),
+                    tool_name=remote_tool_name,
+                    arguments=clean_args,
+                    auth_headers=auth_headers,
+                    timeout_seconds=float(tool_meta.get("timeout_seconds") or 15.0),
+                    allow_private_hosts=bool(tool_meta.get("allow_private_hosts", False)),
+                )
+            res_dict = inv_res.to_dict() if hasattr(inv_res, "to_dict") else dict(inv_res)
+            return {"tool": tool_name, **res_dict}, [], False
+
         raise AgentToolValidationError(f"unsupported tool {tool_name!r}")
 
     def _run_tool_bounded(
@@ -813,6 +935,24 @@ class ReActAgentEngine:
                             awaiting_user=True,
                             termination_reason="ask_user",
                         )
+                except MCPApprovalRequiredError as exc:
+                    _emit(
+                        "approval_required",
+                        str(exc),
+                        tool=action_name,
+                        metadata=exc.pending_approval,
+                    )
+                    return AgentExecuteResult(
+                        status="awaiting_approval",
+                        answer=f"Approval required before executing {action_name}.",
+                        citations=citations,
+                        trace=[f.to_dict() for f in trace],
+                        steps_executed=iteration,
+                        model_calls=model_calls,
+                        generation_id=req.generation_id,
+                        termination_reason="approval_required",
+                        pending_approval=exc.pending_approval,
+                    )
                 except (TimeoutError, WebSearchError, ReadSnapshotError, AgentEngineError, Exception) as exc:
                     err_msg = f"{type(exc).__name__}: {exc}"
                     observations.append({"tool": action_name, "error": err_msg})

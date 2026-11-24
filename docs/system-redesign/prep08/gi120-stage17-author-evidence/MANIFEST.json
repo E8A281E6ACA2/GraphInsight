@@ -1,0 +1,335 @@
+{
+  "stage": "Stage 17 (GI-WO-120.02 — MCP Client Service & Tool Governance)",
+  "role": "Author/Operator (Step 17B Isolated Implementation)",
+  "generated_at_utc": "2026-11-24T01:53:05Z",
+  "baseline_git_anchor": "4516c9f6d43fbcca700b7fcfb89d9d8549b68893",
+  "worktree_path": "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance",
+  "governing_contract": {
+    "path": "docs/system-redesign/prep08/GI_WO_120_02_STAGE17_CONTRACT_20261124.md",
+    "sha256": "856c38d128d55206a9a37f1522dd3928e2b57621fc360d7a6af070c6d2b190bd"
+  },
+  "governing_contract_review": {
+    "path": "docs/system-redesign/prep08/GI_WO_120_02_STAGE17_CONTRACT_REVIEW_20261124.md",
+    "sha256": "32a407e907007c6df15ae9ca8d403c5d5f9b8d22b10126dccdb4d27a7b7f7ca4",
+    "verdict": "ACCEPT_STAGE17_CONTRACT_FOR_IMPLEMENTATION"
+  },
+  "checks": [
+    {
+      "name": "python_internal_route_inventory",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance/backend/tests/check_python_internal_route_inventory_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "10/10 routes PASS (including /api/internal/mcp/discover and /api/internal/mcp/invoke)",
+      "log_file": "python_internal_route_inventory.log"
+    },
+    {
+      "name": "python_stage17_mcp_governance_unit",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance/backend/tests/check_stage17_mcp_governance_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "STAGE17_MCP_GOVERNANCE_UNIT_OK",
+      "log_file": "python_stage17_unit.log"
+    },
+    {
+      "name": "python_stage16_agent_react_and_chunking_unit",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance/backend/tests/check_stage16_agent_react_and_chunking_unit.py"
+      ],
+      "exit_code": 0,
+      "summary": "STAGE16_AGENT_REACT_AND_CHUNKING_UNIT_OK",
+      "log_file": "python_stage16_unit.log"
+    },
+    {
+      "name": "python_migration_rollback_smoke",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance/backend/tests/run_migration_rollback_smoke.py"
+      ],
+      "exit_code": 0,
+      "summary": "21/21 PASS (Cases #1..#21 including migrate_mcp_registry)",
+      "log_file": "python_migration_rollback.log"
+    },
+    {
+      "name": "python_unified_boundary_guards",
+      "argv": [
+        "/home/yuanhuan/projects/GraphInsight/backend/.venv/bin/python3",
+        "/home/yuanhuan/projects/GraphInsight/.claude/worktrees/antigravity-stage17-mcp-governance/backend/tests/run_unified_boundary_guards.py"
+      ],
+      "exit_code": 0,
+      "summary": "30/30 PASS",
+      "log_file": "python_boundary_guards.log"
+    },
+    {
+      "name": "frontend_offline_tsc_build",
+      "argv": [
+        "node --test tests/*.test.cjs",
+        "npx tsc --noEmit --incremental false",
+        "npm run build"
+      ],
+      "exit_code": 0,
+      "summary": "37/37 node --test PASS, 0 tsc errors, vite build clean",
+      "log_file": "frontend_offline_build.log"
+    },
+    {
+      "name": "go_offline_race",
+      "argv": [
+        "/home/yuanhuan/.local/go/bin/go",
+        "test",
+        "-race",
+        "-count=1",
+        "./..."
+      ],
+      "exit_code": 0,
+      "summary": "all Go packages PASS under -race",
+      "log_file": "go_offline_race.log"
+    },
+    {
+      "name": "pg16_migrations_and_go_l2_realpg_race",
+      "argv": [
+        "/home/yuanhuan/.local/go/bin/go",
+        "test",
+        "-v",
+        "-race",
+        "-count=1",
+        "./internal/httpserver",
+        "-run",
+        "L2PG|L2RealPG"
+      ],
+      "container": "gi-stage17-pg16 (postgres:16-alpine, 127.0.0.1:55443, removed cleanly)",
+      "exit_code": 0,
+      "summary": "PASS=16 SKIP=0 FAIL=0 (including TestStage17MCPGovernanceL2RealPG)",
+      "log_file": "go_l2_realpg.log"
+    }
+  ],
+  "frozen_files": [
+    {
+      "path": "go-backend/internal/adminstore/config_offline_reader.go",
+      "sha256": "04b51a8ed7c1a4f837cb0d99191cddb6b27b9faedd6b09f901e304f8bd6622bd",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/config_authz_facts.go",
+      "sha256": "298f6c853d33a43b7625c1fe71c0ca28c08e3fd15645e45c70ed79925bc6bbf3",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/retrieval_mode_cas.go",
+      "sha256": "0b692e62f724790e9f935aa010447b2b91ffa34967d6bfc26e2ea137b16da406",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/retrieval_mode_input.go",
+      "sha256": "22cd9dbe57952eea43f9b5ab7b06393846527fe4cf8f4ea81b5879af55c78748",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/client_test.go",
+      "sha256": "db8a5bca78e1185bc1f3f8680389833c751689c1f054910545ec4bf7c13ed3ed",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/tests/identity-client-offline.test.cjs",
+      "sha256": "98b0deb3e351630b250549eb8932136c51aa53384d833f24432c917c98357940",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_identity_contract_test.go",
+      "sha256": "ce9902c519d35c24875d0aa62b8d68f80e37b3305b665135fa0153cc2f54b719",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/configs.go",
+      "sha256": "dbbf44904137ed2c0da284a58507fd0cd67e9445c324e03cbf378e507c1f3216",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/rbac_seed.go",
+      "sha256": "5d07477d4c4b66916044e179d5e8d9b4de40ea63b3e23c93c614c8cc2822cf0b",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/src/services/generationSession.ts",
+      "sha256": "ecc5685ef150340a8138f17bd872285667aad56a39ee1b32c087f7c74a2710c9",
+      "baseline_match": true
+    },
+    {
+      "path": "frontend/src/services/docQa.ts",
+      "sha256": "8eeed51db41c14a631859d7b9939ed8ba369995ebe61c8ab88a1b6b2800c1209",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/httpserver/admin_audit_native.go",
+      "sha256": "af7a95a41316ad7c9b989351af729901103abb80caf3bea3f0891fd48847edbd",
+      "baseline_match": true
+    },
+    {
+      "path": "go-backend/internal/adminstore/audit_ledger.go",
+      "sha256": "f65ff8f33d7d1e93cc7e5c56189f4fcf283fc99b0072a49113e6c523243ff5ba",
+      "baseline_match": true
+    }
+  ],
+  "worktree_files": [
+    {
+      "path": "backend/admin/models.py",
+      "bytes": 47153,
+      "sha256": "7752147392a6ea9f21145b2194293e8fdd1924e8eeead7b44cb49f1ae9e1547e"
+    },
+    {
+      "path": "backend/admin/migrate_mcp_registry.py",
+      "bytes": 13859,
+      "sha256": "e7815de0de6a9cc57807797c115862adbec36acc984512d36db602a6b7aa5959"
+    },
+    {
+      "path": "backend/api/route_registry.py",
+      "bytes": 1114,
+      "sha256": "15a987d88841b858fe72b074d6fd0a3edfb1c8aa1f0fe19cb5049f03fed9e3d3"
+    },
+    {
+      "path": "backend/api/routes/mcp_internal.py",
+      "bytes": 6145,
+      "sha256": "28e0a8cb031b46bac223f860d324d88d7b82fd2c9ba79f9c30416a86f9e0992c"
+    },
+    {
+      "path": "backend/services/agent_react_engine.py",
+      "bytes": 42091,
+      "sha256": "c071f777105914186db168cf686f342c082195081e6750f0d7ea277641899adf"
+    },
+    {
+      "path": "backend/services/mcp_client_service.py",
+      "bytes": 24033,
+      "sha256": "7e492434d5f88168cceb3bf26d331ae723227b83b64fd01b39f9c3dd9a3348c1"
+    },
+    {
+      "path": "backend/tests/check_migrate_mcp_registry_rollback_unit.py",
+      "bytes": 6062,
+      "sha256": "587c9be179578bf7c2cb0c76c501fcef3da1477df2e98829bfc950edde7ccf03"
+    },
+    {
+      "path": "backend/tests/check_python_internal_route_inventory_unit.py",
+      "bytes": 1658,
+      "sha256": "91841194b4c8cf0d1a0d95c42dba109aac17117eb9a2ddeac84220b21863d9ef"
+    },
+    {
+      "path": "backend/tests/check_stage17_mcp_governance_unit.py",
+      "bytes": 13604,
+      "sha256": "ee6fa82b664a9d22641da34bed73f407f40cbfa9b889c4a155f2895cf5b8342f"
+    },
+    {
+      "path": "backend/tests/run_migration_rollback_smoke.py",
+      "bytes": 3829,
+      "sha256": "c933f955286ea04f382c8aba314db7670a10303c04a76e2a450fda831a6248b3"
+    },
+    {
+      "path": "go-backend/internal/config/config.go",
+      "bytes": 9446,
+      "sha256": "8b3346ee6aab174548536882ecdf4b39963a3d40ba4bbc4c5d667c023c372322"
+    },
+    {
+      "path": "go-backend/internal/adminstore/mcp_registry.go",
+      "bytes": 40788,
+      "sha256": "e0185e50f36da59ef9f506167b25c107eca37135f8a8c2b8acc77d45ca7f7a02"
+    },
+    {
+      "path": "go-backend/internal/adminstore/mcp_registry_test.go",
+      "bytes": 4240,
+      "sha256": "f806643ba905c58cff1eb965c01c3fde989bc3e75ddd76c695cbb66fdbb8b0ce"
+    },
+    {
+      "path": "go-backend/internal/httpserver/handlers.go",
+      "bytes": 92165,
+      "sha256": "e3175d6c1a26c4716c1aa82d7c13896879479f71081cd96cc59e1fe0208c8409"
+    },
+    {
+      "path": "go-backend/internal/httpserver/mcp_admin_native.go",
+      "bytes": 26247,
+      "sha256": "e3015d48526e25abf9de9e28900d89ba350b2cb9d4f20b15bc2b8f68b37b6088"
+    },
+    {
+      "path": "go-backend/internal/httpserver/mcp_admin_native_test.go",
+      "bytes": 11326,
+      "sha256": "c61c6ded9458cb0cbdd1cb05766cb78403ddb23d36dc8ca0826d1145f255fc8b"
+    },
+    {
+      "path": "go-backend/internal/httpserver/stage17_mcp_l2_realpg_test.go",
+      "bytes": 12282,
+      "sha256": "34305dbb61835ab769c7fc3a03ecf302abecc84eeed5a1aaca6a48218fa98825"
+    },
+    {
+      "path": "frontend/src/services/mcpService.ts",
+      "bytes": 4123,
+      "sha256": "5695af0940a966b976deb8528ee63d7c434aba3cd7cfb5ff6f1191f631ea9af0"
+    },
+    {
+      "path": "frontend/src/services/mcpUtils.ts",
+      "bytes": 6398,
+      "sha256": "937b35b811ec54e77f1e2e2ac69f7240fc47b684e19a26ae93b65122cd731905"
+    },
+    {
+      "path": "frontend/tests/stage17-mcp-offline.test.cjs",
+      "bytes": 5590,
+      "sha256": "44e181c5db2dd89f8f286bf16049965f9a8eafe2e34901099bf4ad55f10a2945"
+    }
+  ],
+  "evidence_logs": [
+    {
+      "file": "frontend_offline_build.log",
+      "bytes": 12831,
+      "sha256": "cfd9f22c8033175182dec3a8c6dc1bed6985699b2e4fba969d86bae0e7bb06d9"
+    },
+    {
+      "file": "frozen_sha256.log",
+      "bytes": 1492,
+      "sha256": "35280e1b4bf6d201798767c2567df00979740fda2ff47b9113807da5465f0d5b"
+    },
+    {
+      "file": "go_l2_realpg.log",
+      "bytes": 3757,
+      "sha256": "9a5e9e71b880c984cf681f381e65d2e1ca224b73ae677d240becb8f451baaa33"
+    },
+    {
+      "file": "go_offline_race.log",
+      "bytes": 653,
+      "sha256": "957a093ecda67a19905e044bf7749468717660c9560cd488286b08ea4a02e653"
+    },
+    {
+      "file": "pg16_migrations.log",
+      "bytes": 17609,
+      "sha256": "c30e893bfbed683ccb745825e29aff9fc700d6bcf771900d40fc3743633f6454"
+    },
+    {
+      "file": "python_boundary_guards.log",
+      "bytes": 74472,
+      "sha256": "01bd48bf7a71a161c8acf0f25b2d34a9bc2576c1c45ff0bbfa203f6dcaceef91"
+    },
+    {
+      "file": "python_internal_route_inventory.log",
+      "bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    {
+      "file": "python_migration_rollback.log",
+      "bytes": 4112,
+      "sha256": "baf7c16e4f9af67d6075ee0e7762a365099e4c6a18025d4ef4e473b289e8780f"
+    },
+    {
+      "file": "python_stage16_unit.log",
+      "bytes": 3208,
+      "sha256": "bf89cd2b6a463b6d81be358aa0a2ef88df5d23511d86c1b9e50271d5ee156f6b"
+    },
+    {
+      "file": "python_stage17_unit.log",
+      "bytes": 99,
+      "sha256": "2d1842079762b92c067769d3fdd510c4081336d6d0973c428deb9f5d2464d599"
+    },
+    {
+      "file": "worktree_git_status.log",
+      "bytes": 958,
+      "sha256": "dc0ae91384a8740371f38b43fc65c055d99b3e45288e5be31013676cca089853"
+    }
+  ]
+}

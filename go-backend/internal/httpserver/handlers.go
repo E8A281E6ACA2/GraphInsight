@@ -909,6 +909,12 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/web-search/providers", webSearchHandler)
 	mux.HandleFunc("/api/v1/admin/web-search/providers/", webSearchHandler)
 
+	mcpHandler := buildAdminMCPHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asMCPRegistryStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/mcp/servers", mcpHandler)
+	mux.HandleFunc("/api/v1/admin/mcp/servers/", mcpHandler)
+	mux.HandleFunc("/api/v1/admin/mcp/tools/", mcpHandler)
+	mux.HandleFunc("/api/v1/admin/mcp/tool-calls/approve", mcpHandler)
+
 	mux.HandleFunc("/api/v1/admin/logs", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))
 	mux.HandleFunc("/api/v1/admin/logs/", buildAdminLogsHandler(logger, guard, asAdminLogStore(adminStore)))
 

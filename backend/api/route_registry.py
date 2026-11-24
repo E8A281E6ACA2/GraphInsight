@@ -8,6 +8,7 @@ from fastapi import APIRouter, FastAPI
 from api.routes import (
     agent_internal,
     doc_qa_internal,
+    mcp_internal,
     nl2cypher_internal,
     vector_internal,
 )
@@ -20,6 +21,7 @@ INTERNAL_CAPABILITY_ROUTERS: tuple[RouterSpec, ...] = (
     (nl2cypher_internal.internal_router, "/api", ["AI 查询"]),
     (vector_internal.internal_router, "/api", ["向量维护"]),
     (agent_internal.internal_router, "/api", ["智能体执行"]),
+    (mcp_internal.internal_router, "/api", ["MCP 治理"]),
 )
 
 

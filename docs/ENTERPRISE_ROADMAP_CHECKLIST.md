@@ -733,3 +733,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI120_STAGE16_DELIVERY.md`（SHA-256: `57d4fe8779ad7d7777c13a2b47372171f5623f1a552fd53f8e28f7cbe6abf45`）。
   - 独立 QA 验收：`GI120_STAGE16_INDEPENDENT_QA.md`（SHA-256: `c65a8a271961000936e0d874d5032549fb3a1a4dca42c1884673d9a38640fdd8`，结论 `PASS_STAGE16_AGENT_AND_PIPELINE`）。
   - 独立非作者评审：`GI120_STAGE16_INDEPENDENT_REVIEW.md`（SHA-256: `f0aa84a003513a0d5060c68d46b341b419c7e324802a719de5e603df631cff14`，结论 `ACCEPT_STAGE16_AGENT_AND_PIPELINE`）。
+
+## 阶段 17（Batch 2: MCP 客户端服务与工具治理，2026-11-24）
+
+- [x] **`GI-WO-120.02` MCP 客户端服务与外部工具权限治理**：
+  - 数据库层新增 `mcp_servers` 与 `mcp_tools`（双方言可逆迁移 `migrate_mcp_registry.py`，登记为回滚冒烟第 21 号用例 `21/21 PASS`，严格先删子表再删主表且 `migrate` 回退路径对齐 `ADMIN_DATABASE_URL`）。
+  - Go 控制面落地 `mcp_registry.go` 与 `mcp_admin_native.go`，实现全局鉴权隔离（`401 -> 400 INVALID_SCOPE -> 403 -> 503`）、`OpsWriteFreezeGuard`、AEAD 认证头加密（`enc:v1:`）与掩码输出、`stdio` 默认禁用（`400 STDIO_TRANSPORT_DISABLED`）、云元数据 Link-Local（`169.254.0.0/16` / `fe80::/10`）永久硬阻断（含拒绝审计 `mcp_ssrf_rejected`），以及三阶段无锁库工具发现（`POST /api/v1/admin/mcp/servers/{uid}/discover-tools`）与人工审批令牌签发（`POST /api/v1/admin/mcp/tool-calls/approve`）。
+  - Python 服务层落地 `mcp_client_service.py`（DNS + IP SSRF 校验、`<= 1 MiB` 响应封顶、超时降级、单次 HMAC 审批验证）及 `/api/internal/mcp/discover` & `/api/internal/mcp/invoke`（内部路由安全扩容至 `10/10 PASS`，零 `admin.*` 导入）；`agent_react_engine.py` 对 `confirm_before_write` 高危写工具强制 fail-closed 暂停（`approval_required` / `awaiting_approval`）等待有效签名批准。
+  - 前端新增纯 TS 助手 `mcpUtils.ts` 与未加域专用客户端 `mcpService.ts`（`37/37` 单测全过）。
+- [x] **治理与多角色审计矩阵**：
+  - 契约冻结：`GI_WO_120_02_STAGE17_CONTRACT_20261124.md`（SHA-256: `856c38d128d55206a9a37f1522dd3928e2b57621fc360d7a6af070c6d2b190bd`）。
+  - 契约评审：`GI_WO_120_02_STAGE17_CONTRACT_REVIEW_20261124.md`（SHA-256: `32a407e907007c6df15ae9ca8d403c5d5f9b8d22b10126dccdb4d27a7b7f7ca4`，结论 `ACCEPT_STAGE17_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI120_STAGE17_DELIVERY.md`（SHA-256: `363afa4ffc8fa22a050d91ab23ee62b5d4d9e077d1fe9ceb17c925db8f1cb676`）。
+  - 独立 QA 验收：`GI120_STAGE17_INDEPENDENT_QA.md`（SHA-256: `cdd371921830f54536efeee275a208f30eb530dd5ceb28686b54453fb22e6cfc`，结论 `PASS_STAGE17_MCP_GOVERNANCE`）。
+  - 独立非作者评审：`GI120_STAGE17_INDEPENDENT_REVIEW.md`（SHA-256: `e4d08680d0e9877eeed9475d80850f91556d3408991f93a3d4b9e2c82d119f38`，结论 `ACCEPT_STAGE17_MCP_GOVERNANCE`）。

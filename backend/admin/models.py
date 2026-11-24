@@ -836,3 +836,77 @@ class AdminWebSearchProvider(Base):
             sqlite_where=text("is_default = 1"),
         ),
     )
+
+
+class MCPServer(Base):
+    """Registered external MCP server registry with encrypted auth headers (GI-WO-120.02)."""
+    __tablename__ = "mcp_servers"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    server_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    transport = Column(String(32), nullable=False)
+    endpoint_url = Column(String(512), nullable=False, default="", server_default=text("''"))
+    command_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    auth_headers_encrypted = Column(Text, nullable=False, default="", server_default=text("''"))
+    auth_headers_masked_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    has_auth_headers = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    timeout_seconds = Column(Integer, nullable=False, default=15, server_default=text("15"))
+    allow_private_hosts = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    last_sync_status = Column(String(32), nullable=True)
+    last_sync_error = Column(Text, nullable=True)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("server_uid", name="uq_mcp_servers_uid"),
+        CheckConstraint(
+            "transport IN ('sse', 'streamable_http', 'stdio')",
+            name="ck_mcp_servers_transport",
+        ),
+        CheckConstraint(
+            "timeout_seconds >= 1 AND timeout_seconds <= 60",
+            name="ck_mcp_servers_timeout",
+        ),
+        CheckConstraint(
+            "last_sync_status IS NULL OR last_sync_status IN ('success', 'failed', 'timeout', 'unreachable')",
+            name="ck_mcp_servers_sync_status",
+        ),
+        Index("idx_mcp_servers_transport_enabled", "transport", "is_enabled"),
+    )
+
+
+class MCPTool(Base):
+    """Discovered MCP server tools & per-tool governance policy (GI-WO-120.02)."""
+    __tablename__ = "mcp_tools"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    tool_uid = Column(String(64), nullable=False)
+    server_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    server_uid = Column(String(64), nullable=False)
+    tool_name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    input_schema_json = Column(Text, nullable=False, default="{}", server_default=text("'{}'"))
+    permission_mode = Column(String(32), nullable=False, default="read_only", server_default=text("'read_only'"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("tool_uid", name="uq_mcp_tools_uid"),
+        UniqueConstraint("server_id", "tool_name", name="uq_mcp_tools_server_name"),
+        CheckConstraint(
+            "permission_mode IN ('read_only', 'confirm_before_write', 'auto')",
+            name="ck_mcp_tools_permission_mode",
+        ),
+        Index("idx_mcp_tools_server_enabled", "server_uid", "is_enabled"),
+    )
