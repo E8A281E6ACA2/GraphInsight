@@ -832,3 +832,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI140_STAGE23_DELIVERY.md`（SHA-256: `4a6d27bc240336892f6cd028a4a8f98b000e01f03e63859384cfd6c64ff75cf9`）。
   - 独立 QA 验收：`STAGE23_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `f48a693d20105ca8909d196119ead7952b52348a228dd562fdde89956ad840aa`，结论 `PASS_STAGE23_PARSER_CENTER`）。
   - 独立非作者评审：`GI_WO_140_01_STAGE23_CODE_REVIEW_20261124.md`（SHA-256: `f5a0affa923c2d2780188223e2cbe27b6a5bc08ed3c6f99b717cda4a744853e0`，结论 `ACCEPT_STAGE23_PARSER_CENTER`）。
+
+## 阶段 24（Ed25519 离线商业授权引擎与只读宽限期治理，2026-11-24）
+
+- [x] **`GI-WO-140.02` Ed25519 离线商业授权、功能开关与配额引擎**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_license_state.py`（使用 `ADMIN_DATABASE_URL`，登记为第 27 号回滚用例）中落地 `system_license_state`（含 `uq_system_license_state_key` 单态唯一约束及版本/宽限期检查约束）。
+  - Go 控制面落地 `license_engine.go`（标准库 `crypto/ed25519` 离线验签 `GI1.<payload>.<sig>`，运行态仅含公钥零私钥，支持 `GRAPHINSIGHT_LICENSE_PUBLIC_KEY`、主机指纹防迁移、`unlicensed -> active -> grace_readonly -> expired` 生命周期与配额/特性判定）及独立签发工具 `cmd/licensegen/main.go`（`keygen` / `sign` / `verify`）。
+  - Go 接口层落地 `admin_license_native.go`：公开 `GET /api/v1/system/license` 仅透出无敏版本与功能开关（零令牌/零客户名/零指纹 + `X-Content-Type-Options: nosniff`），管理接口 `/api/v1/admin/license*` 执行全局未加域鉴权（`400 INVALID_SCOPE`）与 `GI1.*` 审计全链路脱敏，且续期激活 `/activate` 豁免宽限期与写冻结死锁。
+  - 前端新增纯 TS 助手 `licenseUtils.ts`、未加域客户端 `licenseService.ts`、授权许可工作台 `LicensePage.tsx`（`/admin/license`：设备指纹复制、实时配额进度条、功能开关矩阵、离线预检与激活）及离线单测 `stage24-license-engine-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 24）**：
+  - 契约冻结：`GI_WO_140_02_STAGE24_CONTRACT_20261124.md`（SHA-256: `da8d6ab1391f0f402ca33853d67d56c2eeaf299042a967a475df1d64e6a23bf0`）。
+  - 契约评审：`GI_WO_140_02_STAGE24_CONTRACT_REVIEW_20261124.md`（SHA-256: `366f5e945f2e405e73e08ed373102403523924d8db28c125015fadb057378863`，结论 `ACCEPT_STAGE24_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI140_STAGE24_DELIVERY.md`（SHA-256: `d33c14309764526d3668e3a403cf2a48b02dc600439d5830c70b6126ed0335b0`）。
+  - 独立 QA 验收：`STAGE24_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `354882c82038bf60c7eceadb98940ab418cbf85ba80bcd46da36e7f4ca574ca6`，结论 `PASS_STAGE24_LICENSE_ENGINE`）。
+  - 独立非作者评审：`GI_WO_140_02_STAGE24_CODE_REVIEW_20261124.md`（SHA-256: `91e5f44fcdea35fce9598312694cb8b64d027d62fadc40ed4f9f6c6db3a210d0`，结论 `ACCEPT_STAGE24_LICENSE_ENGINE`）。
