@@ -9,6 +9,7 @@ import { AdminShell } from './components/Admin/AdminLayout';
 import { LoadingState } from './components/Loading/AppleSpinner';
 import { CommandPalette } from './components/Layout/CommandPalette';
 import { LocaleProvider } from './i18n';
+import { BrandingProvider } from './contexts/BrandingContext';
 
 const DocChatPanel = lazy(() => import('./components/ChatPanel/DocChatPanel').then((mod) => ({ default: mod.DocChatPanel })));
 const MainWorkspace = lazy(() => import('./components/Workspace/MainWorkspace').then((mod) => ({ default: mod.MainWorkspace })));
@@ -44,6 +45,7 @@ const SharedSpacesPage = lazy(() => import('./pages/Spaces/SharedSpacesPage'));
 const MemoryCenterPage = lazy(() => import('./pages/Profile/MemoryCenterPage'));
 const ParserEnginesPage = lazy(() => import('./pages/Admin/ParserEnginesPage'));
 const LicensePage = lazy(() => import('./pages/Admin/LicensePage'));
+const BrandingPage = lazy(() => import('./pages/Admin/BrandingPage'));
 const EmbedChatWidget = lazy(() => import('./pages/Embed/EmbedChatWidget'));
 
 const PanelLoading = ({ label }: { label: string }) => (
@@ -231,8 +233,9 @@ function App() {
 
   return (
     <LocaleProvider>
-      {isAuthenticated && <CommandPalette />}
-      <Routes>
+      <BrandingProvider>
+        {isAuthenticated && <CommandPalette />}
+        <Routes>
       <Route path="/" element={<HomeRedirect session={session} />} />
       <Route path="/login" element={<Navigate to="/admin/login" replace />} />
       <Route path="/register" element={<Navigate to="/admin/register" replace />} />
@@ -310,9 +313,11 @@ function App() {
         <Route path="memories" element={<MemoryCenterPage />} />
         <Route path="parsers" element={<ParserEnginesPage />} />
         <Route path="license" element={<LicensePage />} />
+        <Route path="branding" element={<BrandingPage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
-      </Routes>
+        </Routes>
+      </BrandingProvider>
     </LocaleProvider>
   );
 }

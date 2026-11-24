@@ -1442,3 +1442,32 @@ class SystemLicenseState(Base):
         CheckConstraint("edition IN ('community', 'pro', 'enterprise', 'oem')", name="ck_system_license_edition"),
         CheckConstraint("grace_days >= 0 AND grace_days <= 90", name="ck_system_license_grace_days"),
     )
+
+
+class SystemBrandingConfig(Base):
+    """Dynamic OEM white-label branding configuration & sanitized assets (GI-WO-140.03)."""
+    __tablename__ = "system_branding_configs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    brand_key = Column(String(32), nullable=False, default="default", server_default=text("'default'"))
+    brand_name = Column(String(128), nullable=False, default="GraphInsight", server_default=text("'GraphInsight'"))
+    brand_subtitle = Column(String(255), nullable=False, default="知识库工作台", server_default=text("'知识库工作台'"))
+    browser_title = Column(String(255), nullable=False, default="GraphInsight · 知识图谱智能工作台", server_default=text("'GraphInsight · 知识图谱智能工作台'"))
+    login_heading = Column(String(255), nullable=False, default="沉淀团队知识，洞察深层关联", server_default=text("'沉淀团队知识，洞察深层关联'"))
+    login_subheading = Column(String(512), nullable=False, default="将零散文档转化为结构化知识网络，提供有据可查的精准问答体验。", server_default=text("'将零散文档转化为结构化知识网络，提供有据可查的精准问答体验。'"))
+    footer_copyright = Column(String(255), nullable=False, default="企业级数据隔离保护 · 全链路操作可追溯", server_default=text("'企业级数据隔离保护 · 全链路操作可追溯'"))
+    hide_powered_by = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    primary_color = Column(String(16), nullable=False, default="#1B7F79", server_default=text("'#1B7F79'"))
+    accent_color = Column(String(16), nullable=False, default="#2563EB", server_default=text("'#2563EB'"))
+    logo_mime = Column(String(64), nullable=True)
+    logo_data_b64 = Column(Text, nullable=True)
+    favicon_mime = Column(String(64), nullable=True)
+    favicon_data_b64 = Column(Text, nullable=True)
+    login_hero_mime = Column(String(64), nullable=True)
+    login_hero_data_b64 = Column(Text, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("brand_key", name="uq_system_branding_key"),
+    )

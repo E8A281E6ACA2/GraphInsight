@@ -36,6 +36,7 @@ import {
   Memory,
   Menu as MenuIcon,
   MonitorHeart,
+  Palette,
   Person,
   Psychology,
   PsychologyAlt,
@@ -51,6 +52,8 @@ import {
 import { ThemeProvider } from '@mui/material/styles';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useI18n } from '../../i18n';
+import { useBranding } from '../../contexts/BrandingContext';
+import { resolveBrandAssetUrl } from '../../services/brandingUtils';
 import { logoutAdminSession } from '../../services/adminSession';
 import { adminTheme } from '../../theme/adminTheme';
 import { dispatchOpenCommandPalette } from '../Layout/CommandPalette';
@@ -173,6 +176,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
+  const { branding } = useBranding();
   const isMobile = useMediaQuery(adminTheme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const openMobileNav = useCallback(() => setMobileOpen(true), []);
@@ -212,6 +216,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.spaces'), icon: <Groups />, path: '/admin/spaces' },
           { label: t('nav.item.memories'), icon: <PsychologyAlt />, path: '/admin/memories' },
           { label: t('nav.item.license'), icon: <VerifiedUser />, path: '/admin/license' },
+          { label: t('nav.item.branding'), icon: <Palette />, path: '/admin/branding' },
         ],
       },
       {
@@ -255,13 +260,18 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
   const drawer = (
     <Stack sx={{ height: '100%', px: 2, py: 3 }}>
       <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 3 }}>
-        <Box component="img" src="/icon.png" alt="GraphInsight" sx={{ width: 34, height: 34, borderRadius: 1.75 }} />
+        <Box
+          component="img"
+          src={resolveBrandAssetUrl(branding.logo_url, '/icon.png')}
+          alt={branding.brand_name || 'GraphInsight'}
+          sx={{ width: 34, height: 34, borderRadius: 1.75, objectFit: 'contain' }}
+        />
         <Box>
           <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.15 }}>
-            {t('brand.name')}
+            {branding.brand_name || t('brand.name')}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {t('brand.controlPlane')}
+            {branding.brand_subtitle || t('brand.controlPlane')}
           </Typography>
         </Box>
       </Stack>
