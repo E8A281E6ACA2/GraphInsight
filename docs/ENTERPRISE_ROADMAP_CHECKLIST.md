@@ -818,3 +818,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI130_STAGE22_DELIVERY.md`（SHA-256: `83a43aa4e5af2e452fcffaf6d779b68cd67a60e5aab1eea7b195cb9a21d8cd01`）。
   - 独立 QA 验收：`STAGE22_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `00439bf5969d7b718f93217739114ae1aea61be93c93700f46e7bed4531f3d4a`，结论 `PASS_STAGE22_SPACES_AND_MEMORY`）。
   - 独立非作者评审：`GI_WO_130_04_STAGE22_CODE_REVIEW_20261124.md`（SHA-256: `e25b00be6e448c54be7bb87268fe91f264d1a8dd9e6e428275f4f50b31769018`，结论 `ACCEPT_STAGE22_SPACES_AND_MEMORY`）。
+
+## 阶段 23（Batch 4 启幕: 可插拔文档解析引擎中心 — 本地私有 / 云端 API 与单文件对比，2026-11-24）
+
+- [x] **`GI-WO-140.01` 独立文档解析引擎中心（MinerU 本地私有化 / 云端 API / 降级策略与对比）**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_parser_engines.py`（使用 `ADMIN_DATABASE_URL`，登记为第 26 号回滚用例）中落地 `admin_parser_engines`，幂等预置 `builtin-native-default`（受 `409 CANNOT_DELETE_BUILTIN_ENGINE` 保护），包含双方言部分唯一索引（`uq_admin_parser_engines_active_name`、`uq_admin_parser_engines_single_default`）及模式/策略/超时约束。
+  - Go 控制面落地 `parser_engines.go`（密钥经 `EncryptModelAPIKey` AES-256-GCM 密文落盘、空白保留原密文、`clear_api_key` 显式清除、单事务切换默认引擎）与 `admin_parsers_native.go`（`/api/v1/admin/parsers*` 全局未加域鉴权 `400 INVALID_SCOPE` + `OpsWriteFreezeGuard` + 模式感知 SSRF 校验：`cloud_api` 严禁内网/回环，`local_self_hosted` 允许局域网但无条件封禁 `169.254.169.254` / `fe80::/10` 等元数据地址，零 `docker.sock` 或宿主机 shell 执行，并提供 `<= 2 MiB` 有界单文件对比 `/compare` 及 `fallback_native`/`strict_fail` 策略）。
+  - Python 与部署层新增纯标准库无状态助手 `backend/services/parser_registry_helper.py`（零 `admin`/`fastapi`/`sqlalchemy` 导入，维持 `10/10` 内部路由清单）与独立私有部署模板 `docker/docker-compose.parser-mineru.yml`。
+  - 前端新增纯 TS 助手 `parserEngineUtils.ts`、未加域客户端 `parserEngineService.ts`、三页签控制台 `ParserEnginesPage.tsx`（`/admin/parsers`：引擎管理、单文件实时对比、Docker Compose 部署指南）及离线单测 `stage23-parser-center-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 23）**：
+  - 契约冻结：`GI_WO_140_01_STAGE23_CONTRACT_20261124.md`（SHA-256: `a2a4241b12bbc88f0069c78652d946acd489f662abe2a33b55e03a34fec44ee5`）。
+  - 契约评审：`GI_WO_140_01_STAGE23_CONTRACT_REVIEW_20261124.md`（SHA-256: `a75587eadbf3b2150f29a210b37240cf5264ca75b98d33e016aaead99f5352f0`，结论 `ACCEPT_STAGE23_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI140_STAGE23_DELIVERY.md`（SHA-256: `4a6d27bc240336892f6cd028a4a8f98b000e01f03e63859384cfd6c64ff75cf9`）。
+  - 独立 QA 验收：`STAGE23_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `f48a693d20105ca8909d196119ead7952b52348a228dd562fdde89956ad840aa`，结论 `PASS_STAGE23_PARSER_CENTER`）。
+  - 独立非作者评审：`GI_WO_140_01_STAGE23_CODE_REVIEW_20261124.md`（SHA-256: `f5a0affa923c2d2780188223e2cbe27b6a5bc08ed3c6f99b717cda4a744853e0`，结论 `ACCEPT_STAGE23_PARSER_CENTER`）。
