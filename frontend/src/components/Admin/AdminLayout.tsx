@@ -23,6 +23,7 @@ import {
   Code,
   Dashboard,
   Description,
+  DocumentScanner,
   ElectricalServices,
   Extension,
   FactCheck,
@@ -194,6 +195,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.agents'), icon: <Psychology />, path: '/admin/agents' },
           { label: t('nav.item.toolbox'), icon: <Extension />, path: '/admin/toolbox' },
           { label: t('nav.item.jobs'), icon: <WorkHistory />, path: '/admin/jobs' },
+          { label: t('nav.item.parsers'), icon: <DocumentScanner />, path: '/admin/parsers' },
         ],
       },
       {

@@ -1,0 +1,119 @@
+"""Stateless Document Parser Engine registry helpers (Stage 23, GI-WO-140.01).
+
+Contract & ADV-23A-05:
+- Pure Python standard library only (ZERO admin.*, fastapi.*, sqlalchemy.* imports).
+- Provides extension normalization, deploy guide generation, fallback policy
+  evaluation, and comparison metrics without shell or network side effects.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, List, Optional
+
+_DEFAULT_EXTENSIONS = ["pdf", "docx", "md", "txt"]
+
+
+def normalize_parser_extensions(raw_extensions: Optional[Iterable[str]]) -> List[str]:
+    """Normalize supported file extensions to lowercase without leading dots."""
+    if not raw_extensions:
+        return list(_DEFAULT_EXTENSIONS)
+    seen = set()
+    cleaned: List[str] = []
+    for raw in raw_extensions:
+        ext = str(raw or "").strip().lower().lstrip(".")
+        if ext and ext not in seen:
+            seen.add(ext)
+            cleaned.append(ext)
+    return cleaned or list(_DEFAULT_EXTENSIONS)
+
+
+def build_mineru_deploy_guide(device_mode: str = "cuda", port: int = 8009) -> Dict[str, Any]:
+    """Return standalone Docker Compose template & health hints for MinerU self-hosting."""
+    mode = (device_mode or "cuda").strip().lower()
+    if mode not in {"cuda", "cpu"}:
+        mode = "cuda"
+    listen_port = int(port or 8009)
+    if listen_port < 1024 or listen_port > 65535:
+        listen_port = 8009
+
+    compose_yaml = (
+        "services:\n"
+        "  mineru-parser:\n"
+        "    image: opendatalab/mineru:latest\n"
+        "    container_name: graphinsight-mineru-parser\n"
+        "    ports:\n"
+        f'      - "127.0.0.1:{listen_port}:8009"\n'
+        "    environment:\n"
+        f"      - MINERU_DEVICE_MODE={mode}\n"
+        "      - MINERU_MODEL_SOURCE=modelscope\n"
+        "    volumes:\n"
+        "      - ./mineru-models:/root/.cache/modelscope\n"
+        "    healthcheck:\n"
+        '      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8009/health"]\n'
+        "      interval: 20s\n"
+        "      timeout: 5s\n"
+        "      retries: 5\n"
+        "    restart: unless-stopped"
+    )
+    return {
+        "device_mode": mode,
+        "service_port": listen_port,
+        "recommended_url": f"http://127.0.0.1:{listen_port}",
+        "endpoint_path": "/file_parse",
+        "health_path": "/health",
+        "compose_yaml": compose_yaml,
+        "cli_start_command": "docker compose -f docker/docker-compose.parser-mineru.yml up -d",
+    }
+
+
+def evaluate_parser_fallback(
+    engine: Dict[str, Any],
+    remote_result: Optional[str] = None,
+    remote_error: Optional[str] = None,
+    baseline_markdown: str = "",
+) -> Dict[str, Any]:
+    """Evaluate fallback_native vs strict_fail policy when invoking a candidate engine."""
+    policy = str(engine.get("fallback_policy") or "fallback_native").strip().lower()
+    candidate = (remote_result or "").strip()
+    if candidate:
+        return {
+            "ok": True,
+            "markdown": candidate,
+            "fallback_applied": False,
+            "fallback_reason": "",
+        }
+    reason = (remote_error or "remote parser returned empty output").strip()
+    if policy == "strict_fail":
+        return {
+            "ok": False,
+            "markdown": "",
+            "fallback_applied": False,
+            "fallback_reason": reason,
+        }
+    return {
+        "ok": True,
+        "markdown": baseline_markdown,
+        "fallback_applied": True,
+        "fallback_reason": reason,
+    }
+
+
+def build_compare_summary(
+    baseline_markdown: str,
+    candidate_markdown: str,
+    *,
+    fallback_applied: bool = False,
+    fallback_reason: str = "",
+) -> Dict[str, Any]:
+    """Compute concise character/line metrics for side-by-side parser comparison."""
+    base_txt = baseline_markdown or ""
+    cand_txt = candidate_markdown or ""
+    return {
+        "baseline_chars": len(base_txt),
+        "baseline_lines": len(base_txt.splitlines()) if base_txt else 0,
+        "candidate_chars": len(cand_txt),
+        "candidate_lines": len(cand_txt.splitlines()) if cand_txt else 0,
+        "char_delta": len(cand_txt) - len(base_txt),
+        "fallback_applied": bool(fallback_applied),
+        "fallback_reason": (fallback_reason or "").strip(),
+    }

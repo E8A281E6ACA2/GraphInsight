@@ -1,0 +1,20 @@
+# Standalone template for customer self-hosted MinerU document parser service.
+# GraphInsight connects exclusively via HTTP (SSRF-guarded) and never mounts docker.sock.
+
+services:
+  mineru-parser:
+    image: opendatalab/mineru:latest
+    container_name: graphinsight-mineru-parser
+    ports:
+      - "127.0.0.1:8009:8009"
+    environment:
+      - MINERU_DEVICE_MODE=${MINERU_DEVICE_MODE:-cuda}
+      - MINERU_MODEL_SOURCE=${MINERU_MODEL_SOURCE:-modelscope}
+    volumes:
+      - ./mineru-models:/root/.cache/modelscope
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8009/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
