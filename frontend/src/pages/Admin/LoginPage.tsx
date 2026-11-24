@@ -62,9 +62,9 @@ const LoginPage: React.FC = () => {
   };
 
   return (
-    <AdminAuthLayout title={t('auth.login.title')} subtitle={t('auth.login.subtitle')}>
+    <AdminAuthLayout>
       <Card>
-        <CardContent sx={{ p: 4 }}>
+        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
           <Stack spacing={1}>
             <Typography variant="h5" fontWeight={700}>
               {t('auth.login.cardTitle')}

@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import {
   Box,
   Button,
-  Chip,
   CssBaseline,
   Grid,
   Paper,
@@ -15,7 +14,6 @@ import {
   Hub,
   Language,
   Layers,
-  Security,
   Stream,
 } from '@mui/icons-material';
 import { useI18n } from '../../i18n';
@@ -25,7 +23,7 @@ import { adminTheme } from '../../theme/adminTheme';
 import '../../styles/adminTheme.css';
 
 type AdminAuthLayoutProps = {
-  title: string;
+  title?: string;
   subtitle?: string;
   children: ReactNode;
 };
@@ -36,24 +34,19 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
 
   const capabilities = [
     {
-      icon: <Hub fontSize="small" color="primary" />,
+      icon: <Hub fontSize="small" sx={{ color: '#ffffff' }} />,
       title: t('auth.cap1.title'),
       desc: t('auth.cap1.desc'),
     },
     {
-      icon: <Layers fontSize="small" color="primary" />,
+      icon: <Layers fontSize="small" sx={{ color: '#ffffff' }} />,
       title: t('auth.cap2.title'),
       desc: t('auth.cap2.desc'),
     },
     {
-      icon: <Stream fontSize="small" color="primary" />,
+      icon: <Stream fontSize="small" sx={{ color: '#ffffff' }} />,
       title: t('auth.cap3.title'),
       desc: t('auth.cap3.desc'),
-    },
-    {
-      icon: <Security fontSize="small" color="primary" />,
-      title: t('auth.cap4.title'),
-      desc: t('auth.cap4.desc'),
     },
   ];
 
@@ -131,19 +124,7 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
                     border: '1px solid rgba(255, 255, 255, 0.14)',
                   }}
                 >
-                  <Stack spacing={2.5}>
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <Chip
-                        label={t('brand.controlPlane')}
-                        size="small"
-                        sx={{
-                          bgcolor: 'rgba(242, 183, 5, 0.2)',
-                          color: '#ffd35a',
-                          fontWeight: 600,
-                          borderRadius: 2,
-                        }}
-                      />
-                    </Stack>
+                  <Stack spacing={2}>
                     <Typography variant="h4" sx={{ color: '#ffffff', fontWeight: 700, lineHeight: 1.25 }}>
                       {branding.login_heading || t('auth.showcase.heading')}
                     </Typography>
@@ -160,42 +141,34 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
                     )}
                   </Stack>
 
-                  <Grid container spacing={1.75} sx={{ mt: 3 }}>
+                  <Stack spacing={1.75} sx={{ mt: 3.5 }}>
                     {capabilities.map((cap) => (
-                      <Grid key={cap.title} size={{ xs: 12, sm: 6 }}>
+                      <Stack key={cap.title} direction="row" spacing={1.5} alignItems="center">
                         <Box
                           sx={{
-                            p: 1.75,
-                            height: '100%',
-                            borderRadius: 2.5,
-                            bgcolor: 'rgba(255, 255, 255, 0.08)',
-                            border: '1px solid rgba(255, 255, 255, 0.14)',
+                            width: 34,
+                            height: 34,
+                            flexShrink: 0,
+                            borderRadius: 2,
+                            bgcolor: 'rgba(255, 255, 255, 0.12)',
+                            border: '1px solid rgba(255, 255, 255, 0.16)',
+                            display: 'grid',
+                            placeItems: 'center',
                           }}
                         >
-                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
-                            <Box
-                              sx={{
-                                width: 28,
-                                height: 28,
-                                borderRadius: 1.5,
-                                bgcolor: 'rgba(255, 255, 255, 0.92)',
-                                display: 'grid',
-                                placeItems: 'center',
-                              }}
-                            >
-                              {cap.icon}
-                            </Box>
-                            <Typography variant="subtitle2" sx={{ color: '#ffffff', fontWeight: 600 }}>
-                              {cap.title}
-                            </Typography>
-                          </Stack>
-                          <Typography variant="caption" sx={{ color: 'rgba(255, 255, 255, 0.78)', display: 'block', lineHeight: 1.45 }}>
+                          {cap.icon}
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="subtitle2" sx={{ color: '#ffffff', fontWeight: 600, lineHeight: 1.3 }}>
+                            {cap.title}
+                          </Typography>
+                          <Typography variant="caption" sx={{ color: 'rgba(255, 255, 255, 0.78)', display: 'block', lineHeight: 1.4 }}>
                             {cap.desc}
                           </Typography>
                         </Box>
-                      </Grid>
+                      </Stack>
                     ))}
-                  </Grid>
+                  </Stack>
 
                   <Typography
                     variant="caption"
@@ -207,23 +180,27 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
               </Grid>
 
               <Grid size={{ xs: 12, md: 6 }} sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                <Box sx={{ mb: 2.5 }}>
-                  <Typography
-                    variant="h4"
-                    sx={{
-                      mb: 0.75,
-                      fontWeight: 700,
-                      lineHeight: 1.15,
-                    }}
-                  >
-                    {title}
-                  </Typography>
-                  {subtitle && (
-                    <Typography variant="body2" color="text.secondary">
-                      {subtitle}
-                    </Typography>
-                  )}
-                </Box>
+                {(title || subtitle) && (
+                  <Box sx={{ mb: 2.5 }}>
+                    {title && (
+                      <Typography
+                        variant="h4"
+                        sx={{
+                          mb: subtitle ? 0.75 : 0,
+                          fontWeight: 700,
+                          lineHeight: 1.15,
+                        }}
+                      >
+                        {title}
+                      </Typography>
+                    )}
+                    {subtitle && (
+                      <Typography variant="body2" color="text.secondary">
+                        {subtitle}
+                      </Typography>
+                    )}
+                  </Box>
+                )}
                 {children}
               </Grid>
             </Grid>
