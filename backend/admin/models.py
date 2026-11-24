@@ -1196,3 +1196,147 @@ class AutomationRun(Base):
         ),
         Index("idx_automation_runs_auto_status", "automation_uid", "status", "created_at"),
     )
+
+
+class SharedSpace(Base):
+    """Collaborative shared workspace for invite-code KB/agent access (GI-WO-130.04)."""
+    __tablename__ = "shared_spaces"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    space_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    owner_user_id = Column(Integer, nullable=False)
+    owner_subject = Column(String(255), nullable=False, default="", server_default=text("''"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("space_uid", name="uq_shared_spaces_uid"),
+        Index(
+            "uq_shared_spaces_active_owner_name",
+            "owner_user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+
+class SpaceMember(Base):
+    """Membership & grant_version fence for shared spaces (GI-WO-130.04)."""
+    __tablename__ = "space_members"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    member_uid = Column(String(64), nullable=False)
+    space_uid = Column(String(64), nullable=False)
+    user_id = Column(Integer, nullable=False)
+    user_subject = Column(String(255), nullable=False, default="", server_default=text("''"))
+    role = Column(String(24), nullable=False, default="viewer", server_default=text("'viewer'"))
+    status = Column(String(24), nullable=False, default="active", server_default=text("'active'"))
+    grant_version = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default=text("1"))
+    invited_by = Column(Integer, nullable=True)
+    revoked_by = Column(Integer, nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    joined_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("member_uid", name="uq_space_members_uid"),
+        UniqueConstraint("space_uid", "user_id", name="uq_space_members_space_user"),
+        CheckConstraint("role IN ('owner', 'contributor', 'viewer')", name="ck_space_members_role"),
+        CheckConstraint("status IN ('active', 'revoked')", name="ck_space_members_status"),
+        Index("idx_space_members_user_active", "user_id", "status"),
+    )
+
+
+class SpaceInvite(Base):
+    """Hashed invite tokens for joining shared spaces (GI-WO-130.04)."""
+    __tablename__ = "space_invites"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    invite_uid = Column(String(64), nullable=False)
+    space_uid = Column(String(64), nullable=False)
+    code_prefix = Column(String(24), nullable=False)
+    code_hash = Column(String(64), nullable=False)
+    role = Column(String(24), nullable=False, default="viewer", server_default=text("'viewer'"))
+    max_uses = Column(Integer, nullable=False, default=10, server_default=text("10"))
+    used_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("invite_uid", name="uq_space_invites_uid"),
+        UniqueConstraint("code_hash", name="uq_space_invites_code_hash"),
+        CheckConstraint("role IN ('contributor', 'viewer')", name="ck_space_invites_role"),
+        CheckConstraint("max_uses >= 1 AND max_uses <= 1000", name="ck_space_invites_max_uses"),
+        CheckConstraint("used_count >= 0", name="ck_space_invites_used_count"),
+        Index("idx_space_invites_space_active", "space_uid", "revoked_at"),
+    )
+
+
+class SpaceResource(Base):
+    """Shared KB and agent grants inside a shared space (GI-WO-130.04)."""
+    __tablename__ = "space_resources"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    resource_uid = Column(String(64), nullable=False)
+    space_uid = Column(String(64), nullable=False)
+    resource_type = Column(String(24), nullable=False)
+    resource_id = Column(String(64), nullable=False)
+    access_level = Column(String(24), nullable=False, default="read", server_default=text("'read'"))
+    shared_by = Column(Integer, nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("resource_uid", name="uq_space_resources_uid"),
+        CheckConstraint("resource_type IN ('kb', 'agent')", name="ck_space_resources_type"),
+        CheckConstraint("access_level IN ('read', 'contribute')", name="ck_space_resources_access"),
+        Index(
+            "uq_space_resources_active_unique",
+            "space_uid",
+            "resource_type",
+            "resource_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+
+class UserMemory(Base):
+    """Strictly user-private cross-session long-term memory ledger (GI-WO-130.04)."""
+    __tablename__ = "user_memories"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    memory_uid = Column(String(64), nullable=False)
+    user_id = Column(Integer, nullable=False)
+    user_subject = Column(String(255), nullable=False, default="", server_default=text("''"))
+    kb_id = Column(String(64), nullable=True)
+    session_uid = Column(String(64), nullable=True)
+    category = Column(String(32), nullable=False, default="fact", server_default=text("'fact'"))
+    title = Column(String(255), nullable=False)
+    content = Column(Text, nullable=False)
+    confidence = Column(Integer, nullable=False, default=80, server_default=text("80"))
+    status = Column(String(24), nullable=False, default="pending_review", server_default=text("'pending_review'"))
+    source = Column(String(32), nullable=False, default="manual", server_default=text("'manual'"))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("memory_uid", name="uq_user_memories_uid"),
+        CheckConstraint("category IN ('preference', 'fact', 'project_context', 'workflow')", name="ck_user_memories_category"),
+        CheckConstraint("confidence >= 0 AND confidence <= 100", name="ck_user_memories_confidence"),
+        CheckConstraint("status IN ('pending_review', 'active', 'archived')", name="ck_user_memories_status"),
+        CheckConstraint("source IN ('manual', 'extracted')", name="ck_user_memories_source"),
+        Index("idx_user_memories_user_status", "user_id", "status", "deleted_at"),
+    )

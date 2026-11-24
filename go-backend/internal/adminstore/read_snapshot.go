@@ -20,6 +20,7 @@ var (
 	ErrSnapshotExpired         = errors.New("read snapshot pin expired")
 	ErrSnapshotPinLost         = fmt.Errorf("%w: pin missing or released", ErrSnapshotExpired)
 	ErrSnapshotManifestInvalid = errors.New("read snapshot manifest invalid")
+	ErrSpaceGrantRevoked       = fmt.Errorf("%w: space membership revoked or grant_version drifted", ErrSnapshotPinLost)
 )
 
 type ReadSnapshotRequest struct {
@@ -31,6 +32,9 @@ type ReadSnapshotRequest struct {
 	OperatorID          *int
 	ExpectedAuthVersion *int64
 	RequireAuthVersion  bool
+	SpaceUID            string
+	SpaceGrantVersion   int64
+	UserID              int64
 }
 
 type AllowedDocumentSnapshot struct {
@@ -55,6 +59,9 @@ type ReadSnapshot struct {
 	OperatorID          *int
 	ExpectedAuthVersion *int64
 	RequireAuthVersion  bool
+	SpaceUID            string
+	SpaceGrantVersion   int64
+	UserID              int64
 	KBIDs               []string
 	AllowedDocs         map[string]AllowedDocumentSnapshot
 	PinIDs              []string
@@ -405,6 +412,9 @@ func (c *Client) OpenReadSnapshot(ctx context.Context, req ReadSnapshotRequest) 
 		OperatorID:          req.OperatorID,
 		ExpectedAuthVersion: req.ExpectedAuthVersion,
 		RequireAuthVersion:  req.RequireAuthVersion,
+		SpaceUID:            strings.TrimSpace(req.SpaceUID),
+		SpaceGrantVersion:   req.SpaceGrantVersion,
+		UserID:              req.UserID,
 		KBIDs:               cleanKBs,
 		AllowedDocs:         make(map[string]AllowedDocumentSnapshot, len(resolved)),
 		PinIDs:              make([]string, 0, len(resolved)),
@@ -511,6 +521,24 @@ func (c *Client) VerifyReadSnapshotActive(ctx context.Context, snap ReadSnapshot
 			if snap.ExpectedAuthVersion == nil || dbAV != *snap.ExpectedAuthVersion {
 				return ErrAuthVersionRevoked
 			}
+		}
+	}
+
+	if strings.TrimSpace(snap.SpaceUID) != "" && snap.UserID > 0 {
+		var mStatus string
+		var grantVer int64
+		sErr := c.db.QueryRowContext(ctx, `
+			SELECT sm.status, sm.grant_version
+			FROM space_members sm
+			JOIN shared_spaces sp ON sp.space_uid = sm.space_uid
+			WHERE sm.space_uid = $1 AND sm.user_id = $2
+			  AND sp.deleted_at IS NULL AND sp.is_enabled = TRUE
+		`, strings.TrimSpace(snap.SpaceUID), snap.UserID).Scan(&mStatus, &grantVer)
+		if errors.Is(sErr, sql.ErrNoRows) || (sErr == nil && (mStatus != "active" || grantVer != snap.SpaceGrantVersion)) {
+			return ErrSpaceGrantRevoked
+		}
+		if sErr != nil {
+			return fmt.Errorf("verify snapshot space grant failed: %w", sErr)
 		}
 	}
 

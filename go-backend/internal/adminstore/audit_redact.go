@@ -16,7 +16,7 @@ const redactedTokenValue = "[REDACTED]"
 var (
 	reBearerSecret = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._\-~+/]+=*`)
 	reJWTSecret    = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)
-	reKeyPrefix    = regexp.MustCompile(`(?i)\b(?:gi[-_]live[-_][A-Za-z0-9_-]{8,}|(?:sk|pk|api|tok|sec|key)[-_][A-Za-z0-9_-]{8,})`)
+	reKeyPrefix    = regexp.MustCompile(`(?i)\b(?:gi[-_](?:live|inv)[-_][A-Za-z0-9_-]{8,}|(?:sk|pk|api|tok|sec|key)[-_][A-Za-z0-9_-]{8,})`)
 	reURICreds     = regexp.MustCompile(`(?i)(postgres(?:ql)?|neo4j|bolt|redis|https?)://[^:\s/@]+:[^@\s]+@`)
 	reKVCanary     = regexp.MustCompile(`(?i)\b(token_canary|prompt_canary|password|passwd|secret|api_key|apikey|authorization|access_token|refresh_token)\s*[:=]\s*([^\s,;'"\)\}\]]+)`)
 )
