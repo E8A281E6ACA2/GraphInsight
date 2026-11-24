@@ -859,3 +859,16 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI140_STAGE25_DELIVERY.md`（SHA-256: `144dd52e1ee56547cae37491ace6da76e81a2837883723328226f9c87cc655c0`）。
   - 独立 QA 验收：`STAGE25_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `a013b08a0efa803510735d611388beaf48b3677214b29e80b3a89fe0cc8f6eb1`，结论 `PASS_STAGE25_WHITELABEL_BRANDING`）。
   - 独立非作者评审：`GI_WO_140_03_STAGE25_CODE_REVIEW_20261124.md`（SHA-256: `57f9e62ba6efe52bd5f1884ab69c0d80ae0cb0b2bc66d89724d431e0add443eb`，结论 `ACCEPT_STAGE25_WHITELABEL_BRANDING`）。
+
+## 阶段 26（Batch 4 收官: 工作台/管理中心双模式导航、快速上手引导与召回测试/切片微调，2026-11-24）
+
+- [x] **`GI-WO-140.04` 导航双模式精简、3 步引导卡、在线召回测试台与单切片微调**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_chunk_overrides.py`（使用 `ADMIN_DATABASE_URL`，登记为第 29 号回滚用例）中落地 `chunk_overrides`（`uq_chunk_overrides_kb_doc_chunk`），全程零修改 `chunk_revisions` 表结构。
+  - Go 控制面新增 `chunk_overrides.go`（`<= 64 KiB` 内容微调、`<= 20` 补充问法、`is_enabled` 启停与原文恢复）、增量扩展 `document_chunks.go`（平滑叠加切片微调态）及 `chunk_overrides_native.go`（`handlers.go` 在通用文档删除路由前优先匹配 `isChunkOverridePath`，确保 `DELETE /api/documents/{doc_id}/chunks/{chunk_id}` 仅清除切片覆盖绝不误删父文档，严格校验 `kb:write`、live `auth_version`、`X-KB-ID`、`OpsWriteFreezeGuard` 及不可变审计留痕）。
+  - 前端新增纯 TS 助手 `stage26UxRecallUtils.ts`，升级 `AdminLayout.tsx` 为「工作台 / 管理中心」双模式侧边栏切换器（缩短同屏导航长度并精简分组文案），在 `DashboardPage.tsx` 新增可关闭的「3 步快速开始」引导卡，并在 `KnowledgeBasePage.tsx` 上线「在线召回测试」页签（对接 `/api/v1/admin/qa/retrieval-diagnostics` 展示多路召回分值）与切片审查抽屉内联微调/启停/恢复原文能力及离线单测 `stage26-ux-recall-chunks-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 26 · Batch 4 全面收官）**：
+  - 契约冻结：`GI_WO_140_04_STAGE26_CONTRACT_20261124.md`（SHA-256: `9a35f68263129166fca7a13dc6f8c3584b3574c6d65457f48241354611046bf7`）。
+  - 契约评审：`GI_WO_140_04_STAGE26_CONTRACT_REVIEW_20261124.md`（SHA-256: `adbe0f46a569450185b213426159c1ba72b72e9fb7564d715e976864c66ed5c5`，结论 `ACCEPT_STAGE26_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI140_STAGE26_DELIVERY.md`（SHA-256: `4c003d6b4a1a4cf906e85737bab3899d745ee65f05dbfc6fbb2123f5af961ae6`）。
+  - 独立 QA 验收：`STAGE26_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `550a16df00e0c175145e4dd8dadd9f60954818c8c1defd8cba10ed9d29137b7d`，结论 `PASS_STAGE26_UX_RECALL_CHUNKS`）。
+  - 独立非作者评审：`GI_WO_140_04_STAGE26_CODE_REVIEW_20261124.md`（SHA-256: `067f8f881920e96ca2dc89f3a0fed53d93c04bd6522611818d766f9f5e6b470a`，结论 `ACCEPT_STAGE26_UX_RECALL_CHUNKS`）。
