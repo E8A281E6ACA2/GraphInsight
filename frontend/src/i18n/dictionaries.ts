@@ -16,8 +16,8 @@ const zhCN = {
   'auth.cap2.desc': '语义与图谱协同，召回更精准',
   'auth.cap3.title': '可信溯源',
   'auth.cap3.desc': '每条回答直达原文依据',
-  'auth.cap4.title': '安心安全治理',
-  'auth.cap4.desc': '细粒度团队权限管控，关键操作全程留痕审计',
+  'auth.cap4.title': '安全治理',
+  'auth.cap4.desc': '细粒度权限管控，关键操作全程审计',
 
   'auth.login.title': 'GraphInsight',
   'auth.login.subtitle': '知识库工作台',
@@ -412,8 +412,8 @@ const enUS: Record<I18nKey, string> = {
   'auth.cap2.desc': 'Semantic and graph retrieval working together',
   'auth.cap3.title': 'Grounded Answers',
   'auth.cap3.desc': 'Every answer links directly to source passages',
-  'auth.cap4.title': 'Enterprise Governance',
-  'auth.cap4.desc': 'Fine-grained team permissions with complete audit traceability',
+  'auth.cap4.title': 'Security & Audit',
+  'auth.cap4.desc': 'Fine-grained permissions with full audit trail',
 
   'auth.login.title': 'GraphInsight',
   'auth.login.subtitle': 'Knowledge Workspace',

@@ -14,6 +14,7 @@ import {
   Hub,
   Language,
   Layers,
+  Security,
   Stream,
 } from '@mui/icons-material';
 import { useI18n } from '../../i18n';
@@ -47,6 +48,11 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
       icon: <Stream fontSize="small" sx={{ color: '#ffffff' }} />,
       title: t('auth.cap3.title'),
       desc: t('auth.cap3.desc'),
+    },
+    {
+      icon: <Security fontSize="small" sx={{ color: '#ffffff' }} />,
+      title: t('auth.cap4.title'),
+      desc: t('auth.cap4.desc'),
     },
   ];
 
@@ -141,7 +147,7 @@ const AdminAuthLayout: React.FC<AdminAuthLayoutProps> = ({ title, subtitle, chil
                     )}
                   </Stack>
 
-                  <Stack spacing={1.75} sx={{ mt: 3.5 }}>
+                  <Stack spacing={1.5} sx={{ mt: 3 }}>
                     {capabilities.map((cap) => (
                       <Stack key={cap.title} direction="row" spacing={1.5} alignItems="center">
                         <Box
