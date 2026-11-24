@@ -12,6 +12,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Send as SendIcon } from '@mui/icons-material';
+import { useBranding } from '../../contexts/BrandingContext';
+import { resolveBrandAssetUrl } from '../../services/brandingUtils';
 import { developerPortalService } from '../../services/developerPortalService';
 import type { EmbedChatCitation, EmbedChatTurn, PublicEmbedConfig } from '../../services/developerPortalUtils';
 
@@ -27,6 +29,7 @@ export const EmbedChatWidget: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
+  const { branding } = useBranding();
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +89,9 @@ export const EmbedChatWidget: React.FC = () => {
   };
 
   const isDark = config?.theme_mode === 'dark';
-  const accent = config?.primary_color || '#0F5132';
+  const accent = config?.primary_color || branding.primary_color || '#0F5132';
+  const customLogo = resolveBrandAssetUrl(branding.logo_url, '');
+  const brandDisplayName = branding.brand_name || 'GraphInsight';
 
   return (
     <Box
@@ -109,9 +114,19 @@ export const EmbedChatWidget: React.FC = () => {
           justifyContent: 'space-between',
         }}
       >
-        <Typography variant="subtitle1" fontWeight={700}>
-          {config?.title || 'GraphInsight 智能问答'}
-        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center">
+          {customLogo && (
+            <Box
+              component="img"
+              src={customLogo}
+              alt={brandDisplayName}
+              sx={{ width: 24, height: 24, borderRadius: 1, objectFit: 'contain', bgcolor: 'rgba(255,255,255,0.9)', p: 0.25 }}
+            />
+          )}
+          <Typography variant="subtitle1" fontWeight={700}>
+            {config?.title || `${brandDisplayName} 智能问答`}
+          </Typography>
+        </Stack>
         <Chip size="small" label="Knowledge QA" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: '#fff' }} />
       </Box>
 
@@ -189,6 +204,15 @@ export const EmbedChatWidget: React.FC = () => {
           {sending ? <CircularProgress size={20} /> : <SendIcon />}
         </IconButton>
       </Box>
+      {!branding.hide_powered_by && (
+        <Typography
+          variant="caption"
+          align="center"
+          sx={{ py: 0.5, bgcolor: isDark ? '#1e293b' : '#ffffff', color: 'text.secondary', borderTop: '1px solid rgba(148, 163, 184, 0.15)' }}
+        >
+          {branding.footer_copyright || `Powered by ${brandDisplayName}`}
+        </Typography>
+      )}
     </Box>
   );
 };

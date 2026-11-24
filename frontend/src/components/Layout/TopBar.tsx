@@ -13,6 +13,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import logoSvg from '../../assets/images/logo.svg';
 import { useI18n } from '../../i18n';
+import { useBranding } from '../../contexts/BrandingContext';
+import { resolveBrandAssetUrl } from '../../services/brandingUtils';
 import { useGraphStore } from '../../store/graphStore';
 import { KnowledgeBaseSelector } from '../Workspace/KnowledgeBaseSelector';
 import { dispatchOpenCommandPalette } from './CommandPalette';
@@ -24,6 +26,7 @@ interface TopBarProps {
 export function TopBar({ onExportClick }: TopBarProps) {
   const navigate = useNavigate();
   const { locale, toggleLocale, t } = useI18n();
+  const { branding } = useBranding();
   const isDarkMode = useGraphStore((state) => state.isDarkMode);
   const toggleTheme = useGraphStore((state) => state.toggleTheme);
 
@@ -32,12 +35,12 @@ export function TopBar({ onExportClick }: TopBarProps) {
       <Toolbar>
         <Box sx={{ display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0 }}>
           <img
-            src={logoSvg}
-            alt="GraphInsight Logo"
-            style={{ height: 32, marginRight: 8 }}
+            src={resolveBrandAssetUrl(branding.logo_url, logoSvg)}
+            alt={branding.brand_name || 'GraphInsight Logo'}
+            style={{ height: 32, marginRight: 8, objectFit: 'contain' }}
           />
           <Typography variant="h6" component="div" sx={{ fontWeight: 600, flexShrink: 0 }}>
-            {t('brand.name')}
+            {branding.brand_name || t('brand.name')}
           </Typography>
           <Typography
             variant="body2"
@@ -53,7 +56,7 @@ export function TopBar({ onExportClick }: TopBarProps) {
               whiteSpace: 'nowrap',
             }}
           >
-            {t('nav.workspaceSubtitle')}
+            {branding.brand_subtitle || t('nav.workspaceSubtitle')}
           </Typography>
         </Box>
 

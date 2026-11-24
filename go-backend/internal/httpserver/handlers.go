@@ -364,6 +364,9 @@ func registerRoutesForServer(
 	registerNativeStage21Routes(mux, cfg, logger, guard, adminStore)
 	registerNativeStage22Routes(mux, cfg, logger, guard, adminStore)
 	mux.HandleFunc("/api/v1/system/license", buildPublicLicenseSummaryHandler(asAdminLicenseStore(adminStore), ""))
+	pubBrandingHandler := buildPublicBrandingHandler(asAdminBrandingStore(adminStore))
+	mux.HandleFunc("/api/v1/public/branding", pubBrandingHandler)
+	mux.HandleFunc("/api/v1/public/branding/", pubBrandingHandler)
 	registerPublicCompatibilityRoutes(mux, logger)
 	registerMediaRoutes(mux, logger, cfg)
 }
@@ -970,6 +973,10 @@ func registerAdminControlPlaneRoutesWithContext(
 	licenseHandler := buildAdminLicenseHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminLicenseStore(adminStore), adminStore, "")
 	mux.HandleFunc("/api/v1/admin/license", licenseHandler)
 	mux.HandleFunc("/api/v1/admin/license/", licenseHandler)
+
+	brandingHandler := buildAdminBrandingHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminBrandingStore(adminStore), asAdminLicenseStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/branding", brandingHandler)
+	mux.HandleFunc("/api/v1/admin/branding/", brandingHandler)
 
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())
