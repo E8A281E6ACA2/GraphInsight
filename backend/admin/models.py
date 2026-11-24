@@ -994,3 +994,60 @@ class EmbedWidgetConfig(Base):
             sqlite_where=text("deleted_at IS NULL"),
         ),
     )
+
+
+class IMWebhookChannel(Base):
+    """Enterprise IM webhook connector channel registry (GI-WO-130.02)."""
+    __tablename__ = "im_webhook_channels"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    channel_uid = Column(String(64), nullable=False)
+    provider = Column(String(24), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    signing_secret_encrypted = Column(Text, nullable=False)
+    signing_secret_masked = Column(String(64), nullable=False)
+    kb_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    agent_uid = Column(String(64), nullable=True)
+    owner_user_id = Column(Integer, nullable=False)
+    owner_subject = Column(String(255), nullable=False, default="", server_default=text("''"))
+    auth_version = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default=text("1"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    last_event_at = Column(DateTime(timezone=True), nullable=True)
+    total_events = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=0, server_default=text("0"))
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("channel_uid", name="uq_im_channels_uid"),
+        CheckConstraint("provider IN ('wecom', 'feishu', 'dingtalk', 'slack')", name="ck_im_channels_provider"),
+        Index("idx_im_channels_provider_enabled", "provider", "is_enabled", "deleted_at"),
+        Index(
+            "uq_im_channels_active_name",
+            "provider",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
+
+
+class WebhookNonce(Base):
+    """Atomic anti-replay webhook nonce ledger (GI-WO-130.02)."""
+    __tablename__ = "webhook_nonces"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    provider = Column(String(24), nullable=False)
+    channel_uid = Column(String(64), nullable=False)
+    nonce_hash = Column(String(64), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("provider", "channel_uid", "nonce_hash", name="uq_webhook_nonces_provider_channel_hash"),
+        Index("idx_webhook_nonces_expires_at", "expires_at"),
+    )

@@ -22,6 +22,7 @@ import {
   Code,
   Dashboard,
   Description,
+  ElectricalServices,
   Extension,
   FactCheck,
   Folder,
@@ -196,6 +197,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.qaTraces'), icon: <ManageSearch />, path: '/admin/qa-traces' },
           { label: t('nav.item.config'), icon: <Settings />, path: '/admin/config' },
           { label: t('nav.item.developer'), icon: <Code />, path: '/admin/developer' },
+          { label: t('nav.item.integrations'), icon: <ElectricalServices />, path: '/admin/integrations' },
         ],
       },
       {

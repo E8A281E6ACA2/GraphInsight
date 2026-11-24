@@ -36,6 +36,7 @@ const OpsControlPage = lazy(() => import('./pages/Admin/OpsControlPage'));
 const AgentStudioPage = lazy(() => import('./pages/Agents/AgentStudioPage'));
 const ToolboxPage = lazy(() => import('./pages/Admin/ToolboxPage'));
 const DeveloperPortalPage = lazy(() => import('./pages/Admin/DeveloperPortalPage'));
+const IntegrationsPage = lazy(() => import('./pages/Admin/IntegrationsPage'));
 const EmbedChatWidget = lazy(() => import('./pages/Embed/EmbedChatWidget'));
 
 const PanelLoading = ({ label }: { label: string }) => (
@@ -294,6 +295,7 @@ function App() {
         <Route path="agents" element={<AgentStudioPage />} />
         <Route path="toolbox" element={<ToolboxPage />} />
         <Route path="developer" element={<DeveloperPortalPage />} />
+        <Route path="integrations" element={<IntegrationsPage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
       </Routes>
