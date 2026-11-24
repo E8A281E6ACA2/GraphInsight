@@ -360,6 +360,7 @@ func registerRoutesForServer(
 	mux.HandleFunc("/api/v1/mcp", buildOutboundMCPHandler(logger, guard, graphSvc, orchestratorClient, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA))
 	mux.HandleFunc("/api/v1/webhooks/im/", buildPublicIMWebhookHandler(cfg, logger, guard, asAdminIMWebhookStore(adminStore), adminStore, orchestratorClient, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA))
 	registerNativeStage21Routes(mux, cfg, logger, guard, adminStore)
+	registerNativeStage22Routes(mux, cfg, logger, guard, adminStore)
 	registerPublicCompatibilityRoutes(mux, logger)
 	registerMediaRoutes(mux, logger, cfg)
 }

@@ -30,7 +30,12 @@ type qaScopeAuthVersionAuthorizer interface {
 	AuthorizedKBIDsWithAuthVersion(ctx context.Context, subject string, check adminstore.AuthVersionCheck, permissions ...string) ([]string, bool, error)
 }
 
+type spaceKBScopeAuthorizer interface {
+	ResolveSpaceAuthorizedKBIDs(ctx context.Context, userID int64) ([]string, error)
+}
+
 var _ qaScopeAuthVersionAuthorizer = (*adminstore.Client)(nil)
+var _ spaceKBScopeAuthorizer = (*adminstore.Client)(nil)
 
 // resolveQARequestScope 解析问答/检索请求的 kb 作用域：header/query 与 body
 // （payload 解码出的 kb_id/kb_ids）三来源严格一致（契约 §3.2）。
@@ -113,6 +118,25 @@ func (g businessPermissionGuard) authorizeQAEffectiveKBIDs(
 		return target.KBIDs, true
 	}
 	effective, scopeErr := target.EffectiveKBIDs(authorized)
+	if scopeErr != nil {
+		if spaceAuth, okSpace := g.adminStore.(spaceKBScopeAuthorizer); okSpace {
+			var callerUID int64
+			if p, hasP := resolveDelegationPrincipal(r, ""); hasP && p.UserID > 0 {
+				callerUID = p.UserID
+			} else if uidPtr := optionalIntHeader(r, "x-auth-user-id"); uidPtr != nil && *uidPtr > 0 {
+				callerUID = int64(*uidPtr)
+			}
+			if callerUID > 0 {
+				spaceKBs, sErr := spaceAuth.ResolveSpaceAuthorizedKBIDs(r.Context(), callerUID)
+				if sErr == nil && len(spaceKBs) > 0 {
+					merged := make([]string, 0, len(authorized)+len(spaceKBs))
+					merged = append(merged, authorized...)
+					merged = append(merged, spaceKBs...)
+					effective, scopeErr = target.EffectiveKBIDs(merged)
+				}
+			}
+		}
+	}
 	if scopeErr != nil {
 		// 交集为空即跨 KB：无论 enforce/soft 一律 403，写拒绝审计。
 		writeQAAuthzDeniedAudit(r, g.logger, logStore, permission, target, false)

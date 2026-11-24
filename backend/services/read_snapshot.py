@@ -500,3 +500,21 @@ def close_read_snapshot(
     except Exception:
         db.rollback()
         raise
+
+
+def verify_space_grant_snapshot(
+    space_uid: Optional[str],
+    expected_grant_version: Optional[int],
+    live_grant_version: Optional[int],
+    is_active: bool,
+) -> None:
+    """Verify additive SharedSpace membership snapshot remains active and un-drifted (ADV-22A-05)."""
+    uid = (space_uid or "").strip()
+    if not uid:
+        return
+    if not is_active:
+        raise SnapshotPinLostError(f"shared space {uid} membership revoked or inactive")
+    if expected_grant_version is not None and live_grant_version != expected_grant_version:
+        raise SnapshotPinLostError(
+            f"shared space {uid} grant_version drifted ({expected_grant_version} != {live_grant_version})"
+        )
