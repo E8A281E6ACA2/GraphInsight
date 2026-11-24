@@ -747,3 +747,19 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI120_STAGE17_DELIVERY.md`（SHA-256: `363afa4ffc8fa22a050d91ab23ee62b5d4d9e077d1fe9ceb17c925db8f1cb676`）。
   - 独立 QA 验收：`GI120_STAGE17_INDEPENDENT_QA.md`（SHA-256: `cdd371921830f54536efeee275a208f30eb530dd5ceb28686b54453fb22e6cfc`，结论 `PASS_STAGE17_MCP_GOVERNANCE`）。
   - 独立非作者评审：`GI120_STAGE17_INDEPENDENT_REVIEW.md`（SHA-256: `e4d08680d0e9877eeed9475d80850f91556d3408991f93a3d4b9e2c82d119f38`，结论 `ACCEPT_STAGE17_MCP_GOVERNANCE`）。
+
+## 阶段 18（Batch 2 收官: Batch 2 前端工作室全套界面集成，2026-11-24）
+
+- [x] **`GI-WO-120.04` 11 分区 Agent 工作室、MCP/联网搜索工具箱、ReAct 推理时间线与知识库父子分段/解析器配置**：
+  - 落地纯 TS 工具库 `stage18StudioUtils.ts`（零 React/`@mui/*` 依赖，覆盖 11 分区定义、克隆助手生成、`extra_config` 无损合并、ReAct 轨迹聚合、`resolveScopeClearedApprovals` 会话/主号切换即刻清空高危审批态，以及父子分段尺寸/多解析器矩阵边界校验）。
+  - 落地 `/admin/agents` **11 分区 Agent 工作室（`AgentStudioPage.tsx`）**：左侧列表展示并保护四大内置预设（禁用删除 + 提示）与一键“复制为自定义”；右侧涵盖身份、推理模型、提示词模板变量、模式、10 工具开关矩阵、知识库作用域、联网搜索、MCP 服务、护栏预算、输出格式与实时预览保存。
+  - 落地 `/admin/toolbox` **MCP 与联网搜索工具箱（`ToolboxPage.tsx`）**：双页签集中管控 MCP 服务连接（只写掩码认证头、一键发现工具、行内 `read_only`/`confirm_before_write`/`auto` 策略切换）及联网搜索引擎配置与连通性测试。
+  - 升级 `/chat`（`ChatWorkbenchPage.tsx` + `ReActTimeline.tsx`）：支持助手选择、可折叠 `thought`/`action`/`observation`/`tool_error`/`citation`/`approval_required` 推理时间线，以及 `confirm_before_write` 交互审批卡，且切换会话/主号时强制清空待审批状态。
+  - 升级 `/admin/knowledge-base`（`KnowledgeBasePage.tsx`）：接入父子两级分段参数与按文件扩展名解析器路由矩阵（无损合并保存至 `parser_profile`）。
+  - 全程保持 `backend/` 与 `go-backend/` **零改动**、全部 13 项冻结文件 SHA-256 零漂移，三重 `tsc` **`0/0/0`**、`vite build` 干净完成（零外网 CDN/字体泄漏）。
+- [x] **治理与多角色审计矩阵（Batch 2 全面收官）**：
+  - 契约冻结：`GI_WO_120_04_STAGE18_CONTRACT_20261124.md`（SHA-256: `418c1bbf8397ca287afaeaa1b5610cae0d365e2f086df02895a7f6c585c2016d`）。
+  - 契约评审：`GI_WO_120_04_STAGE18_CONTRACT_REVIEW_20261124.md`（SHA-256: `5f76e9a5f959fa1926ebeac5b722af0b33c795d31cc805da27bb3941404fc9b6`，结论 `ACCEPT_STAGE18_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI120_STAGE18_DELIVERY.md`（SHA-256: `59e9c3a4d144bf42e7585e3aaa97dee4b49e59e28ba8052f160f0b3c97b48f02`）。
+  - 独立 QA 验收：`GI120_STAGE18_INDEPENDENT_QA.md`（SHA-256: `03ce901c4ff54f51de7f663470f7e454e3ee79ae1999d6a58c3972e4ee48066e`，结论 `PASS_STAGE18_BATCH2_STUDIO`）。
+  - 独立非作者评审：`GI120_STAGE18_INDEPENDENT_REVIEW.md`（SHA-256: `38c5a10706aac23f5903be481d29edecccfb75ab48af7b79b8fff14adae58ac3`，结论 `ACCEPT_STAGE18_BATCH2_STUDIO`）。

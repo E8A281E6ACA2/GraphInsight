@@ -14,6 +14,7 @@ import {
   Divider,
   Drawer,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -21,6 +22,7 @@ import {
   Select,
   Slider,
   Stack,
+  Switch,
   Tab,
   Table,
   TableBody,
@@ -83,6 +85,14 @@ import {
   type ChunkPreviewResult,
   type ChunkStrategy,
 } from '../../services/kbGovernanceUtils';
+import {
+  ALLOWED_PARSER_ADAPTERS,
+  buildMergedParserProfilePayload,
+  EXTENSION_PARSER_DEFAULTS,
+  parseParentChildAndParserConfig,
+  validateParentChildAndParserConfig,
+  type ParserAdapterName,
+} from '../../services/stage18StudioUtils';
 import { listWorkspaceKnowledgeBases } from '../../services/kbService';
 import { useGraphStore } from '../../store/graphStore';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
@@ -170,6 +180,13 @@ const KnowledgeBasePage: React.FC = () => {
   const [chunkSize, setChunkSize] = useState<number>(512);
   const [chunkOverlap, setChunkOverlap] = useState<number>(64);
   const [regexPattern, setRegexPattern] = useState<string>('');
+  const [existingParserProfile, setExistingParserProfile] = useState<Record<string, unknown>>({});
+  const [parentChildEnabled, setParentChildEnabled] = useState<boolean>(false);
+  const [parentChunkSize, setParentChunkSize] = useState<number>(1200);
+  const [childChunkSize, setChildChunkSize] = useState<number>(320);
+  const [childOverlap, setChildOverlap] = useState<number>(64);
+  const [defaultParser, setDefaultParser] = useState<ParserAdapterName>('native');
+  const [extensionParsers, setExtensionParsers] = useState<Record<string, ParserAdapterName>>(() => ({ ...EXTENSION_PARSER_DEFAULTS }));
   const [sampleText, setSampleText] = useState<string>(DEFAULT_PREVIEW_SAMPLE);
   const [previewResult, setPreviewResult] = useState<ChunkPreviewResult | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -223,11 +240,19 @@ const KnowledgeBasePage: React.FC = () => {
         ]);
         setPubSummary(pubRes);
         if (kbDetail?.parser_profile) {
+          setExistingParserProfile({ ...kbDetail.parser_profile });
           const parsedCfg = parseParserProfileConfig(kbDetail.parser_profile);
           setStrategy(parsedCfg.strategy);
           setChunkSize(parsedCfg.chunkSize);
           setChunkOverlap(parsedCfg.chunkOverlap);
           setRegexPattern(parsedCfg.regexPattern || '');
+          const pcCfg = parseParentChildAndParserConfig(kbDetail.parser_profile);
+          setParentChildEnabled(pcCfg.parentChildEnabled);
+          setParentChunkSize(pcCfg.parentChunkSize);
+          setChildChunkSize(pcCfg.childChunkSize);
+          setChildOverlap(pcCfg.childOverlap);
+          setDefaultParser(pcCfg.defaultParser);
+          setExtensionParsers(pcCfg.extensionParsers);
         }
       } else {
         setPubSummary(null);
@@ -301,17 +326,42 @@ const KnowledgeBasePage: React.FC = () => {
       setError(t('kbGov.selectKbFirst'));
       return;
     }
+    const pcCheck = validateParentChildAndParserConfig({
+      parentChildEnabled,
+      parentChunkSize,
+      childChunkSize,
+      childOverlap,
+      defaultParser,
+      extensionParsers,
+    });
+    if (!pcCheck.ok) {
+      setError(pcCheck.error || t('kbGov.invalidPreviewInput'));
+      return;
+    }
     setSavingProfile(true);
     setError('');
     setMessage('');
     try {
-      const payload = buildParserProfilePayload({
+      const baseChunk = buildParserProfilePayload({
         strategy,
         chunkSize,
         chunkOverlap,
         regexPattern,
       });
+      const payload = buildMergedParserProfilePayload(
+        baseChunk,
+        {
+          parentChildEnabled,
+          parentChunkSize,
+          childChunkSize,
+          childOverlap,
+          defaultParser,
+          extensionParsers,
+        },
+        existingParserProfile
+      );
       await updateKBParserProfile(selectedKbId, payload);
+      setExistingParserProfile(payload);
       setMessage(t('kbGov.profileSaved'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('kbGov.profileSaveFailed')));
@@ -722,6 +772,102 @@ const KnowledgeBasePage: React.FC = () => {
                       />
                     </Box>
                   </Stack>
+
+                  <Divider />
+                  <Box>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Box>
+                        <Typography variant="subtitle1" fontWeight={700}>
+                          {t('kbGov.parentChildTitle')}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {t('kbGov.parentChildSubtitle')}
+                        </Typography>
+                      </Box>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={parentChildEnabled}
+                            onChange={(e) => setParentChildEnabled(e.target.checked)}
+                          />
+                        }
+                        label={t('kbGov.parentChildEnabled')}
+                      />
+                    </Stack>
+
+                    {parentChildEnabled && (
+                      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mt: 2 }}>
+                        <TextField
+                          size="small"
+                          type="number"
+                          label={t('kbGov.parentChunkSize')}
+                          value={parentChunkSize}
+                          onChange={(e) => setParentChunkSize(Number(e.target.value) || 1200)}
+                          sx={{ minWidth: 180 }}
+                        />
+                        <TextField
+                          size="small"
+                          type="number"
+                          label={t('kbGov.childChunkSize')}
+                          value={childChunkSize}
+                          onChange={(e) => setChildChunkSize(Number(e.target.value) || 320)}
+                          sx={{ minWidth: 180 }}
+                        />
+                        <TextField
+                          size="small"
+                          type="number"
+                          label={t('kbGov.childOverlap')}
+                          value={childOverlap}
+                          onChange={(e) => setChildOverlap(Number(e.target.value) || 0)}
+                          sx={{ minWidth: 180 }}
+                        />
+                      </Stack>
+                    )}
+                  </Box>
+
+                  <Divider />
+                  <Box>
+                    <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+                      {t('kbGov.parserRoutingTitle')}
+                    </Typography>
+                    <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                      <FormControl size="small" sx={{ minWidth: 160 }}>
+                        <InputLabel>{t('kbGov.defaultParserLabel')}</InputLabel>
+                        <Select
+                          label={t('kbGov.defaultParserLabel')}
+                          value={defaultParser}
+                          onChange={(e) => setDefaultParser(e.target.value as ParserAdapterName)}
+                        >
+                          {ALLOWED_PARSER_ADAPTERS.map((ad) => (
+                            <MenuItem key={ad} value={ad}>
+                              {ad}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      {Object.keys(EXTENSION_PARSER_DEFAULTS).map((ext) => (
+                        <FormControl key={ext} size="small" sx={{ minWidth: 135 }}>
+                          <InputLabel>{ext}</InputLabel>
+                          <Select
+                            label={ext}
+                            value={extensionParsers[ext] || EXTENSION_PARSER_DEFAULTS[ext]}
+                            onChange={(e) =>
+                              setExtensionParsers((prev) => ({
+                                ...prev,
+                                [ext]: e.target.value as ParserAdapterName,
+                              }))
+                            }
+                          >
+                            {ALLOWED_PARSER_ADAPTERS.map((ad) => (
+                              <MenuItem key={ad} value={ad}>
+                                {ad}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                      ))}
+                    </Stack>
+                  </Box>
 
                   <TextField
                     multiline

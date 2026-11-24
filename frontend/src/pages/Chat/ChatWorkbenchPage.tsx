@@ -47,6 +47,7 @@ import { useNavigate } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { dispatchOpenCommandPalette } from '../../components/Layout/CommandPalette';
 import { CitationGraphDrawer } from '../../components/ChatPanel/CitationGraphDrawer';
+import { ReActTimeline } from '../../components/ChatPanel/ReActTimeline';
 import {
   ScopeMentionPicker,
   type MentionPickResult,
@@ -76,6 +77,16 @@ import {
   type ChatSessionItem,
 } from '../../services/chatSessionUtils';
 import { useGraphStore } from '../../store/graphStore';
+import { agentService } from '../../services/agentService';
+import type { AgentProfileItem } from '../../services/agentUtils';
+import { mcpService } from '../../services/mcpService';
+import {
+  parseReActFramesFromEvents,
+  resolveScopeClearedApprovals,
+  type AgentReActStep,
+  type PendingMCPApprovalState,
+} from '../../services/stage18StudioUtils';
+import { getAdminSessionEpoch } from '../../utils/adminAuth';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
 
 const ChatWorkbenchPage: React.FC = () => {
@@ -90,6 +101,17 @@ const ChatWorkbenchPage: React.FC = () => {
   const [knowledgeBases, setKnowledgeBases] = useState<WorkspaceKnowledgeBase[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [models, setModels] = useState<ModelConfigItem[]>([]);
+  const [agents, setAgents] = useState<AgentProfileItem[]>([]);
+  const [selectedAgentUid, setSelectedAgentUid] = useState<string>('');
+  const [liveTraceSteps, setLiveTraceSteps] = useState<AgentReActStep[]>([]);
+  const [pendingApproval, setPendingApproval] = useState<PendingMCPApprovalState | null>(null);
+  const [approvingToolCall, setApprovingToolCall] = useState(false);
+  const principalEpoch = getAdminSessionEpoch();
+  const scopeGuardRef = useRef<{ epoch: number; sessionUid: string | null; kbId: string }>({
+    epoch: principalEpoch,
+    sessionUid: null,
+    kbId: activeKbId || '',
+  });
 
   const [sessionFilter, setSessionFilter] = useState('');
   const [selectedKbId, setSelectedKbId] = useState<string>(activeKbId || '');
@@ -123,11 +145,13 @@ const ChatWorkbenchPage: React.FC = () => {
   const loadBootstrap = useCallback(async () => {
     setErrorMsg('');
     try {
-      const [sessList, kbList, modelList] = await Promise.all([
+      const [sessList, kbList, modelList, agentList] = await Promise.all([
         listChatSessions(false),
         listWorkspaceKnowledgeBases(),
         listEnabledChatModels(),
+        agentService.listAgents(true).catch(() => []),
       ]);
+      setAgents(agentList);
       setSessions(sessList);
       setKnowledgeBases(kbList);
       setModels(modelList);
@@ -189,6 +213,23 @@ const ChatWorkbenchPage: React.FC = () => {
       setErrorMsg(err instanceof Error ? err.message : t('chat.loadFailed'));
     }
   }, [t]);
+
+  useEffect(() => {
+    const prevScope = scopeGuardRef.current;
+    setPendingApproval((cur) =>
+      resolveScopeClearedApprovals(
+        prevScope.epoch,
+        principalEpoch,
+        prevScope.sessionUid,
+        selectedSessionUid,
+        cur,
+        prevScope.kbId,
+        selectedKbId
+      )
+    );
+    setLiveTraceSteps([]);
+    scopeGuardRef.current = { epoch: principalEpoch, sessionUid: selectedSessionUid, kbId: selectedKbId };
+  }, [principalEpoch, selectedSessionUid, selectedKbId]);
 
   useEffect(() => {
     if (selectedSessionUid) {
@@ -419,6 +460,38 @@ const ChatWorkbenchPage: React.FC = () => {
     }
   };
 
+  const handleApprovalDecision = async (decision: 'approve' | 'reject') => {
+    if (!pendingApproval) return;
+    setApprovingToolCall(true);
+    setErrorMsg('');
+    try {
+      const res = await mcpService.approveToolCall({
+        server_uid: pendingApproval.server_uid,
+        tool_name: pendingApproval.tool_name,
+        arguments: pendingApproval.arguments,
+        args_digest: pendingApproval.args_sha256,
+        decision,
+      });
+      setPendingApproval(null);
+      setLiveTraceSteps((prev) => [
+        ...prev,
+        {
+          step: prev.length + 1,
+          kind: res.decision === 'approve' ? 'action' : 'tool_error',
+          tool: `mcp:${res.server_uid}:${res.tool_name}`,
+          content:
+            res.decision === 'approve'
+              ? t('react.approvedNote')
+              : t('react.rejectedNote'),
+        },
+      ]);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : t('chat.sendFailed'));
+    } finally {
+      setApprovingToolCall(false);
+    }
+  };
+
   const handleStopStreaming = async () => {
     await streamerRef.current?.stop();
   };
@@ -641,6 +714,23 @@ const ChatWorkbenchPage: React.FC = () => {
               </Select>
             </FormControl>
 
+            <FormControl size="small" sx={{ minWidth: 200 }}>
+              <InputLabel id="chat-agent-select-label">{t('chat.agentSelectLabel')}</InputLabel>
+              <Select
+                labelId="chat-agent-select-label"
+                label={t('chat.agentSelectLabel')}
+                value={selectedAgentUid}
+                onChange={(e) => setSelectedAgentUid(String(e.target.value))}
+              >
+                <MenuItem value="">{t('chat.defaultAgentFallback')}</MenuItem>
+                {agents.map((ag) => (
+                  <MenuItem key={ag.agent_uid} value={ag.agent_uid}>
+                    {ag.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
             {mentionDocIds.length > 0 && (
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 {mentionDocIds.map((docId) => (
@@ -735,11 +825,25 @@ const ChatWorkbenchPage: React.FC = () => {
               })
             )}
 
+            {(liveTraceSteps.length > 0 || pendingApproval) && (
+              <Box sx={{ maxWidth: '82%' }}>
+                <ReActTimeline
+                  steps={liveTraceSteps}
+                  pendingApproval={pendingApproval}
+                  approving={approvingToolCall}
+                  onApprovalDecision={(dec) => void handleApprovalDecision(dec)}
+                  defaultExpanded
+                />
+              </Box>
+            )}
             {streaming && streamSnapshot && (
               <Paper variant="outlined" sx={{ p: 1.75, maxWidth: '82%', borderRadius: 2 }}>
                 <Typography variant="caption" color="primary" fontWeight={600}>
                   {t('chat.streamingStatus')}: {streamSnapshot.state}
                 </Typography>
+                <ReActTimeline
+                  steps={parseReActFramesFromEvents((streamSnapshot as unknown as { traceFrames?: unknown }).traceFrames)}
+                />
                 <Box sx={{ mt: 0.75 }}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {streamSnapshot.answerText || '...'}

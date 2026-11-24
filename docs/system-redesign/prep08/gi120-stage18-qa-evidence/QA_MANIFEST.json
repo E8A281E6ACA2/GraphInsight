@@ -1,0 +1,63 @@
+{
+  "stage": "Stage 18",
+  "role": "independent_qa",
+  "work_orders": [
+    "GI-WO-120.04"
+  ],
+  "created_at_utc": "2026-11-24T02:42:20Z",
+  "baseline_anchor": "6d17c50c52d7f294c9af0f4ac1d42a65eebad0b1",
+  "files": {
+    "qa_env_hygiene.log": {
+      "size_bytes": 140,
+      "sha256": "68fea16ced4708220ee4af97bece98a0b47fce63c86a74e1c98a1af5e74dc80b"
+    },
+    "qa_frontend_offline_tests.log": {
+      "size_bytes": 10154,
+      "sha256": "28dd93a8b91f3bb98e7b0ebc0e9c374bae19d907a79c89f742f0eceaa572d6ee"
+    },
+    "qa_frontend_tsc_build.log": {
+      "size_bytes": 4431,
+      "sha256": "9841af53488dd63e3bd58eae44ba103e17dc9980009d1d3ebce50da3803c006e"
+    },
+    "qa_go_offline_race.log": {
+      "size_bytes": 653,
+      "sha256": "aae2e93474b5a38758934b33ac3d871533d0019be41f6b5860eeaf7823dcef39"
+    },
+    "qa_manifest_author_verify.log": {
+      "size_bytes": 5027,
+      "sha256": "e403accc26c66f2dec2069983e4d53d219efc88ab65718a7577ab825e4448972"
+    },
+    "qa_python_boundary_guards.log": {
+      "size_bytes": 74466,
+      "sha256": "7390dad42e93a39a2bb1ca2440884f2bfe164895e590cd84bd7842d3ddb51b42"
+    },
+    "qa_python_internal_route_inventory.log": {
+      "size_bytes": 40,
+      "sha256": "c10c7f9921611cbcfe431f0115f7d532946bc22ddb3bb1a41d6b706b2c827006"
+    },
+    "qa_python_migration_rollback.log": {
+      "size_bytes": 4112,
+      "sha256": "a6f98c7530e6f98d5b1b66b677b8a1830ab767496438aa87387f243c7fb630cb"
+    },
+    "qa_python_stage16_unit.log": {
+      "size_bytes": 3208,
+      "sha256": "b06bcff54a6d7888e1dd3fb56484026d451c9cb2d9dadfa863f88e2b9bce9884"
+    },
+    "qa_python_stage17_unit.log": {
+      "size_bytes": 99,
+      "sha256": "2d1842079762b92c067769d3fdd510c4081336d6d0973c428deb9f5d2464d599"
+    },
+    "qa_worktree_diff_stat.log": {
+      "size_bytes": 452,
+      "sha256": "9f6f258ccd92e152697d62c44a6e7541a86a849349664b40a2fa20cd9c4b5caf"
+    },
+    "qa_worktree_git_status.log": {
+      "size_bytes": 611,
+      "sha256": "23f29b6eb114f5e33996cd0e5914a643f2b04916f790c2004f8247b6b6356ccb"
+    },
+    "qa_zero_drift_check.log": {
+      "size_bytes": 897,
+      "sha256": "845cfa55de5c4ca18fc36b04eeeea1ab4d95f3b941387c946f8c72d111038ea9"
+    }
+  }
+}
