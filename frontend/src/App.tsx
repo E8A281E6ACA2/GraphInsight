@@ -35,6 +35,8 @@ const AuditLedgerPage = lazy(() => import('./pages/Admin/AuditLedgerPage'));
 const OpsControlPage = lazy(() => import('./pages/Admin/OpsControlPage'));
 const AgentStudioPage = lazy(() => import('./pages/Agents/AgentStudioPage'));
 const ToolboxPage = lazy(() => import('./pages/Admin/ToolboxPage'));
+const DeveloperPortalPage = lazy(() => import('./pages/Admin/DeveloperPortalPage'));
+const EmbedChatWidget = lazy(() => import('./pages/Embed/EmbedChatWidget'));
 
 const PanelLoading = ({ label }: { label: string }) => (
   <LoadingState label={label} minHeight="100%" size={38} sx={{ bgcolor: '#f8fafc' }} />
@@ -227,6 +229,14 @@ function App() {
       <Route path="/login" element={<Navigate to="/admin/login" replace />} />
       <Route path="/register" element={<Navigate to="/admin/register" replace />} />
       <Route
+        path="/embed/:widgetUid"
+        element={
+          <LazyPage>
+            <EmbedChatWidget />
+          </LazyPage>
+        }
+      />
+      <Route
         path="/admin/login"
         element={
           <PublicAuthOnly session={session}>
@@ -283,6 +293,7 @@ function App() {
         <Route path="ops" element={<OpsControlPage />} />
         <Route path="agents" element={<AgentStudioPage />} />
         <Route path="toolbox" element={<ToolboxPage />} />
+        <Route path="developer" element={<DeveloperPortalPage />} />
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
       </Routes>

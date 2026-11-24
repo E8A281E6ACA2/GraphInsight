@@ -19,6 +19,7 @@ import {
 import {
   Analytics,
   Chat,
+  Code,
   Dashboard,
   Description,
   Extension,
@@ -194,6 +195,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
         items: [
           { label: t('nav.item.qaTraces'), icon: <ManageSearch />, path: '/admin/qa-traces' },
           { label: t('nav.item.config'), icon: <Settings />, path: '/admin/config' },
+          { label: t('nav.item.developer'), icon: <Code />, path: '/admin/developer' },
         ],
       },
       {

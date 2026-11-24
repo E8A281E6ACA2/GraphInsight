@@ -352,6 +352,11 @@ func registerRoutesForServer(
 		guard,
 	)
 	registerAdminControlPlaneRoutesWithContext(mux, cfg, logger, graphSvc, graphInitErr, metrics, proxyClient, proxyInitErr, guard, adminStore, modelConnectionSnapshots)
+	embedPublicHandler := buildPublicEmbedAPIHandler(logger, guard, asAPIKeysAndEmbedStore(adminStore), orchestratorClient, orchestratorInitErr, asAdminConfigStore(adminStore), cfg.OrchestratorSafeRetryDocQA)
+	mux.HandleFunc("/api/v1/embed/widgets/", embedPublicHandler)
+	embedShellHandler := buildPublicEmbedShellHandler(asAPIKeysAndEmbedStore(adminStore))
+	mux.HandleFunc("/embed/", embedShellHandler)
+	mux.HandleFunc("/embed", embedShellHandler)
 	registerPublicCompatibilityRoutes(mux, logger)
 	registerMediaRoutes(mux, logger, cfg)
 }
@@ -938,6 +943,14 @@ func registerAdminControlPlaneRoutesWithContext(
 
 	mux.HandleFunc("/api/v1/admin/ops/status", buildAdminOpsStatusHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asAdminOpsControlStore(adminStore), adminStore))
 	mux.HandleFunc("/api/v1/admin/ops/write-freeze", buildAdminOpsWriteFreezeHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asAdminOpsControlStore(adminStore), adminStore))
+
+	apiKeysHandler := buildAdminAPIKeysHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAPIKeysAndEmbedStore(adminStore), adminStore, origMux)
+	mux.HandleFunc("/api/v1/admin/api-keys", apiKeysHandler)
+	mux.HandleFunc("/api/v1/admin/api-keys/", apiKeysHandler)
+
+	embedAdminHandler := buildAdminEmbedWidgetsHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAPIKeysAndEmbedStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/embed/widgets", embedAdminHandler)
+	mux.HandleFunc("/api/v1/admin/embed/widgets/", embedAdminHandler)
 
 	mux.HandleFunc("/api/v1/admin", buildUnknownAdminHandler())
 	mux.HandleFunc("/api/v1/admin/", buildUnknownAdminHandler())

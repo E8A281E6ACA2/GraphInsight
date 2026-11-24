@@ -102,6 +102,11 @@ func buildNativeDocQAHandler(
 		// M4：kb 作用域解析（header/query/body 三来源严格一致）+ 授权求交。
 		// 失败路径已写响应与拒绝审计，直接返回。
 		target, scopeErr := resolveQARequestScope(r, optionalStringValue(payload.KBID), payload.KBIDs)
+		target, scopeErr, apiScopeOK := enforceAPIKeyQARequestScope(w, r, guard, "qa:ask", target, scopeErr)
+		if !apiScopeOK {
+			record(http.StatusForbidden, nil)
+			return
+		}
 		if scopeErr != nil {
 			record(scopeErr.Status, nil)
 			writeQAScopeRejectionAudit(r, logger, logStore, "qa:ask", scopeErr)
@@ -112,6 +117,18 @@ func buildNativeDocQAHandler(
 		if !ok {
 			record(http.StatusForbidden, nil)
 			return
+		}
+		primaryKB := ""
+		if len(effectiveKBIDs) > 0 {
+			primaryKB = effectiveKBIDs[0]
+		}
+		snap, snapStore, snapOK := openAPIKeyReadSnapshotIfConfigured(w, r, logger, guard, primaryKB)
+		if !snapOK {
+			record(http.StatusServiceUnavailable, nil)
+			return
+		}
+		if snapStore != nil {
+			defer closeGraphRouteReadSnapshot(logger, snapStore, snap)
 		}
 		overrides := map[string]interface{}{}
 		if strings.TrimSpace(payload.ReasoningProfile) == "" {
@@ -125,6 +142,9 @@ func buildNativeDocQAHandler(
 			return
 		}
 		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if strings.TrimSpace(snap.SnapshotID) != "" {
+			headers["X-Read-Snapshot-ID"] = snap.SnapshotID
+		}
 		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "qa:ask", "/api/internal/docqa", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
 			record(http.StatusUnauthorized, nil)
 			return
@@ -269,6 +289,11 @@ func buildNativeDeepResearchHandler(
 		}
 		// M4：kb 作用域解析（header/query/body 三来源严格一致）+ 授权求交。
 		target, scopeErr := resolveQARequestScope(r, optionalStringValue(payload.KBID), payload.KBIDs)
+		target, scopeErr, apiScopeOK := enforceAPIKeyQARequestScope(w, r, guard, "qa:ask", target, scopeErr)
+		if !apiScopeOK {
+			record(http.StatusForbidden, nil)
+			return
+		}
 		if scopeErr != nil {
 			record(scopeErr.Status, nil)
 			writeQAScopeRejectionAudit(r, logger, logStore, "qa:ask", scopeErr)
@@ -279,6 +304,18 @@ func buildNativeDeepResearchHandler(
 		if !ok {
 			record(http.StatusForbidden, nil)
 			return
+		}
+		primaryKB := ""
+		if len(effectiveKBIDs) > 0 {
+			primaryKB = effectiveKBIDs[0]
+		}
+		snap, snapStore, snapOK := openAPIKeyReadSnapshotIfConfigured(w, r, logger, guard, primaryKB)
+		if !snapOK {
+			record(http.StatusServiceUnavailable, nil)
+			return
+		}
+		if snapStore != nil {
+			defer closeGraphRouteReadSnapshot(logger, snapStore, snap)
 		}
 		overrides := map[string]interface{}{}
 		if strings.TrimSpace(payload.ReasoningProfile) == "" {
@@ -292,6 +329,9 @@ func buildNativeDeepResearchHandler(
 			return
 		}
 		headers := buildScopedForwardHeaders(r, target, effectiveKBIDs)
+		if strings.TrimSpace(snap.SnapshotID) != "" {
+			headers["X-Read-Snapshot-ID"] = snap.SnapshotID
+		}
 		if !attachSignedUserDelegationHeader(w, r, guard.cfg, headers, "qa:ask", "/api/internal/docqa/deep-research", http.MethodPost, target.TenantID, target.ProjectID, effectiveKBIDs) {
 			record(http.StatusUnauthorized, nil)
 			return

@@ -910,3 +910,87 @@ class MCPTool(Base):
         ),
         Index("idx_mcp_tools_server_enabled", "server_uid", "is_enabled"),
     )
+
+
+class ScopedAPIKey(Base):
+    """Scoped external API key metadata and SHA-256 hash registry (GI-WO-130.01)."""
+    __tablename__ = "api_keys"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    key_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default=text("''"))
+    key_prefix = Column(String(24), nullable=False)
+    key_hash = Column(String(64), nullable=False)
+    owner_user_id = Column(Integer, nullable=False)
+    owner_subject = Column(String(255), nullable=False, default="", server_default=text("''"))
+    auth_version = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=1, server_default=text("1"))
+    kb_ids_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    agent_uid = Column(String(64), nullable=True)
+    permissions_json = Column(
+        Text,
+        nullable=False,
+        default='["qa:ask","graph:read"]',
+        server_default=text("'[\"qa:ask\",\"graph:read\"]'"),
+    )
+    rate_limit_rpm = Column(Integer, nullable=False, default=60, server_default=text("60"))
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_by = Column(Integer, nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    total_requests = Column(BigInteger().with_variant(Integer, "sqlite"), nullable=False, default=0, server_default=text("0"))
+    created_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("key_uid", name="uq_api_keys_uid"),
+        UniqueConstraint("key_hash", name="uq_api_keys_hash"),
+        CheckConstraint("rate_limit_rpm >= 1 AND rate_limit_rpm <= 6000", name="ck_api_keys_rpm"),
+        Index("idx_api_keys_owner_active", "owner_user_id", "revoked_at"),
+        Index(
+            "uq_api_keys_active_name",
+            "owner_user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+            sqlite_where=text("revoked_at IS NULL"),
+        ),
+    )
+
+
+class EmbedWidgetConfig(Base):
+    """Embeddable web chat widget config with B10 origin allowlist (GI-WO-130.01)."""
+    __tablename__ = "embed_widget_configs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    widget_uid = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    slug = Column(String(64), nullable=False)
+    api_key_uid = Column(String(64), nullable=False)
+    kb_id = Column(String(64), nullable=False)
+    agent_uid = Column(String(64), nullable=True)
+    title = Column(String(128), nullable=False, default="GraphInsight 问答助手", server_default=text("'GraphInsight 问答助手'"))
+    welcome_message = Column(Text, nullable=False, default="", server_default=text("''"))
+    theme_mode = Column(String(16), nullable=False, default="light", server_default=text("'light'"))
+    primary_color = Column(String(16), nullable=False, default="#2563EB", server_default=text("'#2563EB'"))
+    allowed_origins_json = Column(Text, nullable=False, default="[]", server_default=text("'[]'"))
+    is_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, nullable=True)
+    updated_by = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("widget_uid", name="uq_embed_widgets_uid"),
+        CheckConstraint("theme_mode IN ('light', 'dark', 'auto')", name="ck_embed_widgets_theme"),
+        Index("idx_embed_widgets_enabled", "is_enabled", "deleted_at"),
+        Index(
+            "uq_embed_widgets_active_slug",
+            "slug",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+            sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )
