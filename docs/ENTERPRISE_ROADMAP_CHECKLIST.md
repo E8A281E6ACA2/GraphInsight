@@ -790,3 +790,17 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI130_STAGE20_DELIVERY.md`（SHA-256: `e7133283317d3f278f5b26aa5312b5c667929572f6efece6533d7bf32d6bb911`）。
   - 独立 QA 验收：`STAGE20_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `61bd347c7198b036c428d807c9b23c9e801299be815041d1de9af3b528c7e71e`，结论 `PASS_STAGE20_MCP_IM_CLI`）。
   - 独立非作者评审：`GI_WO_130_02_STAGE20_CODE_REVIEW_20261124.md`（SHA-256: `da6a5a029b8d4b2c5901afa35574886c39528c478534d923831f7c20c888a98a`，结论 `ACCEPT_STAGE20_MCP_IM_CLI`）。
+
+## 阶段 21（知识库维基模式、沙盒制品中心与人工审批自动化编排，2026-11-24）
+
+- [x] **`GI-WO-130.03` Wiki 知识库模式、安全沙盒制品中心与 HITL 定时 AI 自动化**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_wiki_artifacts_automations.py`（使用 `ADMIN_DATABASE_URL`，登记为第 24 号回滚用例）中落地 `wiki_pages`、`generated_artifacts`、`ai_automations` 与 `automation_runs`，涵盖双方言部分唯一索引（`uq_wiki_pages_active_kb_slug`、`uq_ai_automations_active_name`）及类型/状态约束（`ck_generated_artifacts_type`、`ck_ai_automations_schedule_type`、`ck_automation_runs_status`）。
+  - Go 控制面落地 `wiki_artifacts_automations.go` 与 `wiki_artifacts_native.go`：Wiki 编译与阅读强制 `ReadSnapshot` 固定并追踪每篇源文档的 `delete_epoch`（`source_epochs_json`），源文档删除或版本推进自动标记 `is_stale=true` 且绝不复活已删声明；Artifacts 全量返回 `X-Content-Type-Options: nosniff` 及所有权隔离；AI 自动化严格执行原子租约栅栏（`AcquireAutomationLease` / `lease_epoch++` / `409 LEASE_HELD`）、双路写冻结拦截（HTTP `OpsWriteFreezeGuard` 返回 `503` 与后台调度记录 `skipped_write_freeze`）以及写动作强制 `pending_approval` + SHA-256 审批令牌与不可绕过写冻结的人工审批接口。
+  - Python 无状态领域模块新增 `backend/services/wiki_compiler.py` 与 `backend/services/automation_scheduler.py`（零 `admin`/`fastapi`/`sqlalchemy` 导入、零新增 FastAPI 路由，维持 `10/10` 内部路由契约）。
+  - 前端新增纯 TS 助手 `stage21WorkspaceUtils.ts`、客户端 `stage21WorkspaceService.ts`、三大工作台 `WikiKBPage.tsx`（`/admin/wiki`）、`ArtifactsCenterPage.tsx`（`/admin/artifacts`，HTML/SVG 严格运行于 `<iframe sandbox="" referrerPolicy="no-referrer">` 无脚本沙盒内）与 `AutomationsPage.tsx`（`/admin/automations`，含人工待批收件箱）及离线测试 `stage21-wiki-artifacts-automations-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 21）**：
+  - 契约冻结：`GI_WO_130_03_STAGE21_CONTRACT_20261124.md`（SHA-256: `8b5db257f5695bd4027c7cfc44fe4a6a73d38e24d5962059fda1f0d8c94f5b44`）。
+  - 契约评审：`GI_WO_130_03_STAGE21_CONTRACT_REVIEW_20261124.md`（SHA-256: `ed33e5f7e4f8d769545aedfb9ce61903236b449ab524efa4c572faa3f6c828a2`，结论 `ACCEPT_STAGE21_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI130_STAGE21_DELIVERY.md`（SHA-256: `113851ec1a50e02b8ec128d150be66acc8e8cd478beef02dbefe37d60aa56e37`）。
+  - 独立 QA 验收：`STAGE21_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `d01a22434bb5ef14841d0b95fa6ab337641afbf059fb5602fba4d5c40be2fb6d`，结论 `PASS_STAGE21_WIKI_ARTIFACTS_AUTOMATIONS`）。
+  - 独立非作者评审：`GI_WO_130_03_STAGE21_CODE_REVIEW_20261124.md`（SHA-256: `6d075654d7ff898658501b8685fb46f71ec2072ecb8ffb4a6a2bd36f9588a8b7`，结论 `ACCEPT_STAGE21_WIKI_ARTIFACTS_AUTOMATIONS`）。
