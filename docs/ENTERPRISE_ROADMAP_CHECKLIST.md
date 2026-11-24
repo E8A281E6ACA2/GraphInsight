@@ -763,3 +763,16 @@ event: failed`（`error_code: "AUTHORIZATION_REVOKED"`，零合成 `event: error
   - 作者交付：`GI120_STAGE18_DELIVERY.md`（SHA-256: `59e9c3a4d144bf42e7585e3aaa97dee4b49e59e28ba8052f160f0b3c97b48f02`）。
   - 独立 QA 验收：`GI120_STAGE18_INDEPENDENT_QA.md`（SHA-256: `03ce901c4ff54f51de7f663470f7e454e3ee79ae1999d6a58c3972e4ee48066e`，结论 `PASS_STAGE18_BATCH2_STUDIO`）。
   - 独立非作者评审：`GI120_STAGE18_INDEPENDENT_REVIEW.md`（SHA-256: `38c5a10706aac23f5903be481d29edecccfb75ab48af7b79b8fff14adae58ac3`，结论 `ACCEPT_STAGE18_BATCH2_STUDIO`）。
+
+## 阶段 19（Batch 3 启幕: 作用域 API Key、REST 接口调试台与 B10 CSP 嵌入式问答组件，2026-11-24）
+
+- [x] **`GI-WO-130.01` 作用域 API Key、REST Playground 与嵌入式问答组件（B10 Origin/CSP 治理）**：
+  - 数据库层在 `backend/admin/models.py` 与可逆迁移 `backend/admin/migrate_api_keys_and_embed.py`（使用 `ADMIN_DATABASE_URL`，已接入第 22 号回滚用例）中落地 `api_keys` 与 `embed_widget_configs` 及 PG16/SQLite 双方言部分唯一索引（`uq_api_keys_active_name`、`uq_embed_widgets_active_slug`）与约束。
+  - Go 控制面落地 `api_keys.go`（`gi_live_<32hex>` 仅存小写 SHA-256 哈希，明文仅创建时展示一次并由 `audit_redact.go` `gi[-_]live` + `NewRequestRedactor` 全链路脱敏）、`api_key_auth.go`（`X-API-Key` / `Bearer gi_live_*` 鉴权、撤销/过期/拥有者 `auth_version` 校验、`APIKeyRateLimiter` 每分钟限流 `429 RATE_LIMITED`、`EnforceAPIKeyKBScope` fail-closed 跨库阻断 `403 API_KEY_SCOPE_DENIED` 与 `docqa`/`generations` `ReadSnapshot` 绑定）、`embed_csp.go`（B10 `NormalizeOrigin`、`BuildFrameAncestorsCSP` 与无凭据信息泄露的 `/api/v1/embed/widgets/*`、`/embed/*` `frame-ancestors` + `X-Content-Type-Options: nosniff`）以及 `api_keys_native.go`（全局未加域鉴权 + `OpsWriteFreezeGuard` + 5 路径 SSRF 白名单 REST Playground）。
+  - 前端落地纯 TS 助手 `developerPortalUtils.ts`、客户端 `developerPortalService.ts`、开放平台控制台 `DeveloperPortalPage.tsx`（密钥管理与一次性复制提示弹窗、内存暂态调试台、Embed 白名单配置）与独立轻量嵌入组件 `EmbedChatWidget.tsx`（`/embed/:widgetUid`）及离线单测 `stage19-developer-embed-offline.test.cjs`。
+- [x] **治理与多角色审计矩阵（Stage 19）**：
+  - 契约冻结：`GI_WO_130_01_STAGE19_CONTRACT_20261124.md`（SHA-256: `06f2c2f6d9b58cd5c63ce8948b66a214264bf291086c799c1ea1a90f605f9606`）。
+  - 契约评审：`GI_WO_130_01_STAGE19_CONTRACT_REVIEW_20261124.md`（SHA-256: `0a664197c86a171fdb532826b9885287ed5d612872ce122a8b3a44b35a99203a`，结论 `ACCEPT_STAGE19_CONTRACT_FOR_IMPLEMENTATION`）。
+  - 作者交付：`GI130_STAGE19_DELIVERY.md`（SHA-256: `527cf0df7028e734a3fbfa4f16cae5688b455eab944a8717632c053d40d3d4d1`）。
+  - 独立 QA 验收：`STAGE19_INDEPENDENT_QA_REPORT_20261124.md`（SHA-256: `027e6cc3f064903614e13a5e8e5f7b6b953058523fa73328a5ad5a41ef5efcda`，结论 `PASS_STAGE19_APIKEYS_AND_EMBED`）。
+  - 独立非作者评审：`GI_WO_130_01_STAGE19_CODE_REVIEW_20261124.md`（SHA-256: `81a566f01c6e998fce9fce16984bc2ab378a196c2ed759590d20016f3c525606`，结论 `ACCEPT_STAGE19_APIKEYS_AND_EMBED`）。
