@@ -18,6 +18,7 @@ type businessPermissionGuard struct {
 	logger        *slog.Logger
 	adminStore    adminPermissionStore
 	rejectionSink *adminstore.StandaloneRejectionSink
+	apiKeyLimiter *APIKeyRateLimiter
 }
 
 type authVersionCtxKey struct{}
@@ -68,6 +69,7 @@ func newBusinessPermissionGuard(cfg config.Config, logger *slog.Logger, adminSto
 		logger:        logger,
 		adminStore:    adminStore,
 		rejectionSink: adminstore.NewStandaloneRejectionSink(cfg, logger),
+		apiKeyLimiter: newAPIKeyRateLimiter(),
 	}
 }
 
@@ -159,6 +161,16 @@ func (g businessPermissionGuard) wrap(permission string, next http.HandlerFunc) 
 //   - 授权判定失败（err）或明确拒绝 → 一律拒绝，
 //     不受 RBACEnforceBusinessAPI=false 或 local_jwt_soft 的 soft allow 影响。
 func (g businessPermissionGuard) checkPermissionWithScope(r *http.Request, permission string, scopeMap map[string]string) bool {
+	if principal, hasKey := apiKeyPrincipalFromContext(r.Context()); hasKey {
+		var requested []string
+		if kb := strings.TrimSpace(scopeMap["x-kb-id"]); kb != "" {
+			requested = []string{kb}
+		}
+		if _, ok := EnforceAPIKeyKBScope(r, requested); !ok {
+			g.emitRejectionAudit(r, permission, "api_key_scope_denied", "kb_scope", "denied", "API_KEY_SCOPE_DENIED", "api_key_kb_scope_denied", optionalIntHeader(r, "x-auth-user-id"), principal.OwnerSubject, &principal.AuthVersion, scopeMap)
+			return false
+		}
+	}
 	subject := strings.TrimSpace(r.Header.Get("x-auth-user-name"))
 	if subject == "" {
 		g.logger.Warn("missing authenticated subject for scoped permission check, fail closed", "permission", permission)
@@ -225,6 +237,9 @@ func (g businessPermissionGuard) allowRequest(w http.ResponseWriter, r *http.Req
 // scopeMap 使用 CheckPermission 的 scope 键（x-tenant-id/x-project-id/x-kb-id）。
 func (g businessPermissionGuard) allowRequestWithScope(w http.ResponseWriter, r *http.Request, permission string, scopeMap map[string]string) bool {
 	clearPropagatedAuthContext(r)
+	if apiKey, hasAPIKey := extractAPIKeyCredential(r); hasAPIKey {
+		return g.allowAPIKeyRequest(w, r, apiKey, permission, scopeMap)
+	}
 	token, hasToken := extractBearerToken(r.Header.Get("Authorization"))
 	if !hasToken {
 		if g.cfg.RBACEnforceBusinessAPI {

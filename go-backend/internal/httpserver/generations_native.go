@@ -365,6 +365,10 @@ func buildDocQAGenerationsCollectionHandlerWithHub(
 			bodyKB = *payload.KBID
 		}
 		target, scopeErr := resolveQARequestScope(r, bodyKB, payload.KBIDs)
+		target, scopeErr, apiScopeOK := enforceAPIKeyQARequestScope(w, r, guard, "qa:ask", target, scopeErr)
+		if !apiScopeOK {
+			return
+		}
 		if scopeErr != nil {
 			writeQAScopeRejectionAudit(r, logger, logStore, "qa:ask", scopeErr)
 			writeScopeError(w, scopeErr)
@@ -377,6 +381,13 @@ func buildDocQAGenerationsCollectionHandlerWithHub(
 		if len(effectiveKBIDs) != 1 {
 			WriteJSON(w, http.StatusBadRequest, "单次生成必须仅指定一个 kb_id", map[string]string{"error_code": "SCOPE_INVALID"})
 			return
+		}
+		snap, snapStore, snapOK := openAPIKeyReadSnapshotIfConfigured(w, r, logger, guard, effectiveKBIDs[0])
+		if !snapOK {
+			return
+		}
+		if snapStore != nil {
+			defer closeGraphRouteReadSnapshot(logger, snapStore, snap)
 		}
 
 		topK := 5
