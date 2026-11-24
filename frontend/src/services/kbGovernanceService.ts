@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../utils/apiBase';
 import { getAdminToken } from '../utils/adminAuth';
 import type { ChunkPreviewResult, ChunkStrategy } from './kbGovernanceUtils';
+import type { RetrievalDiagnosticsResult } from '../types/admin';
 
 interface Envelope<T> {
   code?: number;
@@ -16,6 +17,10 @@ export interface DocumentChunkItem {
   vector_status: string;
   parser_version?: string;
   edited_at: string;
+  is_enabled?: boolean;
+  has_override?: boolean;
+  original_content?: string;
+  qa_hints?: string[];
 }
 
 export interface DocumentPublicationMeta {
@@ -142,6 +147,71 @@ export async function getAdminKnowledgeBaseDetail(kbId: string): Promise<AdminKB
   return govFetch<AdminKBRecord>(
     `/api/v1/admin/knowledge-bases/${encodeURIComponent(kbId)}`,
     { method: 'GET' },
+    kbId
+  );
+}
+
+export interface ChunkOverridePayload {
+  override_content?: string;
+  is_enabled?: boolean;
+  qa_hints?: string[];
+}
+
+export interface ChunkOverrideResponse {
+  kb_id: string;
+  doc_id: string;
+  chunk_id: string;
+  override_content?: string;
+  is_enabled: boolean;
+  qa_hints: string[];
+  updated_at: string;
+}
+
+export async function runKbRecallTest(
+  kbId: string,
+  question: string,
+  topK = 5,
+  modes: string[] = ['vector', 'keyword', 'graph']
+): Promise<RetrievalDiagnosticsResult> {
+  return govFetch<RetrievalDiagnosticsResult>(
+    '/api/v1/admin/qa/retrieval-diagnostics',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        kb_id: kbId,
+        question: question.trim(),
+        top_k: topK,
+        modes,
+      }),
+    },
+    kbId
+  );
+}
+
+export async function updateDocumentChunkOverride(
+  kbId: string,
+  docId: string,
+  chunkId: string,
+  payload: ChunkOverridePayload
+): Promise<ChunkOverrideResponse> {
+  return govFetch<ChunkOverrideResponse>(
+    `/api/documents/${encodeURIComponent(docId)}/chunks/${encodeURIComponent(chunkId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    kbId
+  );
+}
+
+export async function resetDocumentChunkOverride(
+  kbId: string,
+  docId: string,
+  chunkId: string
+): Promise<{ kb_id: string; doc_id: string; chunk_id: string; reset: boolean; deleted: boolean }> {
+  return govFetch<{ kb_id: string; doc_id: string; chunk_id: string; reset: boolean; deleted: boolean }>(
+    `/api/documents/${encodeURIComponent(docId)}/chunks/${encodeURIComponent(chunkId)}`,
+    { method: 'DELETE' },
     kbId
   );
 }

@@ -26,6 +26,10 @@ type DocumentChunkItem struct {
 	VectorStatus    string    `json:"vector_status"`
 	ParserVersion   *string   `json:"parser_version,omitempty"`
 	EditedAt        time.Time `json:"edited_at"`
+	IsEnabled       *bool     `json:"is_enabled,omitempty"`
+	HasOverride     bool      `json:"has_override"`
+	OriginalContent string    `json:"original_content,omitempty"`
+	QAHints         []string  `json:"qa_hints,omitempty"`
 }
 
 type DocumentPublicationMeta struct {
@@ -183,6 +187,29 @@ func (c *Client) ListDocumentChunks(ctx context.Context, req DocumentChunksQuery
 	}
 	if err := rows.Err(); err != nil {
 		return DocumentChunksResult{}, err
+	}
+	_ = rows.Close()
+
+	// Best-effort overlay of scoped chunk overrides; gracefully ignored in legacy mock fixtures.
+	overrides, ovErr := c.GetChunkOverridesForDoc(ctx, kbID, docID)
+	for i := range chunks {
+		if ovErr == nil {
+			if ov, found := overrides[chunks[i].ChunkID]; found {
+				chunks[i].HasOverride = true
+				en := ov.IsEnabled
+				chunks[i].IsEnabled = &en
+				if len(ov.QAHints) > 0 {
+					chunks[i].QAHints = ov.QAHints
+				}
+				if ov.OverrideContent != nil && strings.TrimSpace(*ov.OverrideContent) != "" {
+					chunks[i].OriginalContent = chunks[i].Content
+					chunks[i].Content = *ov.OverrideContent
+				}
+				continue
+			}
+		}
+		en := true
+		chunks[i].IsEnabled = &en
 	}
 
 	return DocumentChunksResult{

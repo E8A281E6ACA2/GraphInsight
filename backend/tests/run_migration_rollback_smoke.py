@@ -48,6 +48,7 @@ CASES: tuple[SmokeCase, ...] = (
     SmokeCase("migrate_parser_engines", "check_migrate_parser_engines_rollback_unit.py", 120),
     SmokeCase("migrate_license_state", "check_migrate_license_state_rollback_unit.py", 120),
     SmokeCase("migrate_branding_config", "check_migrate_branding_config_rollback_unit.py", 120),
+    SmokeCase("migrate_chunk_overrides", "check_migrate_chunk_overrides_rollback_unit.py", 120),
 )
 
 

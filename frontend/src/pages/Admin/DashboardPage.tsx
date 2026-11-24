@@ -29,6 +29,12 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { monitorApi, logApi } from '../../services/adminService';
+import { modelService } from '../../services/modelService';
+import { listWorkspaceKnowledgeBases } from '../../services/kbService';
+import { API_BASE_URL } from '../../utils/apiBase';
+import { getAdminToken } from '../../utils/adminAuth';
+import { listChatSessions } from '../../services/chatSessionService';
+import { buildOnboardingSteps } from '../../services/stage26UxRecallUtils';
 import type { SystemStats, HealthStatus, LogStats } from '../../types/admin';
 import SystemResourceChart from '../../components/Admin/Charts/SystemResourceChart';
 import LogStatsChart from '../../components/Admin/Charts/LogStatsChart';
@@ -46,6 +52,14 @@ const DashboardPage: React.FC = () => {
   const [logStats, setLogStats] = useState<LogStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('gi_onboarding_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [onboardingStats, setOnboardingStats] = useState({ modelCount: 0, docCount: 0, sessionCount: 0 });
   
   // 使用历史数据管理 Hook
   const { metricsHistory, addDataPoint } = useSystemMetrics({
@@ -60,11 +74,40 @@ const DashboardPage: React.FC = () => {
       }
       setError('');
 
-      const [systemData, healthData, logData] = await Promise.allSettled([
+      const [systemData, healthData, logData, modelsData, kbsData, sessionsData] = await Promise.allSettled([
         monitorApi.getStats(),
         monitorApi.getHealth(),
         logApi.getStats(),
+        modelService.listModels(),
+        listWorkspaceKnowledgeBases(),
+        listChatSessions(),
       ]);
+      let docCount = 0;
+      if (kbsData.status === 'fulfilled' && kbsData.value.length > 0) {
+        try {
+          const token = getAdminToken();
+          const resp = await fetch(`${API_BASE_URL}/api/documents`, {
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              'X-KB-ID': kbsData.value[0].kb_id,
+            },
+          });
+          if (resp.ok) {
+            const payload = (await resp.json().catch(() => ({}))) as { data?: { items?: unknown[]; total?: number } };
+            const items = payload?.data?.items;
+            docCount = typeof payload?.data?.total === 'number'
+              ? payload.data.total
+              : Array.isArray(items) ? items.length : 0;
+          }
+        } catch {
+          docCount = 0;
+        }
+      }
+      setOnboardingStats({
+        modelCount: modelsData.status === 'fulfilled' ? modelsData.value.length : 0,
+        docCount,
+        sessionCount: sessionsData.status === 'fulfilled' ? sessionsData.value.length : 0,
+      });
       const failures: string[] = [];
       let hasSuccess = false;
 
@@ -184,6 +227,69 @@ const DashboardPage: React.FC = () => {
         
         {/* 始终显示内容区域,即使在加载中 */}
         <Stack spacing={3} sx={{ display: (loading && !systemStats && !healthStatus) ? 'none' : 'flex' }}>
+            {!onboardingDismissed && (() => {
+              const steps = buildOnboardingSteps({
+                hasModels: onboardingStats.modelCount > 0,
+                hasDocs: onboardingStats.docCount > 0,
+                hasSessions: onboardingStats.sessionCount > 0,
+                ...onboardingStats,
+              });
+              const doneCount = steps.filter((s) => s.completed).length;
+              return (
+                <Card variant="outlined" sx={{ borderColor: 'primary.light' }}>
+                  <CardContent>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 2 }}>
+                      <Box>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography variant="h6" fontWeight={700}>3 步快速开始</Typography>
+                          <Chip size="small" color={doneCount === 3 ? 'success' : 'primary'} label={`${doneCount} / 3 已完成`} />
+                        </Stack>
+                        <Typography variant="body2" color="text.secondary">
+                          按顺序完成模型接入、知识入库与可信问答，即可在工作台投入使用。
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        color="inherit"
+                        onClick={() => {
+                          setOnboardingDismissed(true);
+                          try {
+                            window.localStorage.setItem('gi_onboarding_dismissed_v1', '1');
+                          } catch {
+                            // ignore storage failure
+                          }
+                        }}
+                      >
+                        暂不显示
+                      </Button>
+                    </Stack>
+                    <LinearProgress variant="determinate" value={(doneCount / 3) * 100} sx={{ mb: 2, height: 6, borderRadius: 3 }} />
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2 }}>
+                      {steps.map((step) => (
+                        <Box key={step.id} sx={{ p: 2, borderRadius: 2, border: '1px solid', borderColor: step.completed ? 'success.light' : 'divider', bgcolor: 'background.paper', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center">
+                            <Chip size="small" color={step.completed ? 'success' : 'default'} label={`步骤 ${step.stepNumber}`} />
+                            <Typography variant="caption" color="text.secondary">{step.metricLabel}</Typography>
+                          </Stack>
+                          <Typography variant="subtitle1" fontWeight={700}>{step.title}</Typography>
+                          <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>{step.description}</Typography>
+                          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            <Button size="small" variant="contained" onClick={() => navigate(step.primaryPath)}>
+                              {step.primaryLabel}
+                            </Button>
+                            {step.secondaryPath && step.secondaryLabel && (
+                              <Button size="small" variant="outlined" onClick={() => navigate(step.secondaryPath!)}>
+                                {step.secondaryLabel}
+                              </Button>
+                            )}
+                          </Stack>
+                        </Box>
+                      ))}
+                    </Box>
+                  </CardContent>
+                </Card>
+              );
+            })()}
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(4, 1fr)' }, gap: 2 }}>
               {operationEntrypoints.map((item) => (
                 <Card key={item.path} sx={{ height: '100%' }}>

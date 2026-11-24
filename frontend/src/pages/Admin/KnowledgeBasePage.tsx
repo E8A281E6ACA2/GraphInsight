@@ -39,6 +39,8 @@ import {
   Close,
   DeleteOutline,
   DeleteSweep,
+  Edit as EditIcon,
+  ManageSearch as RecallIcon,
   Description,
   Preview,
   RestoreFromTrash,
@@ -68,7 +70,11 @@ import {
   getDocumentChunks,
   getKBPublications,
   previewChunksLive,
+  resetDocumentChunkOverride,
+  runKbRecallTest,
+  updateDocumentChunkOverride,
   updateKBParserProfile,
+  type DocumentChunkItem,
   type DocumentChunksResponse,
   type KBPublicationSummaryItem,
   type KBPublicationsSummary,
@@ -93,6 +99,12 @@ import {
   validateParentChildAndParserConfig,
   type ParserAdapterName,
 } from '../../services/stage18StudioUtils';
+import {
+  formatRecallScore,
+  normalizeRecallHits,
+  validateChunkOverrideInput,
+  type RecallHitItem,
+} from '../../services/stage26UxRecallUtils';
 import { listWorkspaceKnowledgeBases } from '../../services/kbService';
 import { useGraphStore } from '../../store/graphStore';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
@@ -175,6 +187,20 @@ const KnowledgeBasePage: React.FC = () => {
   const [inspectorData, setInspectorData] = useState<DocumentChunksResponse | null>(null);
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [inspectorOffset, setInspectorOffset] = useState(0);
+
+  const [editingChunkId, setEditingChunkId] = useState<string | null>(null);
+  const [editChunkContent, setEditChunkContent] = useState('');
+  const [editChunkEnabled, setEditChunkEnabled] = useState(true);
+  const [editChunkHints, setEditChunkHints] = useState<string[]>([]);
+  const [editHintDraft, setEditHintDraft] = useState('');
+  const [savingChunkId, setSavingChunkId] = useState<string | null>(null);
+
+  const [recallQuery, setRecallQuery] = useState('');
+  const [recallTopK, setRecallTopK] = useState<number>(5);
+  const [recallModes, setRecallModes] = useState<string[]>(['vector', 'keyword', 'graph']);
+  const [recallLoading, setRecallLoading] = useState(false);
+  const [recallHits, setRecallHits] = useState<RecallHitItem[]>([]);
+  const [recallBestMode, setRecallBestMode] = useState<string>('');
 
   const [strategy, setStrategy] = useState<ChunkStrategy>('fixed');
   const [chunkSize, setChunkSize] = useState<number>(512);
@@ -278,6 +304,103 @@ const KnowledgeBasePage: React.FC = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const startEditingChunk = (chunk: DocumentChunkItem) => {
+    setEditingChunkId(chunk.chunk_id);
+    setEditChunkContent(chunk.content || '');
+    setEditChunkEnabled(chunk.is_enabled !== false);
+    setEditChunkHints(Array.isArray(chunk.qa_hints) ? chunk.qa_hints : []);
+    setEditHintDraft('');
+  };
+
+  const handleAddChunkHint = () => {
+    const clean = editHintDraft.trim();
+    if (!clean || editChunkHints.includes(clean)) return;
+    setEditChunkHints((prev) => [...prev, clean]);
+    setEditHintDraft('');
+  };
+
+  const handleSaveChunkOverride = async (chunkId: string) => {
+    if (!selectedKbId || !inspectorDoc) return;
+    setError('');
+    setMessage('');
+    const check = validateChunkOverrideInput({
+      overrideContent: editChunkContent,
+      isEnabled: editChunkEnabled,
+      qaHints: editChunkHints,
+    });
+    if (!check.valid) {
+      setError(check.error || '分块微调内容校验失败');
+      return;
+    }
+    setSavingChunkId(chunkId);
+    try {
+      await updateDocumentChunkOverride(selectedKbId, inspectorDoc.id, chunkId, {
+        override_content: editChunkContent,
+        is_enabled: editChunkEnabled,
+        qa_hints: check.normalizedHints,
+      });
+      setMessage(`分块 ${chunkId} 覆盖配置已保存`);
+      setEditingChunkId(null);
+      await openChunkInspector(inspectorDoc, inspectorOffset);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '保存分块覆盖失败'));
+    } finally {
+      setSavingChunkId(null);
+    }
+  };
+
+  const handleResetChunkOverride = async (chunkId: string) => {
+    if (!selectedKbId || !inspectorDoc) return;
+    setError('');
+    setMessage('');
+    setSavingChunkId(chunkId);
+    try {
+      await resetDocumentChunkOverride(selectedKbId, inspectorDoc.id, chunkId);
+      setMessage(`分块 ${chunkId} 已恢复原始解析内容`);
+      if (editingChunkId === chunkId) {
+        setEditingChunkId(null);
+      }
+      await openChunkInspector(inspectorDoc, inspectorOffset);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '恢复分块原文失败'));
+    } finally {
+      setSavingChunkId(null);
+    }
+  };
+
+  const handleToggleRecallMode = (mode: string) => {
+    setRecallModes((prev) => {
+      if (prev.includes(mode)) {
+        return prev.length > 1 ? prev.filter((m) => m !== mode) : prev;
+      }
+      return [...prev, mode];
+    });
+  };
+
+  const handleRunRecallTest = async () => {
+    if (!selectedKbId) {
+      setError(t('kbGov.selectKbFirst'));
+      return;
+    }
+    const q = recallQuery.trim();
+    if (!q) {
+      setError('请输入需要诊断的召回测试问题');
+      return;
+    }
+    setError('');
+    setRecallLoading(true);
+    try {
+      const resp = await runKbRecallTest(selectedKbId, q, recallTopK, recallModes);
+      setRecallHits(normalizeRecallHits(resp));
+      setRecallBestMode(resp?.summary?.best_mode || '');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '在线召回测试执行失败'));
+      setRecallHits([]);
+    } finally {
+      setRecallLoading(false);
+    }
+  };
 
   const openChunkInspector = async (doc: DocumentItem, nextOffset = 0) => {
     if (!selectedKbId) {
@@ -602,6 +725,7 @@ const KnowledgeBasePage: React.FC = () => {
             <Tab label={t('kbGov.tab.activeAndChunks')} />
             <Tab label={t('kbGov.tab.chunkingStrategy')} />
             <Tab label={`${t('kbGov.tab.recycleBin')} (${deletedDocuments.length})`} />
+            <Tab label={t('kbGov.tab.recallTest')} />
           </Tabs>
         </Paper>
 
@@ -1033,6 +1157,118 @@ const KnowledgeBasePage: React.FC = () => {
             </Card>
           </Stack>
         )}
+
+        {activeTab === 3 && (
+          <Stack spacing={3}>
+            <Card>
+              <CardContent>
+                <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 2 }}>
+                  <Box>
+                    <Typography variant="h6">{t('kbGov.tab.recallTest')}</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      调用检索诊断引擎实时对比 Vector / BM25 / Graph / Rerank 多路召回得分。
+                    </Typography>
+                  </Box>
+                  {recallBestMode && <Chip size="small" color="primary" label={`推荐通道: ${recallBestMode}`} />}
+                </Stack>
+
+                <Stack spacing={2}>
+                  <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="测试问题 / 检索词"
+                      placeholder="输入用于验证召回效果的问题，例如：知识库隔离策略是如何实现的？"
+                      value={recallQuery}
+                      onChange={(e) => setRecallQuery(e.target.value)}
+                    />
+                    <FormControl size="small" sx={{ minWidth: 120 }}>
+                      <InputLabel id="recall-topk-label">Top K</InputLabel>
+                      <Select
+                        labelId="recall-topk-label"
+                        label="Top K"
+                        value={recallTopK}
+                        onChange={(e) => setRecallTopK(Number(e.target.value))}
+                      >
+                        {[3, 5, 10, 20].map((k) => (
+                          <MenuItem key={k} value={k}>
+                            Top {k}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Stack>
+
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <Typography variant="body2" color="text.secondary">检索通道:</Typography>
+                    {[
+                      { id: 'vector', label: 'Vector 语义' },
+                      { id: 'keyword', label: 'BM25 关键词' },
+                      { id: 'graph', label: 'Graph 图谱' },
+                    ].map((ch) => (
+                      <Chip
+                        key={ch.id}
+                        label={ch.label}
+                        color={recallModes.includes(ch.id) ? 'primary' : 'default'}
+                        variant={recallModes.includes(ch.id) ? 'filled' : 'outlined'}
+                        onClick={() => handleToggleRecallMode(ch.id)}
+                      />
+                    ))}
+                    <Box sx={{ flex: 1 }} />
+                    <AdminLoadingButton
+                      variant="contained"
+                      startIcon={<RecallIcon />}
+                      loading={recallLoading}
+                      onClick={() => void handleRunRecallTest()}
+                      label="执行召回测试"
+                      loadingLabel="检索诊断中..."
+                    />
+                  </Stack>
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent>
+                <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>
+                  命中证据详情 ({recallHits.length})
+                </Typography>
+                {recallHits.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
+                    尚未运行测试或当前检索无命中分块。
+                  </Typography>
+                ) : (
+                  <Stack spacing={1.5}>
+                    {recallHits.map((hit, idx) => (
+                      <Paper key={hit.key} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
+                          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                            <Chip size="small" color="primary" label={`#${idx + 1}`} />
+                            <Typography variant="subtitle2" fontWeight={700}>{hit.docName}</Typography>
+                            <Chip size="small" variant="outlined" label={hit.chunkId} />
+                            {hit.modes.map((m) => (
+                              <Chip key={m} size="small" label={m} />
+                            ))}
+                          </Stack>
+                          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                            <Chip size="small" color="success" variant="outlined" label={`Final: ${formatRecallScore(hit.finalScore)}`} />
+                            <Chip size="small" variant="outlined" label={`Vector: ${formatRecallScore(hit.vectorScore)}`} />
+                            <Chip size="small" variant="outlined" label={`BM25: ${formatRecallScore(hit.bm25Score)}`} />
+                            <Chip size="small" variant="outlined" label={`Graph: ${formatRecallScore(hit.graphScore)}`} />
+                            <Chip size="small" variant="outlined" label={`Rerank: ${formatRecallScore(hit.rerankScore)}`} />
+                          </Stack>
+                        </Stack>
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', color: 'text.primary' }}>
+                          {hit.content || '(空分块正文)'}
+                        </Typography>
+                      </Paper>
+                    ))}
+                  </Stack>
+                )}
+              </CardContent>
+            </Card>
+          </Stack>
+        )}
       </Container>
 
       <Drawer
@@ -1076,17 +1312,131 @@ const KnowledgeBasePage: React.FC = () => {
             {inspectorData.chunks.map((chunk) => {
               const gBadge = mapProjectionStatusBadge(chunk.graph_status);
               const vBadge = mapProjectionStatusBadge(chunk.vector_status);
+              const isEditing = editingChunkId === chunk.chunk_id;
+              const isSaving = savingChunkId === chunk.chunk_id;
+              const isDisabled = chunk.is_enabled === false;
               return (
-                <Paper key={chunk.chunk_id} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.75 }} flexWrap="wrap" useFlexGap>
-                    <Chip size="small" label={chunk.chunk_id} variant="outlined" />
-                    <Chip size="small" color="primary" label={`rev ${chunk.content_revision}`} />
-                    <Chip size="small" color={gBadge.color} label={`G:${gBadge.label}`} />
-                    <Chip size="small" color={vBadge.color} label={`V:${vBadge.label}`} />
+                <Paper key={chunk.chunk_id} variant="outlined" sx={{ p: 1.5, borderRadius: 2, opacity: isDisabled && !isEditing ? 0.72 : 1 }}>
+                  <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="space-between" sx={{ mb: 0.75 }} flexWrap="wrap" useFlexGap>
+                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Chip size="small" label={chunk.chunk_id} variant="outlined" />
+                      <Chip size="small" color="primary" label={`rev ${chunk.content_revision}`} />
+                      <Chip size="small" color={gBadge.color} label={`G:${gBadge.label}`} />
+                      <Chip size="small" color={vBadge.color} label={`V:${vBadge.label}`} />
+                      {chunk.has_override && (
+                        <Chip size="small" color="info" label={t('kbGov.chunk.edited')} />
+                      )}
+                      {isDisabled && (
+                        <Chip size="small" color="warning" label={t('kbGov.chunk.disabled')} />
+                      )}
+                    </Stack>
+                    <Stack direction="row" spacing={0.5}>
+                      <Button
+                        size="small"
+                        startIcon={<EditIcon fontSize="small" />}
+                        onClick={() => (isEditing ? setEditingChunkId(null) : startEditingChunk(chunk))}
+                      >
+                        {isEditing ? '取消' : '微调'}
+                      </Button>
+                      {chunk.has_override && (
+                        <Button
+                          size="small"
+                          color="warning"
+                          disabled={isSaving}
+                          onClick={() => void handleResetChunkOverride(chunk.chunk_id)}
+                        >
+                          {t('kbGov.chunk.resetOverride')}
+                        </Button>
+                      )}
+                    </Stack>
                   </Stack>
-                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                    {chunk.content}
-                  </Typography>
+
+                  {isEditing ? (
+                    <Stack spacing={1.5} sx={{ mt: 1 }}>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            size="small"
+                            checked={editChunkEnabled}
+                            onChange={(e) => setEditChunkEnabled(e.target.checked)}
+                          />
+                        }
+                        label={editChunkEnabled ? '参与问答召回（已启用）' : '暂停问答召回（已禁用）'}
+                      />
+                      <TextField
+                        fullWidth
+                        multiline
+                        minRows={4}
+                        maxRows={10}
+                        size="small"
+                        label="分块覆盖正文"
+                        value={editChunkContent}
+                        onChange={(e) => setEditChunkContent(e.target.value)}
+                      />
+                      <Box>
+                        <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="新增 QA 引导问题"
+                            placeholder="例如：该切片如何处理权限越界？"
+                            value={editHintDraft}
+                            onChange={(e) => setEditHintDraft(e.target.value)}
+                          />
+                          <Button variant="outlined" size="small" onClick={handleAddChunkHint}>
+                            添加
+                          </Button>
+                        </Stack>
+                        {editChunkHints.length > 0 && (
+                          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                            {editChunkHints.map((hint) => (
+                              <Chip
+                                key={hint}
+                                size="small"
+                                label={hint}
+                                onDelete={() => setEditChunkHints((prev) => prev.filter((item) => item !== hint))}
+                              />
+                            ))}
+                          </Stack>
+                        )}
+                      </Box>
+                      <Stack direction="row" spacing={1}>
+                        <AdminLoadingButton
+                          size="small"
+                          variant="contained"
+                          startIcon={<Save fontSize="small" />}
+                          loading={isSaving}
+                          onClick={() => void handleSaveChunkOverride(chunk.chunk_id)}
+                          label={t('kbGov.chunk.saveOverride')}
+                          loadingLabel="保存中..."
+                        />
+                        {chunk.has_override && (
+                          <Button
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            disabled={isSaving}
+                            onClick={() => void handleResetChunkOverride(chunk.chunk_id)}
+                          >
+                            {t('kbGov.chunk.resetOverride')}
+                          </Button>
+                        )}
+                      </Stack>
+                    </Stack>
+                  ) : (
+                    <>
+                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                        {chunk.content}
+                      </Typography>
+                      {Array.isArray(chunk.qa_hints) && chunk.qa_hints.length > 0 && (
+                        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                          {chunk.qa_hints.map((hint) => (
+                            <Chip key={hint} size="small" variant="outlined" label={`Q: ${hint}`} />
+                          ))}
+                        </Stack>
+                      )}
+                    </>
+                  )}
                 </Paper>
               );
             })}
