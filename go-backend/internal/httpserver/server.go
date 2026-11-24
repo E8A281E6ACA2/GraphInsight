@@ -97,9 +97,14 @@ func New(cfg config.Config, logger *slog.Logger) *Server {
 	)
 
 	// Runtime layering (ADV-12A-V2-01):
-	// RetrievalModeTraceGuard -> Trace -> Recovery -> RequestLogging -> CORS -> OpsWriteFreezeGuard -> mux
+	// RetrievalModeTraceGuard -> Trace -> Recovery -> RequestLogging -> GlobalOperationLogCapture -> CORS -> OpsWriteFreezeGuard -> mux
 	handler := OpsWriteFreezeGuard(cfg, adminStore, logger, mux)
 	handler = CORS(cfg.AllowedOrigins, handler)
+	var logRecorder adminLogRecorder
+	if adminStore != nil {
+		logRecorder = adminStore
+	}
+	handler = GlobalOperationLogCapture(logger, logRecorder, handler)
 	handler = RequestLogging(logger, handler, apiMetrics)
 	handler = Recovery(logger, handler)
 	handler = Trace(handler)
