@@ -42,6 +42,7 @@ import {
   Search as SearchIcon,
   Settings,
   Tune,
+  VerifiedUser,
   Shield,
   Schedule,
   Widgets,
@@ -210,6 +211,7 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.automations'), icon: <Schedule />, path: '/admin/automations' },
           { label: t('nav.item.spaces'), icon: <Groups />, path: '/admin/spaces' },
           { label: t('nav.item.memories'), icon: <PsychologyAlt />, path: '/admin/memories' },
+          { label: t('nav.item.license'), icon: <VerifiedUser />, path: '/admin/license' },
         ],
       },
       {
