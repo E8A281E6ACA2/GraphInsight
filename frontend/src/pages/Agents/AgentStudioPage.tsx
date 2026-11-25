@@ -24,6 +24,8 @@ import {
   Slider,
   Stack,
   Switch,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -56,7 +58,6 @@ import type { MCPServer } from '../../services/mcpUtils';
 import { modelService } from '../../services/modelService';
 import type { ModelConfigItem } from '../../services/modelUtils';
 import {
-  AGENT_EDITOR_SECTIONS,
   AGENT_PROMPT_TEMPLATE_VARS,
   buildClonedAgentDraft,
   extractAgentExtraSections,
@@ -159,6 +160,7 @@ const AgentStudioPage: React.FC = () => {
   const [draft, setDraft] = useState<AgentDraftState>(() => createEmptyDraft());
   const [filterText, setFilterText] = useState('');
   const [previewSampleQuestion, setPreviewSampleQuestion] = useState('请汇总近期的关键实验结果');
+  const [editorTab, setEditorTab] = useState<'basic' | 'capabilities' | 'guardrails' | 'preview'>('basic');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -519,26 +521,100 @@ const AgentStudioPage: React.FC = () => {
 
             <Grid size={{ xs: 12, md: 8, lg: 9 }}>
               <Stack spacing={2}>
-                <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
-                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center">
-                    {AGENT_EDITOR_SECTIONS.map((sec) => (
-                      <Chip
-                        key={sec.id}
-                        size="small"
-                        label={`${sec.order}. ${t(sec.labelKey as Parameters<typeof t>[0])}`}
-                        variant="outlined"
-                        component="a"
-                        href={`#agent-section-${sec.id}`}
-                        clickable
-                      />
-                    ))}
-                  </Stack>
-                </Paper>
+                <Card
+                  sx={{
+                    borderRadius: '14px',
+                    position: 'sticky',
+                    top: 12,
+                    zIndex: 5,
+                    backdropFilter: 'blur(10px)',
+                    bgcolor: 'rgba(255, 255, 255, 0.94)',
+                  }}
+                >
+                  <CardContent sx={{ px: 2.25, pt: 1.75, pb: '0 !important' }}>
+                    <Stack
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      spacing={1.5}
+                      flexWrap="wrap"
+                      useFlexGap
+                      sx={{ pb: 1.25 }}
+                    >
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Typography variant="h6" fontWeight={700} sx={{ lineHeight: 1.25 }}>
+                          {draft.name.trim() || '未命名智能体'}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={getAgentModeBadge(draft.mode).label}
+                          color={getAgentModeBadge(draft.mode).color}
+                        />
+                        {draft.isNew && <Chip size="small" label="新建草稿" color="info" variant="outlined" />}
+                        {draft.isBuiltin && <Chip size="small" label={t('agents.builtinBadge')} variant="outlined" />}
+                        {!draft.isEnabled && <Chip size="small" label={t('agents.disabledBadge')} color="default" />}
+                      </Stack>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Tooltip
+                          title={
+                            draft.isBuiltin ? '系统内置智能体不可删除' : t('agents.action.delete')
+                          }
+                        >
+                          <span>
+                            <Button
+                              size="small"
+                              color="error"
+                              variant="outlined"
+                              startIcon={<DeleteIcon />}
+                              disabled={draft.isNew || draft.isBuiltin || saving}
+                              onClick={() => void handleDelete()}
+                            >
+                              {t('agents.action.delete')}
+                            </Button>
+                          </span>
+                        </Tooltip>
+                        <AdminLoadingButton
+                          size="small"
+                          variant="contained"
+                          startIcon={<SaveIcon />}
+                          loading={saving}
+                          onClick={() => void handleSave()}
+                          label={draft.isNew ? t('agents.action.create') : t('agents.action.save')}
+                          loadingLabel={t('agents.action.saving')}
+                        />
+                      </Stack>
+                    </Stack>
+                    <Divider />
+                    <Tabs
+                      value={editorTab}
+                      onChange={(_e, next) => setEditorTab(next)}
+                      variant="scrollable"
+                      scrollButtons="auto"
+                      sx={{
+                        minHeight: 42,
+                        '& .MuiTab-root': {
+                          minHeight: 42,
+                          py: 1,
+                          px: 1.75,
+                          fontSize: '0.875rem',
+                          fontWeight: 600,
+                        },
+                      }}
+                    >
+                      <Tab value="basic" label="基础配置" />
+                      <Tab value="capabilities" label={`工具能力 (${draft.enabledTools.length})`} />
+                      <Tab value="guardrails" label="参数护栏" />
+                      <Tab value="preview" label="效果预览" />
+                    </Tabs>
+                  </CardContent>
+                </Card>
 
+                {editorTab === 'basic' && (
+                <>
                 <Card id="agent-section-identity">
                   <CardContent>
                     <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                      1. {t('agents.section.identity')}
+                      {t('agents.section.identity')}
                     </Typography>
                     <Grid container spacing={2}>
                       <Grid size={{ xs: 12, md: 4 }}>
@@ -591,7 +667,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          2. {t('agents.section.model')}
+                          {t('agents.section.model')}
                         </Typography>
                         <FormControl size="small" fullWidth>
                           <InputLabel id="agent-model-label">{t('agents.field.model')}</InputLabel>
@@ -616,7 +692,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          4. {t('agents.section.mode')}
+                          {t('agents.section.mode')}
                         </Typography>
                         <FormControl size="small" fullWidth>
                           <InputLabel id="agent-mode-label">{t('agents.field.mode')}</InputLabel>
@@ -641,7 +717,7 @@ const AgentStudioPage: React.FC = () => {
                 <Card id="agent-section-prompts">
                   <CardContent>
                     <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                      3. {t('agents.section.prompts')}
+                      {t('agents.section.prompts')}
                     </Typography>
                     <Stack spacing={2}>
                       <TextField
@@ -680,10 +756,15 @@ const AgentStudioPage: React.FC = () => {
                   </CardContent>
                 </Card>
 
+                </>
+                )}
+
+                {editorTab === 'capabilities' && (
+                <>
                 <Card id="agent-section-tools">
                   <CardContent>
                     <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                      5. {t('agents.section.tools')} ({draft.enabledTools.length}/10)
+                      {t('agents.section.tools')} ({draft.enabledTools.length}/10)
                     </Typography>
                     <Grid container spacing={1.25}>
                       {ALLOWED_AGENT_TOOLS.map((toolName) => {
@@ -696,7 +777,7 @@ const AgentStudioPage: React.FC = () => {
                               onClick={() => toggleTool(toolName)}
                               sx={{
                                 p: 1.25,
-                                borderRadius: 1.5,
+                                borderRadius: '12px',
                                 cursor: 'pointer',
                                 borderColor: checked ? 'primary.main' : 'divider',
                                 bgcolor: checked ? 'action.selected' : 'background.paper',
@@ -732,7 +813,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          6. {t('agents.section.knowledgeBases')}
+                          {t('agents.section.knowledgeBases')}
                         </Typography>
                         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                           {knowledgeBases.length === 0 ? (
@@ -763,7 +844,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          7. {t('agents.section.webSearch')}
+                          {t('agents.section.webSearch')}
                         </Typography>
                         <Stack spacing={1.5}>
                           <FormControlLabel
@@ -804,7 +885,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          8. {t('agents.section.mcpServers')}
+                          {t('agents.section.mcpServers')}
                         </Typography>
                         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
                           {mcpServers.length === 0 ? (
@@ -832,12 +913,16 @@ const AgentStudioPage: React.FC = () => {
                   </Grid>
                 </Grid>
 
+                </>
+                )}
+
+                {editorTab === 'guardrails' && (
                 <Grid container spacing={2}>
                   <Grid size={{ xs: 12, md: 6 }} id="agent-section-guardrails">
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          9. {t('agents.section.guardrails')}
+                          {t('agents.section.guardrails')}
                         </Typography>
                         <Stack spacing={2}>
                           <Box>
@@ -877,7 +962,7 @@ const AgentStudioPage: React.FC = () => {
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                          10. {t('agents.section.output')}
+                          {t('agents.section.output')}
                         </Typography>
                         <Stack spacing={2}>
                           <FormControl size="small" fullWidth>
@@ -921,10 +1006,13 @@ const AgentStudioPage: React.FC = () => {
                   </Grid>
                 </Grid>
 
+                )}
+
+                {editorTab === 'preview' && (
                 <Card id="agent-section-preview">
                   <CardContent>
                     <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                      11. {t('agents.section.preview')}
+                      {t('agents.section.preview')}
                     </Typography>
                     <TextField
                       size="small"
@@ -936,7 +1024,7 @@ const AgentStudioPage: React.FC = () => {
                     />
                     <Paper
                       variant="outlined"
-                      sx={{ p: 1.5, bgcolor: 'background.default', fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', mb: 2 }}
+                      sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'background.default', fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', mb: 2 }}
                     >
                       {livePreviewText}
                     </Paper>
@@ -971,6 +1059,7 @@ const AgentStudioPage: React.FC = () => {
                     </Stack>
                   </CardContent>
                 </Card>
+                )}
               </Stack>
             </Grid>
           </Grid>
