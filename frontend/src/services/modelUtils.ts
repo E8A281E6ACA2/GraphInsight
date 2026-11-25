@@ -58,6 +58,31 @@ export interface ModelTestResult {
   model_matched: boolean;
   message: string;
   tested_at: string;
+  available_models?: string[];
+}
+
+export interface ModelDraftProbePayload {
+  model_uid?: string;
+  category: ModelCategory;
+  provider: string;
+  base_url: string;
+  model_name: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+}
+
+export function validateModelUidInput(rawUid: string): string | null {
+  const uid = rawUid.trim().toLowerCase();
+  if (!uid) {
+    return null;
+  }
+  if (uid.includes('..')) {
+    return '模型标识 model_uid 不能包含连续小数点 (..)';
+  }
+  if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(uid)) {
+    return '模型标识 model_uid 需为 2-63 位，以小写字母或数字开头，仅允许小写字母、数字、点(.)、中划线(-)和下划线(_)';
+  }
+  return null;
 }
 
 export interface ModelEditFormInput {
@@ -197,18 +222,25 @@ export function extractModelErrorCode(reason: unknown): string | undefined {
 
 export function formatModelErrorMessage(reason: unknown, fallback: string): string {
   const code = extractModelErrorCode(reason);
+  const resp =
+    reason && typeof reason === 'object' && 'response' in reason
+      ? (reason as { response?: { status?: number; data?: { message?: unknown } } }).response
+      : undefined;
+  const serverMsg = typeof resp?.data?.message === 'string' ? resp.data.message.trim() : '';
   if (code && Object.hasOwn(MODEL_ERROR_CODE_MESSAGES, code)) {
+    if (
+      serverMsg &&
+      (code === 'INVALID_MODEL_CONFIG' || code === 'INVALID_MODEL_BASE_URL' || code === 'SSRF_BLOCKED')
+    ) {
+      return `${MODEL_ERROR_CODE_MESSAGES[code]}：${serverMsg} (${code})`;
+    }
     return `${MODEL_ERROR_CODE_MESSAGES[code]} (${code})`;
   }
-  if (reason && typeof reason === 'object' && 'response' in reason) {
-    const resp = (reason as { response?: { status?: number; data?: { message?: unknown } } }).response;
-    const msg = typeof resp?.data?.message === 'string' ? resp.data.message.trim() : '';
-    if (msg) {
-      return msg;
-    }
-    if (typeof resp?.status === 'number') {
-      return `${fallback} (HTTP ${resp.status})`;
-    }
+  if (serverMsg) {
+    return serverMsg;
+  }
+  if (typeof resp?.status === 'number') {
+    return `${fallback} (HTTP ${resp.status})`;
   }
   return fallback;
 }

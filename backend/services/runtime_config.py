@@ -75,13 +75,14 @@ def _first_non_empty(*values: Any) -> str:
 
 def get_ai_runtime_config() -> Dict[str, Any]:
     loaded = _load_category("ai_service")
-    api_key = _first_non_empty(loaded.get("api_key"), settings.llm_api_key, settings.openai_api_key)
+    registered = get_registered_default_model("llm") or {}
+    api_key = _first_non_empty(loaded.get("api_key"), registered.get("api_key"), settings.llm_api_key, settings.openai_api_key)
     return {
-        "provider": _first_non_empty(loaded.get("provider"), os.getenv("AI_SERVICE_PROVIDER"), "openai"),
+        "provider": _first_non_empty(loaded.get("provider"), registered.get("provider"), os.getenv("AI_SERVICE_PROVIDER"), "openai"),
         "enabled": _to_bool(loaded.get("enabled"), True),
-        "base_url": _first_non_empty(loaded.get("base_url"), settings.llm_base_url, os.getenv("OPENAI_BASE_URL")),
+        "base_url": _first_non_empty(loaded.get("base_url"), registered.get("base_url"), settings.llm_base_url, os.getenv("OPENAI_BASE_URL")),
         "api_key": api_key,
-        "model": _first_non_empty(loaded.get("model"), settings.llm_qa_model, settings.llm_model, settings.openai_model),
+        "model": _first_non_empty(loaded.get("model"), registered.get("model_name"), settings.llm_qa_model, settings.llm_model, settings.openai_model),
         "temperature": _to_float(loaded.get("temperature"), settings.openai_temperature),
         "max_tokens": _to_int(loaded.get("max_tokens"), settings.openai_max_tokens),
         "docqa_reasoning_profile": loaded.get("docqa_reasoning_profile", "balanced"),
@@ -95,6 +96,7 @@ def get_ai_runtime_config() -> Dict[str, Any]:
 def get_retrieval_runtime_config() -> Dict[str, Any]:
     loaded = _load_category("retrieval")
     ai_config = get_ai_runtime_config()
+    registered_rerank = get_registered_default_model("rerank") or {}
     return {
         "mode": str(loaded.get("mode", settings.docqa_retrieval_mode) or "keyword").strip().lower(),
         "rrf_k": _to_int(loaded.get("rrf_k"), settings.docqa_retrieval_rrf_k),
@@ -103,16 +105,18 @@ def get_retrieval_runtime_config() -> Dict[str, Any]:
             settings.docqa_retrieval_candidate_multiplier,
         ),
         "graph_enabled": _to_bool(loaded.get("graph_enabled"), settings.docqa_retrieval_graph_enabled),
-        "rerank_enabled": _to_bool(loaded.get("rerank_enabled"), False),
-        "rerank_model": _first_non_empty(loaded.get("rerank_model"), os.getenv("DOCQA_RERANK_MODEL")),
+        "rerank_enabled": _to_bool(loaded.get("rerank_enabled"), bool(registered_rerank.get("model_name"))),
+        "rerank_model": _first_non_empty(loaded.get("rerank_model"), registered_rerank.get("model_name"), os.getenv("DOCQA_RERANK_MODEL")),
         "rerank_base_url": _first_non_empty(
             loaded.get("rerank_base_url"),
+            registered_rerank.get("base_url"),
             os.getenv("DOCQA_RERANK_BASE_URL"),
             ai_config.get("base_url"),
             settings.llm_base_url,
         ),
         "rerank_api_key": _first_non_empty(
             loaded.get("rerank_api_key"),
+            registered_rerank.get("api_key"),
             os.getenv("DOCQA_RERANK_API_KEY"),
             ai_config.get("api_key"),
             settings.llm_api_key,
@@ -133,29 +137,33 @@ def get_retrieval_runtime_config() -> Dict[str, Any]:
 def get_embedding_runtime_config() -> Dict[str, Any]:
     ai_config = get_ai_runtime_config()
     loaded = _load_category("embedding")
+    registered_emb = get_registered_default_model("embedding") or {}
     # 嵌入模型可以和问答模型不是同一家供应商，所以优先级为：
-    # 配置中心 DB > 嵌入专属 env（EMBEDDING_PROVIDER/BASE_URL/API_KEY）> 复用 ai_service/LLM。
+    # 配置中心 DB > 模型中心默认 Embedding > 嵌入专属 env > 复用 ai_service/LLM。
     return {
         "enabled": _to_bool(loaded.get("enabled"), settings.embedding_enabled),
         "provider": _first_non_empty(
             loaded.get("provider"),
+            registered_emb.get("provider"),
             os.getenv("EMBEDDING_PROVIDER"),
             ai_config.get("provider"),
             "openai",
         ),
         "base_url": _first_non_empty(
             loaded.get("base_url"),
+            registered_emb.get("base_url"),
             os.getenv("EMBEDDING_BASE_URL"),
             ai_config.get("base_url"),
             settings.llm_base_url,
         ),
         "api_key": _first_non_empty(
             loaded.get("api_key"),
+            registered_emb.get("api_key"),
             os.getenv("EMBEDDING_API_KEY"),
             ai_config.get("api_key"),
             settings.llm_api_key,
         ),
-        "model": _first_non_empty(loaded.get("model"), settings.embedding_model),
+        "model": _first_non_empty(loaded.get("model"), registered_emb.get("model_name"), settings.embedding_model),
         "dimension": _to_int(loaded.get("dimension"), settings.embedding_dimension),
         "batch_size": _to_int(loaded.get("batch_size"), settings.embedding_batch_size),
     }
@@ -320,7 +328,7 @@ def get_registered_default_model(category: str) -> Optional[Dict[str, Any]]:
             if not row:
                 return None
             enc_key = str(row.get("api_key_encrypted") or "").strip()
-            secret = str(os.getenv("ADMIN_SECRET_KEY", "") or "").strip()
+            secret = _first_non_empty(os.getenv("ADMIN_SECRET_KEY"), getattr(settings, "admin_secret_key", ""))
             api_key = _decrypt_model_registry_api_key(enc_key, secret)
             if api_key is None:
                 return None

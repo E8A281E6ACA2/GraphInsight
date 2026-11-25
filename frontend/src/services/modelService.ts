@@ -6,6 +6,7 @@ import type {
   ModelConfigCreatePayload,
   ModelConfigItem,
   ModelConfigUpdatePayload,
+  ModelDraftProbePayload,
   ModelTestResult,
 } from './modelUtils';
 
@@ -101,6 +102,14 @@ export const modelService = {
   async testModelConnection(modelUid: string): Promise<ModelTestResult> {
     const resp = await modelAdminApiClient.post<ApiEnvelope<ModelTestResult>>(
       `/api/v1/admin/models/${encodeURIComponent(modelUid)}/test`
+    );
+    return resp.data.data;
+  },
+
+  async testDraftModelConnection(payload: ModelDraftProbePayload): Promise<ModelTestResult> {
+    const resp = await modelAdminApiClient.post<ApiEnvelope<ModelTestResult>>(
+      '/api/v1/admin/models/test-draft',
+      payload
     );
     return resp.data.data;
   },

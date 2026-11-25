@@ -602,3 +602,51 @@ func TestAdminModelsHandlersMountedWithOpsFreezeGuard(t *testing.T) {
 		t.Fatalf("expected /api/v1/admin/models mounted cleanly (503 AUTHZ_POLICY_UNAVAILABLE on nil store, NOT 404), got %d", rNotAuth.Code)
 	}
 }
+
+
+func TestAdminModelsTestDraftAndDottedUIDValidation(t *testing.T) {
+	upstreamSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-6.1-sol"},{"id":"qwen-flash"}]}`))
+	}))
+	defer upstreamSrv.Close()
+
+	cfg := modelTestConfig("stage13-test-draft-secret")
+	cfg.ModelProbeAllowPrivateHosts = true
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := newFakeModelAuthzAndStore()
+	tok := issueVersionedTestJWT(t, "admin@example.invalid", store.authUserID, 1, cfg.AdminSecretKey)
+	handler := buildAdminModelsHandler(cfg, logger, store, store, store)
+
+	// 1. Draft probe returns latency, matched=true, and discovered available_models without writing store
+	body := `{"category":"llm","provider":"openai_compatible","base_url":"` + upstreamSrv.URL + `/v1","model_name":"gpt-6.1-sol","api_key":"sk-draft-secret"}`
+	req := httptest.NewRequest(http.MethodPost, modelsRoutePrefix+"test-draft", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on test-draft, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Data ModelProbeResultDTO `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode test-draft response: %v", err)
+	}
+	if resp.Data.TestStatus != "success" || !resp.Data.ModelMatched || len(resp.Data.AvailableModels) != 2 {
+		t.Fatalf("unexpected test-draft response: %+v", resp.Data)
+	}
+
+	// 2. Dotted model_uid like gpt-6.1-sol is valid while path-traversal '..' stays blocked
+	if !adminstore.IsValidModelUIDForTest("gpt-6.1-sol") {
+		t.Fatalf("expected dotted model_uid gpt-6.1-sol to be valid")
+	}
+	if adminstore.IsValidModelUIDForTest("bad..uid") {
+		t.Fatalf("expected double-dot model_uid to be rejected")
+	}
+}

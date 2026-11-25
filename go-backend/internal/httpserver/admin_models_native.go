@@ -56,13 +56,24 @@ var _ modelRegistryStore = (*adminstore.Client)(nil)
 var _ modelRequestRedactorProvider = (*adminstore.Client)(nil)
 
 type ModelProbeResultDTO struct {
-	ModelUID     string    `json:"model_uid"`
-	TestStatus   string    `json:"test_status"`
-	LatencyMS    int       `json:"latency_ms"`
-	HTTPStatus   *int      `json:"http_status"`
-	ModelMatched bool      `json:"model_matched"`
-	Message      string    `json:"message"`
-	TestedAt     time.Time `json:"tested_at"`
+	ModelUID        string    `json:"model_uid"`
+	TestStatus      string    `json:"test_status"`
+	LatencyMS       int       `json:"latency_ms"`
+	HTTPStatus      *int      `json:"http_status"`
+	ModelMatched    bool      `json:"model_matched"`
+	Message         string    `json:"message"`
+	TestedAt        time.Time `json:"tested_at"`
+	AvailableModels []string  `json:"available_models,omitempty"`
+}
+
+type modelDraftProbeRequest struct {
+	ModelUID    string `json:"model_uid"`
+	Category    string `json:"category"`
+	Provider    string `json:"provider"`
+	BaseURL     string `json:"base_url"`
+	ModelName   string `json:"model_name"`
+	APIKey      string `json:"api_key"`
+	ClearAPIKey bool   `json:"clear_api_key"`
 }
 
 type modelAuthContext struct {
@@ -585,12 +596,13 @@ func newSSRFGuardedProbeClient(allowPrivate bool) *http.Client {
 }
 
 type probeOutcome struct {
-	TestStatus string
-	LatencyMS  int
-	HTTPStatus *int
-	Matched    bool
-	Message    string
-	TestedAt   time.Time
+	TestStatus      string
+	LatencyMS       int
+	HTTPStatus      *int
+	Matched         bool
+	Message         string
+	TestedAt        time.Time
+	AvailableModels []string
 }
 
 func buildProbeEndpoints(parsedBase *url.URL, target adminstore.ModelConfigProbeTarget) []struct {
@@ -648,9 +660,9 @@ func buildProbeEndpoints(parsedBase *url.URL, target adminstore.ModelConfigProbe
 	return candidates
 }
 
-func catalogContainsModelID(body []byte, modelName string) bool {
-	if len(body) == 0 || strings.TrimSpace(modelName) == "" {
-		return false
+func parseProbeCatalogIDs(body []byte) []string {
+	if len(body) == 0 {
+		return nil
 	}
 	var payload struct {
 		Data []struct {
@@ -663,17 +675,41 @@ func catalogContainsModelID(body []byte, modelName string) bool {
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return false
+		return nil
 	}
-	for _, d := range payload.Data {
-		if strings.EqualFold(strings.TrimSpace(d.ID), strings.TrimSpace(modelName)) {
-			return true
+	seen := make(map[string]struct{}, 16)
+	out := make([]string, 0, 16)
+	add := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		if _, exists := seen[trimmed]; exists {
+			return
+		}
+		seen[trimmed] = struct{}{}
+		if len(out) < 50 {
+			out = append(out, trimmed)
 		}
 	}
+	for _, d := range payload.Data {
+		add(d.ID)
+	}
 	for _, m := range payload.Models {
-		if strings.EqualFold(strings.TrimSpace(m.ID), strings.TrimSpace(modelName)) ||
-			strings.EqualFold(strings.TrimSpace(m.Name), strings.TrimSpace(modelName)) ||
-			strings.EqualFold(strings.TrimSpace(m.Model), strings.TrimSpace(modelName)) {
+		add(m.ID)
+		add(m.Model)
+		add(m.Name)
+	}
+	return out
+}
+
+func catalogContainsModelID(body []byte, modelName string) bool {
+	target := strings.TrimSpace(modelName)
+	if len(body) == 0 || target == "" {
+		return false
+	}
+	for _, id := range parseProbeCatalogIDs(body) {
+		if strings.EqualFold(id, target) {
 			return true
 		}
 	}
@@ -746,6 +782,7 @@ func executeModelProbePhase2(
 		_ = resp.Body.Close()
 
 		statusCode := resp.StatusCode
+		availableIDs := parseProbeCatalogIDs(limitedBody)
 		matched := catalogContainsModelID(limitedBody, target.ModelName)
 		if statusCode >= 200 && statusCode < 300 {
 			msg := fmt.Sprintf("probe succeeded (HTTP %d)", statusCode)
@@ -753,12 +790,13 @@ func executeModelProbePhase2(
 				msg = fmt.Sprintf("probe succeeded and matched model %s (HTTP %d)", redactor.RedactText(target.ModelName, true), statusCode)
 			}
 			return probeOutcome{
-				TestStatus: "success",
-				LatencyMS:  latencyMS,
-				HTTPStatus: &statusCode,
-				Matched:    matched,
-				Message:    msg,
-				TestedAt:   time.Now().UTC(),
+				TestStatus:      "success",
+				LatencyMS:       latencyMS,
+				HTTPStatus:      &statusCode,
+				Matched:         matched,
+				Message:         msg,
+				TestedAt:        time.Now().UTC(),
+				AvailableModels: availableIDs,
 			}
 		}
 
@@ -839,6 +877,75 @@ func buildAdminModelsHandler(
 			default:
 				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
 			}
+			return
+		}
+
+		// POST /api/v1/admin/models/test-draft (Non-Persistent Draft Connectivity Probe)
+		if reqPath == modelsRoutePrefix+"test-draft" {
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+				return
+			}
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_probe_rejected", "test-draft")
+			if !ok {
+				return
+			}
+			var req modelDraftProbeRequest
+			if err := decodeModelJSONBody(r, &req); err != nil {
+				writeModelErrorJSON(w, http.StatusBadRequest, "请求参数不合法", "INVALID_BODY", false)
+				return
+			}
+			cat, catErr := adminstore.NormalizeModelCategory(req.Category)
+			if catErr != nil {
+				writeModelStoreMutationError(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, req.ModelUID, "model_config_probe_rejected", catErr)
+				return
+			}
+			provider := strings.ToLower(strings.TrimSpace(req.Provider))
+			if provider == "" {
+				writeModelErrorJSON(w, http.StatusBadRequest, "provider must not be empty", "INVALID_MODEL_CONFIG", false)
+				return
+			}
+			modelName := strings.TrimSpace(req.ModelName)
+			if modelName == "" {
+				modelName = "ping"
+			}
+			plainKey := strings.TrimSpace(req.APIKey)
+			if plainKey == "" && !req.ClearAPIKey && strings.TrimSpace(req.ModelUID) != "" {
+				if existingTarget, targetErr := modelStore.GetModelConfigProbeTarget(r.Context(), strings.TrimSpace(req.ModelUID)); targetErr == nil {
+					plainKey = existingTarget.PlainAPIKey
+				}
+			}
+			var redactor *adminstore.AuditRedactor
+			if rp, ok := modelStore.(modelRequestRedactorProvider); ok && rp != nil {
+				redactor = rp.NewRequestRedactor(plainKey)
+			} else {
+				redactor = (&adminstore.AuditRedactor{}).CloneWithSecrets(plainKey)
+			}
+			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), req.BaseURL, cfg.ModelProbeAllowPrivateHosts)
+			if ssrfErr != nil {
+				writeModelErrorJSON(w, http.StatusBadRequest, redactor.RedactText(ssrfErr.Error(), false), ssrfErrCode, false)
+				return
+			}
+			probeTarget := adminstore.ModelConfigProbeTarget{
+				ModelUID:    strings.TrimSpace(req.ModelUID),
+				Category:    cat,
+				Provider:    provider,
+				BaseURL:     parsedBase.String(),
+				ModelName:   modelName,
+				PlainAPIKey: plainKey,
+			}
+			probeClient := newSSRFGuardedProbeClient(cfg.ModelProbeAllowPrivateHosts)
+			outcome := executeModelProbePhase2(r.Context(), probeClient, parsedBase, probeTarget, redactor)
+			WriteJSON(w, http.StatusOK, "连通性探测完成", ModelProbeResultDTO{
+				ModelUID:        probeTarget.ModelUID,
+				TestStatus:      outcome.TestStatus,
+				LatencyMS:       outcome.LatencyMS,
+				HTTPStatus:      outcome.HTTPStatus,
+				ModelMatched:    outcome.Matched,
+				Message:         redactor.RedactText(outcome.Message, false),
+				TestedAt:        outcome.TestedAt,
+				AvailableModels: outcome.AvailableModels,
+			})
 			return
 		}
 

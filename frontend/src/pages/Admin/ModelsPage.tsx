@@ -53,8 +53,9 @@ import {
   formatModelErrorMessage,
   hasStoredKeyBadge,
   sanitizeExtraConfigObject,
+  validateModelUidInput,
 } from '../../services/modelUtils';
-import type { ModelCategory, ModelConfigItem, ModelTestStatus } from '../../services/modelUtils';
+import type { ModelCategory, ModelConfigItem, ModelTestResult, ModelTestStatus } from '../../services/modelUtils';
 
 type CategoryTabValue = 'all' | ModelCategory;
 
@@ -133,6 +134,8 @@ const ModelsPage: React.FC = () => {
   const [formState, setFormState] = useState<ModelDialogFormState>(DEFAULT_FORM_STATE);
   const [showApiKey, setShowApiKey] = useState(false);
   const [formError, setFormError] = useState('');
+  const [dialogTesting, setDialogTesting] = useState(false);
+  const [dialogTestResult, setDialogTestResult] = useState<ModelTestResult | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<ModelConfigItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -177,6 +180,7 @@ const ModelsPage: React.FC = () => {
     });
     setShowApiKey(false);
     setFormError('');
+    setDialogTestResult(null);
     setDialogOpen(true);
   };
 
@@ -205,7 +209,34 @@ const ModelsPage: React.FC = () => {
     });
     setShowApiKey(false);
     setFormError('');
+    setDialogTestResult(null);
     setDialogOpen(true);
+  };
+
+  const handleTestDraft = async () => {
+    setFormError('');
+    setDialogTestResult(null);
+    if (!formState.provider.trim() || !formState.base_url.trim()) {
+      setFormError('测试连接前请填写供应商与 Base URL');
+      return;
+    }
+    setDialogTesting(true);
+    try {
+      const res = await modelService.testDraftModelConnection({
+        model_uid: formState.mode === 'edit' ? formState.model_uid : undefined,
+        category: formState.category,
+        provider: formState.provider.trim().toLowerCase(),
+        base_url: formState.base_url.trim(),
+        model_name: formState.model_name.trim(),
+        api_key: formState.api_key.trim() || undefined,
+        clear_api_key: formState.clear_api_key,
+      });
+      setDialogTestResult(res);
+    } catch (err) {
+      setFormError(formatModelErrorMessage(err, '测试模型连接失败'));
+    } finally {
+      setDialogTesting(false);
+    }
   };
 
   const handleSave = async () => {
@@ -213,6 +244,13 @@ const ModelsPage: React.FC = () => {
     if (!formState.name.trim() || !formState.provider.trim() || !formState.model_name.trim()) {
       setFormError('显示名称、供应商和模型 ID 为必填项');
       return;
+    }
+    if (formState.mode === 'create') {
+      const uidErr = validateModelUidInput(formState.model_uid);
+      if (uidErr) {
+        setFormError(uidErr);
+        return;
+      }
     }
     const extraResult = sanitizeExtraConfigObject(formState.extra_config_text);
     if (!extraResult.ok) {
@@ -534,6 +572,42 @@ const ModelsPage: React.FC = () => {
         <DialogContent dividers>
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
+            {dialogTestResult && (
+              <Alert severity={dialogTestResult.test_status === 'success' ? 'success' : 'error'}>
+                <Stack spacing={0.75}>
+                  <Typography variant="body2" fontWeight={600}>
+                    {dialogTestResult.test_status === 'success'
+                      ? `连通性测试成功 (${dialogTestResult.latency_ms} ms${dialogTestResult.model_matched ? '，已匹配模型 ID' : ''})`
+                      : `测试状态: ${dialogTestResult.test_status} (${dialogTestResult.latency_ms} ms) — ${dialogTestResult.message}`}
+                  </Typography>
+                  {Array.isArray(dialogTestResult.available_models) && dialogTestResult.available_models.length > 0 && (
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                        检测到上游可用模型（点击可直接填入上游模型 ID）：
+                      </Typography>
+                      <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ maxHeight: 96, overflowY: 'auto' }}>
+                        {dialogTestResult.available_models.slice(0, 24).map((mid) => (
+                          <Chip
+                            key={mid}
+                            size="small"
+                            label={mid}
+                            color={formState.model_name.trim() === mid ? 'primary' : 'default'}
+                            variant={formState.model_name.trim() === mid ? 'filled' : 'outlined'}
+                            onClick={() =>
+                              setFormState((prev) => ({
+                                ...prev,
+                                model_name: mid,
+                                name: prev.name.trim() ? prev.name : mid,
+                              }))
+                            }
+                          />
+                        ))}
+                      </Stack>
+                    </Box>
+                  )}
+                </Stack>
+              </Alert>
+            )}
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <FormControl fullWidth size="small">
@@ -597,7 +671,8 @@ const ModelsPage: React.FC = () => {
                 label="模型标识 model_uid（可选，留空自动生成）"
                 value={formState.model_uid}
                 onChange={(e) => setFormState((prev) => ({ ...prev, model_uid: e.target.value }))}
-                placeholder="例如：llm-qwen-flash"
+                placeholder="例如：gpt-6.1-sol 或留空自动生成"
+                helperText="支持小写字母、数字、点(.)、中划线(-)和下划线(_)"
               />
             )}
 
@@ -695,13 +770,23 @@ const ModelsPage: React.FC = () => {
             </Stack>
           </Stack>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDialogOpen(false)} disabled={saving}>
-            {t('models.action.cancel')}
+        <DialogActions sx={{ justifyContent: 'space-between', px: 3, py: 1.75 }}>
+          <Button
+            variant="outlined"
+            startIcon={dialogTesting ? <CircularProgress size={16} /> : <ProbeIcon />}
+            onClick={() => void handleTestDraft()}
+            disabled={dialogTesting || saving}
+          >
+            {dialogTesting ? '测连中...' : '测试连接'}
           </Button>
-          <Button variant="contained" onClick={() => void handleSave()} disabled={saving}>
-            {saving ? <CircularProgress size={18} color="inherit" /> : t('models.action.save')}
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={() => setDialogOpen(false)} disabled={saving || dialogTesting}>
+              {t('models.action.cancel')}
+            </Button>
+            <Button variant="contained" onClick={() => void handleSave()} disabled={saving || dialogTesting}>
+              {saving ? <CircularProgress size={18} color="inherit" /> : t('models.action.save')}
+            </Button>
+          </Stack>
         </DialogActions>
       </Dialog>
 

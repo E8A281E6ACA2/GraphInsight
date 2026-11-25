@@ -109,6 +109,26 @@ def main() -> int:
     _assert("def get_available_openai_models" not in config_service_source, "legacy get_available_openai_models must stay removed; use ai_service model catalog")
     _check_empty_runtime_values_do_not_shadow_defaults()
 
+    import services.runtime_config as rc_mod
+    orig_loader_2 = rc_mod._load_category
+    orig_reg_2 = rc_mod.get_registered_default_model
+    try:
+        rc_mod._load_category = lambda _cat: {}
+        rc_mod.get_registered_default_model = lambda cat: (
+            {"provider": "openai_compatible", "base_url": "https://reg.example/v1", "model_name": "gpt-6.1-sol", "api_key": "sk-reg"}
+            if cat == "llm"
+            else {"provider": "openai", "base_url": "https://reg.example/v1", "model_name": "emb-reg", "api_key": "sk-emb"}
+            if cat == "embedding"
+            else None
+        )
+        ai_cfg = rc_mod.get_ai_runtime_config()
+        emb_cfg = rc_mod.get_embedding_runtime_config()
+        _assert(ai_cfg["model"] == "gpt-6.1-sol" and ai_cfg["base_url"] == "https://reg.example/v1", ai_cfg)
+        _assert(emb_cfg["model"] == "emb-reg", emb_cfg)
+    finally:
+        rc_mod._load_category = orig_loader_2
+        rc_mod.get_registered_default_model = orig_reg_2
+
     print("RUNTIME_CONFIG_BOUNDARY_UNIT_OK")
     return 0
 

@@ -21,7 +21,7 @@ var (
 	ErrModelNotFound    = errors.New("admin model config not found")
 	ErrModelConflict    = errors.New("admin model config conflict")
 	ErrModelValidation  = errors.New("admin model config validation failed")
-	reModelUIDCanonical = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
+	reModelUIDCanonical = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,62}$`)
 )
 
 var validModelCategories = map[string]struct{}{
@@ -545,8 +545,8 @@ func (c *Client) CreateModelConfigWithAudit(ctx context.Context, req ModelConfig
 	uid := strings.ToLower(strings.TrimSpace(req.ModelUID))
 	if uid == "" {
 		uid = generateModelUID()
-	} else if !reModelUIDCanonical.MatchString(uid) {
-		return ModelConfigItem{}, &ModelValidationError{Code: "INVALID_MODEL_CONFIG", Message: "model_uid must match ^[a-z0-9][a-z0-9_-]{1,62}$"}
+	} else if strings.Contains(uid, "..") || !reModelUIDCanonical.MatchString(uid) {
+		return ModelConfigItem{}, &ModelValidationError{Code: "INVALID_MODEL_CONFIG", Message: "model_uid must match ^[a-z0-9][a-z0-9._-]{1,62}$ and must not contain .."}
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" || len(name) > 128 {
@@ -1066,4 +1066,10 @@ func (c *Client) RecordModelConfigTestWithAudit(ctx context.Context, modelUID st
 		return ModelConfigItem{}, fmt.Errorf("commit model probe record tx: %w", err)
 	}
 	return updated, nil
+}
+
+// IsValidModelUIDForTest reports whether a candidate model_uid passes canonical validation.
+func IsValidModelUIDForTest(raw string) bool {
+	uid := strings.ToLower(strings.TrimSpace(raw))
+	return !strings.Contains(uid, "..") && reModelUIDCanonical.MatchString(uid)
 }
