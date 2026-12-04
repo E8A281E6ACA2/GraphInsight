@@ -8,6 +8,9 @@ import type {
   ModelConfigUpdatePayload,
   ModelDraftProbePayload,
   ModelTestResult,
+  OllamaDiscoverResponse,
+  OllamaSyncModelItem,
+  OllamaSyncResponse,
 } from './modelUtils';
 
 interface ApiEnvelope<T> {
@@ -109,6 +112,22 @@ export const modelService = {
   async testDraftModelConnection(payload: ModelDraftProbePayload): Promise<ModelTestResult> {
     const resp = await modelAdminApiClient.post<ApiEnvelope<ModelTestResult>>(
       '/api/v1/admin/models/test-draft',
+      payload
+    );
+    return resp.data.data;
+  },
+
+  async discoverOllamaModels(baseUrl: string): Promise<OllamaDiscoverResponse> {
+    const resp = await modelAdminApiClient.post<ApiEnvelope<OllamaDiscoverResponse>>(
+      '/api/v1/admin/models/ollama/discover',
+      { base_url: baseUrl }
+    );
+    return resp.data.data;
+  },
+
+  async syncOllamaModels(payload: { base_url: string; models: OllamaSyncModelItem[] }): Promise<OllamaSyncResponse> {
+    const resp = await modelAdminApiClient.post<ApiEnvelope<OllamaSyncResponse>>(
+      '/api/v1/admin/models/ollama/sync',
       payload
     );
     return resp.data.data;

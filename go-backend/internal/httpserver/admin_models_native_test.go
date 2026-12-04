@@ -650,3 +650,87 @@ func TestAdminModelsTestDraftAndDottedUIDValidation(t *testing.T) {
 		t.Fatalf("expected double-dot model_uid to be rejected")
 	}
 }
+
+func TestPhase2OllamaDiscoverAndSync(t *testing.T) {
+	ollamaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/tags" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{"name":"qwen2.5:7b","model":"qwen2.5:7b","size":4700000000,"details":{"family":"qwen2","parameter_size":"7B","quantization_level":"Q4_K_M"}},
+				{"name":"nomic-embed-text:latest","model":"nomic-embed-text:latest","size":274000000,"details":{"family":"nomic-bert","parameter_size":"137M"}},
+				{"name":"qwen2.5-vl:7b","model":"qwen2.5-vl:7b","size":5200000000,"details":{"family":"qwen2vl","parameter_size":"7B"}}
+			]
+		}`))
+	}))
+	defer ollamaSrv.Close()
+
+	cfg := modelTestConfig("phase2-ollama-secret")
+	cfg.ModelProbeAllowPrivateHosts = false // Ollama discover/sync must still permit local 127.0.0.1 while blocking IMDS
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := newFakeModelAuthzAndStore()
+	tok := issueVersionedTestJWT(t, "admin@example.invalid", store.authUserID, 1, cfg.AdminSecretKey)
+	handler := buildAdminModelsHandler(cfg, logger, store, store, store)
+
+	// 1. IMDS SSRF still blocked on ollama/discover
+	reqSSRF := httptest.NewRequest(http.MethodPost, modelsRoutePrefix+"ollama/discover", strings.NewReader(`{"base_url":"http://169.254.169.254"}`))
+	reqSSRF.Header.Set("Authorization", "Bearer "+tok)
+	recSSRF := httptest.NewRecorder()
+	handler(recSSRF, reqSSRF)
+	if recSSRF.Code != http.StatusBadRequest || !strings.Contains(recSSRF.Body.String(), "SSRF_BLOCKED") {
+		t.Fatalf("expected 400 SSRF_BLOCKED for IMDS on ollama/discover, got %d body=%s", recSSRF.Code, recSSRF.Body.String())
+	}
+
+	// 2. Discover local Ollama models and infer categories
+	reqDisc := httptest.NewRequest(http.MethodPost, modelsRoutePrefix+"ollama/discover", strings.NewReader(`{"base_url":"`+ollamaSrv.URL+`"}`))
+	reqDisc.Header.Set("Authorization", "Bearer "+tok)
+	recDisc := httptest.NewRecorder()
+	handler(recDisc, reqDisc)
+	if recDisc.Code != http.StatusOK {
+		t.Fatalf("expected 200 on ollama/discover, got %d body=%s", recDisc.Code, recDisc.Body.String())
+	}
+	var discResp struct {
+		Data struct {
+			Total  int `json:"total"`
+			Models []struct {
+				ModelName         string `json:"model_name"`
+				SuggestedCategory string `json:"suggested_category"`
+				SuggestedUID      string `json:"suggested_uid"`
+				AlreadyRegistered bool   `json:"already_registered"`
+			} `json:"models"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recDisc.Body.Bytes(), &discResp); err != nil {
+		t.Fatalf("decode discover resp: %v", err)
+	}
+	if discResp.Data.Total != 3 {
+		t.Fatalf("expected 3 discovered models, got %d", discResp.Data.Total)
+	}
+	cats := map[string]string{}
+	for _, m := range discResp.Data.Models {
+		cats[m.ModelName] = m.SuggestedCategory
+	}
+	if cats["qwen2.5:7b"] != "llm" || cats["nomic-embed-text:latest"] != "embedding" || cats["qwen2.5-vl:7b"] != "vlm" {
+		t.Fatalf("unexpected inferred categories: %+v", cats)
+	}
+
+	// 3. One-click sync creates all 3 models, and second sync skips all 3 cleanly
+	reqSync := httptest.NewRequest(http.MethodPost, modelsRoutePrefix+"ollama/sync", strings.NewReader(`{"base_url":"`+ollamaSrv.URL+`"}`))
+	reqSync.Header.Set("Authorization", "Bearer "+tok)
+	recSync := httptest.NewRecorder()
+	handler(recSync, reqSync)
+	if recSync.Code != http.StatusOK || !strings.Contains(recSync.Body.String(), `"created_count":3`) {
+		t.Fatalf("expected created_count:3 on first sync, got %d body=%s", recSync.Code, recSync.Body.String())
+	}
+
+	reqSync2 := httptest.NewRequest(http.MethodPost, modelsRoutePrefix+"ollama/sync", strings.NewReader(`{"base_url":"`+ollamaSrv.URL+`"}`))
+	reqSync2.Header.Set("Authorization", "Bearer "+tok)
+	recSync2 := httptest.NewRecorder()
+	handler(recSync2, reqSync2)
+	if recSync2.Code != http.StatusOK || !strings.Contains(recSync2.Body.String(), `"skipped_count":3`) {
+		t.Fatalf("expected skipped_count:3 on second sync, got %d body=%s", recSync2.Code, recSync2.Body.String())
+	}
+}

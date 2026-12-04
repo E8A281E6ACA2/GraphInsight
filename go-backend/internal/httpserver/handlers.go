@@ -979,6 +979,14 @@ func registerAdminControlPlaneRoutesWithContext(
 	mux.HandleFunc("/api/v1/admin/parsers", parsersHandler)
 	mux.HandleFunc("/api/v1/admin/parsers/", parsersHandler)
 
+	vectorEngineHandler := buildAdminVectorEngineHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminConfigStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/vector-engine", vectorEngineHandler)
+	mux.HandleFunc("/api/v1/admin/vector-engine/", vectorEngineHandler)
+
+	storageEngineHandler := buildAdminStorageEngineHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminConfigStore(adminStore), adminStore)
+	mux.HandleFunc("/api/v1/admin/storage-engine", storageEngineHandler)
+	mux.HandleFunc("/api/v1/admin/storage-engine/", storageEngineHandler)
+
 	licenseHandler := buildAdminLicenseHandler(cfg, logger, asModelConfigAuthzStore(adminStore), asModelRegistryStore(adminStore), asAdminLicenseStore(adminStore), adminStore, "")
 	mux.HandleFunc("/api/v1/admin/license", licenseHandler)
 	mux.HandleFunc("/api/v1/admin/license/", licenseHandler)

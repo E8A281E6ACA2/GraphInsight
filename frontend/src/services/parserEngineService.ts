@@ -113,6 +113,24 @@ export async function probeParserEngine(engineUid: string): Promise<ParserEngine
   return res.data.data.engine;
 }
 
+export interface ProbeAllParsersResponse {
+  items: ParserEngineItem[];
+  summary: {
+    total: number;
+    available: number;
+    unavailable: number;
+    checked_at: string;
+  };
+}
+
+export async function probeAllParserEngines(): Promise<ProbeAllParsersResponse> {
+  const res = await parserAdminApiClient.post<ApiEnvelope<ProbeAllParsersResponse>>(
+    '/api/v1/admin/parsers/probe-all',
+    {}
+  );
+  return res.data.data;
+}
+
 export async function compareParserEngines(payload: {
   filename: string;
   sample_text: string;

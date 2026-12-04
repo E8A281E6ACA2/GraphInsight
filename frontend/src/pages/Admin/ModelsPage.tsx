@@ -35,6 +35,7 @@ import {
 } from '@mui/material';
 import {
   Add as AddIcon,
+  CloudSync as OllamaSyncIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
   NetworkCheck as ProbeIcon,
@@ -51,11 +52,19 @@ import {
   MODEL_PROVIDER_PRESETS,
   buildModelUpdatePayload,
   formatModelErrorMessage,
+  formatModelSizeBytes,
   hasStoredKeyBadge,
   sanitizeExtraConfigObject,
   validateModelUidInput,
+  validateOllamaBaseUrl,
 } from '../../services/modelUtils';
-import type { ModelCategory, ModelConfigItem, ModelTestResult, ModelTestStatus } from '../../services/modelUtils';
+import type {
+  ModelCategory,
+  ModelConfigItem,
+  ModelTestResult,
+  ModelTestStatus,
+  OllamaDiscoveredModel,
+} from '../../services/modelUtils';
 
 type CategoryTabValue = 'all' | ModelCategory;
 
@@ -139,6 +148,17 @@ const ModelsPage: React.FC = () => {
 
   const [deleteTarget, setDeleteTarget] = useState<ModelConfigItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Ollama Quick-Connect dialog state
+  const [ollamaOpen, setOllamaOpen] = useState(false);
+  const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
+  const [ollamaDiscovering, setOllamaDiscovering] = useState(false);
+  const [ollamaSyncing, setOllamaSyncing] = useState(false);
+  const [ollamaError, setOllamaError] = useState('');
+  const [ollamaLatencyMs, setOllamaLatencyMs] = useState<number | null>(null);
+  const [ollamaDiscovered, setOllamaDiscovered] = useState<OllamaDiscoveredModel[]>([]);
+  const [ollamaSelected, setOllamaSelected] = useState<Record<string, boolean>>({});
+  const [ollamaCategoryMap, setOllamaCategoryMap] = useState<Record<string, ModelCategory>>({});
 
   const loadModels = useCallback(async (tab: CategoryTabValue) => {
     setLoading(true);
@@ -339,6 +359,74 @@ const ModelsPage: React.FC = () => {
     }
   };
 
+  const openOllamaDialog = () => {
+    setOllamaError('');
+    setOllamaLatencyMs(null);
+    setOllamaDiscovered([]);
+    setOllamaSelected({});
+    setOllamaCategoryMap({});
+    setOllamaOpen(true);
+  };
+
+  const handleOllamaDiscover = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? ollamaUrl).trim();
+    const urlErr = validateOllamaBaseUrl(targetUrl);
+    if (urlErr) {
+      setOllamaError(urlErr);
+      return;
+    }
+    setOllamaDiscovering(true);
+    setOllamaError('');
+    try {
+      const res = await modelService.discoverOllamaModels(targetUrl);
+      setOllamaUrl(res.base_url);
+      setOllamaLatencyMs(res.latency_ms);
+      setOllamaDiscovered(res.models || []);
+      const nextSel: Record<string, boolean> = {};
+      const nextCats: Record<string, ModelCategory> = {};
+      for (const m of res.models || []) {
+        nextSel[m.model_name] = !m.already_registered;
+        nextCats[m.model_name] = m.suggested_category || 'llm';
+      }
+      setOllamaSelected(nextSel);
+      setOllamaCategoryMap(nextCats);
+    } catch (err) {
+      setOllamaError(formatModelErrorMessage(err, '连接 Ollama 并拉取模型列表失败'));
+    } finally {
+      setOllamaDiscovering(false);
+    }
+  };
+
+  const handleOllamaSync = async () => {
+    const picked = ollamaDiscovered.filter((m) => ollamaSelected[m.model_name]);
+    if (picked.length === 0) {
+      setOllamaError('请至少选择一个尚未接入的 Ollama 模型');
+      return;
+    }
+    setOllamaSyncing(true);
+    setOllamaError('');
+    try {
+      const res = await modelService.syncOllamaModels({
+        base_url: ollamaUrl.trim(),
+        models: picked.map((m) => ({
+          model_name: m.model_name,
+          name: m.display_name,
+          category: ollamaCategoryMap[m.model_name] || m.suggested_category || 'llm',
+          model_uid: m.suggested_uid,
+        })),
+      });
+      setNoticeMsg(
+        `Ollama 模型同步完成：新增 ${res.created_count} 个，跳过已存在 ${res.skipped_count} 个${res.failed_count > 0 ? `，失败 ${res.failed_count} 个` : ''}`
+      );
+      setOllamaOpen(false);
+      await loadModels(selectedTab);
+    } catch (err) {
+      setOllamaError(formatModelErrorMessage(err, '同步 Ollama 模型失败'));
+    } finally {
+      setOllamaSyncing(false);
+    }
+  };
+
   return (
     <AdminLayout
       title={t('models.pageTitle')}
@@ -353,6 +441,14 @@ const ModelsPage: React.FC = () => {
             disabled={loading}
           >
             {t('models.action.refresh')}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<OllamaSyncIcon />}
+            onClick={openOllamaDialog}
+          >
+            Ollama 快捷接入
           </Button>
           <Button
             variant="contained"
@@ -803,6 +899,143 @@ const ModelsPage: React.FC = () => {
           </Button>
           <Button color="error" variant="contained" onClick={() => void handleConfirmDelete()} disabled={deleting}>
             {t('models.action.delete')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={ollamaOpen} onClose={() => !ollamaSyncing && setOllamaOpen(false)} fullWidth maxWidth="md">
+        <DialogTitle>Ollama 快捷接入（一键发现并同步本地模型）</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ mt: 0.5 }}>
+            {ollamaError && <Alert severity="error">{ollamaError}</Alert>}
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Ollama 服务地址"
+                value={ollamaUrl}
+                onChange={(e) => setOllamaUrl(e.target.value)}
+                placeholder="http://127.0.0.1:11434"
+              />
+              <Button
+                variant="contained"
+                onClick={() => void handleOllamaDiscover()}
+                disabled={ollamaDiscovering || ollamaSyncing}
+                startIcon={ollamaDiscovering ? <CircularProgress size={16} color="inherit" /> : <OllamaSyncIcon />}
+                sx={{ minWidth: 160, whiteSpace: 'nowrap' }}
+              >
+                {ollamaDiscovering ? '拉取中...' : '拉取本地模型'}
+              </Button>
+            </Stack>
+
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="caption" color="text.secondary">常用地址：</Typography>
+              {['http://127.0.0.1:11434', 'http://localhost:11434'].map((preset) => (
+                <Chip
+                  key={preset}
+                  size="small"
+                  label={preset}
+                  variant="outlined"
+                  onClick={() => {
+                    setOllamaUrl(preset);
+                    void handleOllamaDiscover(preset);
+                  }}
+                />
+              ))}
+              {ollamaLatencyMs !== null && (
+                <Chip size="small" color="success" label={`已连接 (${ollamaLatencyMs} ms)`} />
+              )}
+            </Stack>
+
+            {ollamaDiscovered.length > 0 && (
+              <TableContainer sx={{ maxHeight: 360, border: '1px solid rgba(0,0,0,0.08)', borderRadius: 1.5 }}>
+                <Table size="small" stickyHeader>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell padding="checkbox">选择</TableCell>
+                      <TableCell>模型名称</TableCell>
+                      <TableCell>参数 / 量化</TableCell>
+                      <TableCell>体积</TableCell>
+                      <TableCell>目标类别</TableCell>
+                      <TableCell>接入状态</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {ollamaDiscovered.map((m) => (
+                      <TableRow key={m.model_name} hover>
+                        <TableCell padding="checkbox">
+                          <Checkbox
+                            checked={Boolean(ollamaSelected[m.model_name])}
+                            disabled={m.already_registered}
+                            onChange={(e) =>
+                              setOllamaSelected((prev) => ({
+                                ...prev,
+                                [m.model_name]: e.target.checked,
+                              }))
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={600}>
+                            {m.model_name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" fontFamily="monospace">
+                            {m.suggested_uid}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="caption" color="text.secondary">
+                            {[m.family, m.parameter_size, m.quantization_level].filter(Boolean).join(' · ') || '-'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="caption">{formatModelSizeBytes(m.size)}</Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            size="small"
+                            disabled={m.already_registered}
+                            value={ollamaCategoryMap[m.model_name] || m.suggested_category || 'llm'}
+                            onChange={(e) =>
+                              setOllamaCategoryMap((prev) => ({
+                                ...prev,
+                                [m.model_name]: e.target.value as ModelCategory,
+                              }))
+                            }
+                            sx={{ minWidth: 120 }}
+                          >
+                            {MODEL_CATEGORIES.map((cat) => (
+                              <MenuItem key={cat.value} value={cat.value}>
+                                {cat.labelZh}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </TableCell>
+                        <TableCell>
+                          {m.already_registered ? (
+                            <Chip size="small" color="success" variant="outlined" label="已接入" />
+                          ) : (
+                            <Chip size="small" label="待同步" />
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOllamaOpen(false)} disabled={ollamaSyncing}>
+            取消
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleOllamaSync()}
+            disabled={ollamaSyncing || ollamaDiscovering || ollamaDiscovered.length === 0}
+          >
+            {ollamaSyncing ? <CircularProgress size={18} color="inherit" /> : '一键同步选中模型'}
           </Button>
         </DialogActions>
       </Dialog>

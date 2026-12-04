@@ -67,4 +67,20 @@ test('App route, AdminLayout navigation & i18n keys wired for Stage 23', () => {
 
   const dictSrc = fs.readFileSync(path.join(ROOT, 'src/i18n/dictionaries.ts'), 'utf8');
   assert.ok(dictSrc.includes('nav.item.parsers'));
+
+  // Phase 2 Batch B: MarkItDown + PaddleOCR-VL defaults and availability helper
+  const utils = loadTranspiledModule('src/services/parserEngineUtils.ts');
+  assert.equal(utils.getProviderDefaults('paddleocr_vl', 'cloud_api').endpoint_path, '/layout-parsing');
+  assert.equal(utils.getProviderDefaults('markitdown', 'builtin').endpoint_path, '');
+  assert.equal(
+    utils.getParserAvailability({ deployment_mode: 'local_self_hosted', is_enabled: true, last_health_status: 'healthy' }).available,
+    true
+  );
+  assert.equal(
+    utils.getParserAvailability({ deployment_mode: 'local_self_hosted', is_enabled: true, last_health_status: 'unreachable' }).label,
+    '不可用'
+  );
+  assert.ok(utils.PARSER_MATRIX_PRESETS.some((p) => p.provider === 'markitdown'));
+  assert.ok(utils.PARSER_MATRIX_PRESETS.some((p) => p.provider === 'paddleocr_vl' && p.deployment_mode === 'cloud_api'));
+  assert.ok(utils.PARSER_MATRIX_PRESETS.some((p) => p.provider === 'paddleocr_vl' && p.deployment_mode === 'local_self_hosted'));
 });

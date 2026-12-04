@@ -66,6 +66,47 @@ def build_mineru_deploy_guide(device_mode: str = "cuda", port: int = 8009) -> Di
     }
 
 
+def build_paddleocr_vl_deploy_guide(device_mode: str = "cuda", port: int = 8080) -> Dict[str, Any]:
+    """Return Cloud API and local deployment instructions for PaddleOCR-VL."""
+    mode = (device_mode or "cuda").strip().lower()
+    if mode not in {"cuda", "cpu"}:
+        mode = "cuda"
+    listen_port = int(port or 8080)
+    if listen_port < 1024 or listen_port > 65535:
+        listen_port = 8080
+    device_flag = "gpu:0" if mode == "cuda" else "cpu"
+    return {
+        "cloud_api": {
+            "recommended_mode": "cloud_api",
+            "recommended_url": "https://paddleocr.aistudio-app.com",
+            "endpoint_path": "/layout-parsing",
+            "auth_header": "Authorization: token <YOUR_AISTUDIO_TOKEN>",
+            "supported_extensions": ["pdf", "png", "jpg", "jpeg", "webp"],
+        },
+        "local_self_hosted": {
+            "service_port": listen_port,
+            "recommended_mode": "local_self_hosted",
+            "recommended_url": f"http://127.0.0.1:{listen_port}",
+            "endpoint_path": "/layout-parsing",
+            "health_path": "/health",
+            "cli_start_command": f"paddlex --serve --pipeline PaddleOCR-VL --port {listen_port} --device {device_flag}",
+            "docker_run_command": (
+                f"docker run -d --name graphinsight-paddleocr-vl -p 127.0.0.1:{listen_port}:8080 "
+                "ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest"
+            ),
+        },
+    }
+
+
+def build_markitdown_guide() -> Dict[str, Any]:
+    """Return builtin lightweight MarkItDown capability guide."""
+    return {
+        "deployment_mode": "builtin",
+        "supported_extensions": ["md", "html", "htm", "csv", "json", "docx", "pdf", "txt"],
+        "optional_pip_command": "backend/.venv/bin/pip install markitdown",
+    }
+
+
 def evaluate_parser_fallback(
     engine: Dict[str, Any],
     remote_result: Optional[str] = None,

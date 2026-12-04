@@ -28,7 +28,7 @@ func (e *Stage23ValidationError) Error() string {
 var (
 	allowedParserProviders = map[string]struct{}{
 		"native": {}, "mineru": {}, "doc2x": {}, "docreader": {},
-		"vlm_ocr": {}, "markitdown": {}, "asr": {},
+		"vlm_ocr": {}, "paddleocr_vl": {}, "markitdown": {}, "asr": {},
 	}
 	allowedParserModes = map[string]struct{}{
 		"builtin": {}, "local_self_hosted": {}, "cloud_api": {},
@@ -308,7 +308,11 @@ func (c *Client) CreateParserEngine(ctx context.Context, input CreateParserEngin
 	baseURL := strings.TrimRight(strings.TrimSpace(input.BaseURL), "/")
 	endpointPath := strings.TrimSpace(input.EndpointPath)
 	if endpointPath == "" && mode != "builtin" {
-		endpointPath = "/file_parse"
+		if provider == "paddleocr_vl" {
+			endpointPath = "/layout-parsing"
+		} else {
+			endpointPath = "/file_parse"
+		}
 	}
 	fallback := strings.ToLower(strings.TrimSpace(input.FallbackPolicy))
 	if fallback == "" {

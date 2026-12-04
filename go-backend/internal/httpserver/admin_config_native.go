@@ -1001,7 +1001,7 @@ func normalizeAdminConfigCategory(category string) string {
 
 func isAdminConfigCategory(value string) bool {
 	switch value {
-	case "neo4j", "ai_service", "ai-service", "nl2cypher", "retrieval", "embedding", "vector_store", "vector-store", "document_parser", "document-parser":
+	case "neo4j", "ai_service", "ai-service", "nl2cypher", "retrieval", "embedding", "vector_store", "vector-store", "document_parser", "document-parser", "storage":
 		return true
 	default:
 		return false

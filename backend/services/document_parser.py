@@ -1,9 +1,13 @@
 """Document parser adapters for graph ingestion."""
 from __future__ import annotations
 
+import base64
+import csv
+import io
 import json
 import mimetypes
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -337,9 +341,9 @@ class MinerUDocumentParser:
         return None
 
 
-ALLOWED_STORAGE_PROVIDERS = frozenset({"local", "minio", "s3"})
+ALLOWED_STORAGE_PROVIDERS = frozenset({"local", "minio", "s3", "oss"})
 ALLOWED_PARSER_ADAPTERS = frozenset(
-    {"native", "docreader", "mineru", "markitdown", "vlm_ocr", "asr", "simple"}
+    {"native", "docreader", "mineru", "markitdown", "paddleocr_vl", "vlm_ocr", "asr", "simple"}
 )
 EXTENSION_DEFAULT_PARSERS: Dict[str, str] = {
     ".pdf": "mineru",
@@ -453,6 +457,270 @@ class SimpleDocumentParser(NativeDocumentParser):
         return parsed
 
 
+class _HTMLToMarkdownParser(HTMLParser):
+    """Pure-stdlib HTML-to-Markdown extractor for lightweight MarkItDown builtin mode."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._chunks: List[str] = []
+        self._skip_depth = 0
+        self._in_pre = False
+        self._heading_level = 0
+        self._in_tr = False
+        self._row_cells: List[str] = []
+        self._cell_buf: List[str] = []
+        self._in_cell = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        t = tag.lower()
+        if t in {"script", "style", "noscript"}:
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0:
+            return
+        if t in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            self._heading_level = int(t[1])
+            self._chunks.append(f"\n\n{'#' * self._heading_level} ")
+        elif t in {"p", "div", "section", "article"}:
+            self._chunks.append("\n\n")
+        elif t == "br":
+            self._chunks.append("\n")
+        elif t == "li":
+            self._chunks.append("\n- ")
+        elif t == "pre":
+            self._in_pre = True
+            self._chunks.append("\n\n```\n")
+        elif t == "code" and not self._in_pre:
+            self._chunks.append("`")
+        elif t == "tr":
+            self._in_tr = True
+            self._row_cells = []
+        elif t in {"td", "th"} and self._in_tr:
+            self._in_cell = True
+            self._cell_buf = []
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in {"script", "style", "noscript"}:
+            self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if self._skip_depth > 0:
+            return
+        if t in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            self._heading_level = 0
+            self._chunks.append("\n\n")
+        elif t == "pre":
+            self._in_pre = False
+            self._chunks.append("\n```\n\n")
+        elif t == "code" and not self._in_pre:
+            self._chunks.append("`")
+        elif t in {"td", "th"} and self._in_cell:
+            self._in_cell = False
+            self._row_cells.append("".join(self._cell_buf).strip().replace("|", "\\|"))
+            self._cell_buf = []
+        elif t == "tr" and self._in_tr:
+            self._in_tr = False
+            if self._row_cells:
+                self._chunks.append("\n| " + " | ".join(self._row_cells) + " |")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        if self._in_cell:
+            self._cell_buf.append(data)
+            return
+        if self._in_pre:
+            self._chunks.append(data)
+        else:
+            collapsed = " ".join(data.split())
+            if collapsed:
+                if self._chunks and not self._chunks[-1].endswith((" ", "\n", "`", "# ")):
+                    self._chunks.append(" ")
+                self._chunks.append(collapsed)
+
+    def markdown(self) -> str:
+        raw = "".join(self._chunks)
+        lines = [line.rstrip() for line in raw.splitlines()]
+        cleaned: List[str] = []
+        blank_run = 0
+        for line in lines:
+            if not line.strip():
+                blank_run += 1
+                if blank_run <= 1:
+                    cleaned.append("")
+            else:
+                blank_run = 0
+                cleaned.append(line)
+        return "\n".join(cleaned).strip()
+
+
+class MarkItDownDocumentParser:
+    """Lightweight builtin MarkItDown adapter with optional `markitdown` package acceleration."""
+
+    provider = "markitdown"
+    parse_mode = "builtin"
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
+        self.config = config or {}
+        self._native = NativeDocumentParser()
+
+    def parse(self, path: Path) -> ParsedDocument:
+        try:
+            from markitdown import MarkItDown  # type: ignore
+
+            converter = MarkItDown()
+            result = converter.convert(str(path))
+            text = str(getattr(result, "text_content", "") or "").strip()
+            if text:
+                return ParsedDocument(
+                    text=text,
+                    parser_provider=self.provider,
+                    parser_version="markitdown-pkg",
+                    parse_mode=self.parse_mode,
+                    blocks=[ParsedBlock(text=text, block_type="markdown", source_location=path.name)],
+                )
+        except ImportError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("markitdown 包解析失败，回退内置轻量转换", context={"file": str(path), "error": str(exc)})
+
+        text, warnings = self._convert_builtin(path)
+        blocks = [ParsedBlock(text=text, block_type="markdown", source_location=path.name)] if text.strip() else []
+        return ParsedDocument(
+            text=text,
+            parser_provider=self.provider,
+            parser_version="markitdown-builtin-lite",
+            parse_mode=self.parse_mode,
+            blocks=blocks,
+            warnings=warnings,
+        )
+
+    def _convert_builtin(self, path: Path) -> tuple[str, List[str]]:
+        ext = path.suffix.lower()
+        if ext in {".html", ".htm"}:
+            raw_html = path.read_text(encoding="utf-8", errors="ignore")
+            parser = _HTMLToMarkdownParser()
+            parser.feed(raw_html)
+            parser.close()
+            return parser.markdown(), []
+        if ext == ".csv":
+            raw_csv = path.read_text(encoding="utf-8", errors="ignore")
+            rows = list(csv.reader(io.StringIO(raw_csv)))
+            if not rows:
+                return "", []
+            header = [cell.strip().replace("|", "\\|") for cell in rows[0]]
+            md_lines = [
+                "| " + " | ".join(header) + " |",
+                "| " + " | ".join(["---"] * len(header)) + " |",
+            ]
+            for row in rows[1:]:
+                padded = list(row) + [""] * max(0, len(header) - len(row))
+                md_lines.append("| " + " | ".join(c.strip().replace("|", "\\|") for c in padded[: len(header)]) + " |")
+            return "\n".join(md_lines), []
+        if ext == ".json":
+            raw_json = path.read_text(encoding="utf-8", errors="ignore")
+            try:
+                pretty = json.dumps(json.loads(raw_json), ensure_ascii=False, indent=2)
+                return f"```json\n{pretty}\n```", []
+            except Exception:
+                return raw_json, []
+        native_doc = self._native.parse(path)
+        return native_doc.text, list(native_doc.warnings)
+
+
+class PaddleOCRVLDocumentParser:
+    """Adapter for PaddleOCR-VL Cloud API and local PaddleX serving endpoints."""
+
+    provider = "paddleocr_vl"
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
+        self.config = config or {}
+
+    def parse(self, path: Path) -> ParsedDocument:
+        adapter_cfg = (self.config.get("adapters") or {}).get(self.provider) or {}
+        base_url = str(adapter_cfg.get("base_url") or self.config.get("paddleocr_vl_base_url") or "").strip().rstrip("/")
+        if not base_url:
+            raise DocumentParserError("paddleocr_vl_base_url_not_configured")
+        endpoint_path = str(adapter_cfg.get("endpoint_path") or self.config.get("paddleocr_vl_endpoint_path") or "/layout-parsing").strip() or "/layout-parsing"
+        if not endpoint_path.startswith("/"):
+            endpoint_path = f"/{endpoint_path}"
+        deployment_mode = str(adapter_cfg.get("deployment_mode") or self.config.get("deployment_mode") or "local_self_hosted").strip().lower()
+        api_key = str(adapter_cfg.get("api_key") or self.config.get("paddleocr_vl_api_key") or "").strip()
+        timeout_seconds = max(5, min(int(adapter_cfg.get("timeout_seconds") or self.config.get("timeout_seconds") or 120), 600))
+
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if api_key:
+            lower_key = api_key.lower()
+            if lower_key.startswith("bearer ") or lower_key.startswith("token "):
+                headers["Authorization"] = api_key
+            elif deployment_mode == "cloud_api":
+                headers["Authorization"] = f"token {api_key}"
+            else:
+                headers["Authorization"] = f"Bearer {api_key}"
+
+        file_b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        file_type = 0 if path.suffix.lower() == ".pdf" else 1
+        req_payload = {
+            "file": file_b64,
+            "fileType": file_type,
+        }
+        with httpx.Client(timeout=timeout_seconds, trust_env=settings.http_client_trust_env, follow_redirects=False) as client:
+            response = client.post(
+                f"{base_url}{endpoint_path}",
+                json=req_payload,
+                headers=headers,
+            )
+        if response.status_code >= 400:
+            raise DocumentParserError(f"paddleocr_vl_http_{response.status_code}: {response.text[:300]}")
+
+        payload = MinerUDocumentParser._decode_response(response)
+        text, blocks = self._extract_paddle_output(payload, path.name)
+        if not text.strip():
+            raise DocumentParserError("paddleocr_vl_empty_text")
+        return ParsedDocument(
+            text=text,
+            parser_provider=self.provider,
+            parser_version=str((payload or {}).get("version") or "paddleocr-vl") if isinstance(payload, dict) else "paddleocr-vl",
+            parse_mode=deployment_mode,
+            blocks=blocks or [ParsedBlock(text=text, source_location=path.name)],
+            raw_payload=payload,
+        )
+
+    @staticmethod
+    def _extract_paddle_output(payload: Any, filename: str) -> tuple[str, List[ParsedBlock]]:
+        blocks: List[ParsedBlock] = []
+        if isinstance(payload, dict):
+            result_obj = payload.get("result")
+            if isinstance(result_obj, dict):
+                layout_items = result_obj.get("layoutParsingResults")
+                if isinstance(layout_items, list):
+                    page_texts: List[str] = []
+                    for idx, item in enumerate(layout_items, start=1):
+                        if not isinstance(item, dict):
+                            continue
+                        md_obj = item.get("markdown")
+                        page_text = ""
+                        if isinstance(md_obj, dict):
+                            page_text = str(md_obj.get("text") or "").strip()
+                        elif isinstance(md_obj, str):
+                            page_text = md_obj.strip()
+                        if page_text:
+                            page_texts.append(page_text)
+                            blocks.append(
+                                ParsedBlock(
+                                    text=page_text,
+                                    block_type="markdown",
+                                    page_start=idx,
+                                    page_end=idx,
+                                    source_location=f"{filename}#page={idx}",
+                                )
+                            )
+                    if page_texts:
+                        return "\n\n".join(page_texts), blocks
+        fallback_text = MinerUDocumentParser._extract_text(payload)
+        return fallback_text, blocks
+
+
 class DocumentParserManager:
     def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
         self.config = config or get_document_parser_runtime_config()
@@ -500,7 +768,14 @@ class DocumentParserManager:
             return SimpleDocumentParser()
         if provider == "mineru":
             return MinerUDocumentParser(self.config)
-        if provider in {"docreader", "markitdown", "vlm_ocr", "asr"}:
+        if provider == "markitdown":
+            adapter_cfg = (self.config.get("adapters") or {}).get("markitdown") or {}
+            if str(adapter_cfg.get("base_url") or self.config.get("markitdown_base_url") or "").strip():
+                return RemoteAdapterDocumentParser("markitdown", self.config)
+            return MarkItDownDocumentParser(self.config)
+        if provider == "paddleocr_vl":
+            return PaddleOCRVLDocumentParser(self.config)
+        if provider in {"docreader", "vlm_ocr", "asr"}:
             return RemoteAdapterDocumentParser(provider, self.config)
         raise DocumentParserError(f"unsupported_parser_provider: {provider}")
 
@@ -518,8 +793,10 @@ __all__ = [
     "DocumentParserError",
     "DocumentParserManager",
     "EXTENSION_DEFAULT_PARSERS",
+    "MarkItDownDocumentParser",
     "MinerUDocumentParser",
     "NativeDocumentParser",
+    "PaddleOCRVLDocumentParser",
     "ParsedBlock",
     "ParsedDocument",
     "RemoteAdapterDocumentParser",

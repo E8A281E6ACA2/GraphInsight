@@ -595,6 +595,92 @@ def _check_high_value_experiment_fact_rules() -> None:
     _assert(("贵州省金沙县茶园镇民乐村", "土壤类型", "黄泥土") in triples, relations)
 
 
+def _check_markitdown_builtin_parser() -> None:
+    from services.document_parser import DocumentParserManager
+
+    manager = DocumentParserManager({"provider": "markitdown", "fallback_provider": "native"})
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        html_file = root / "sample.html"
+        html_file.write_text(
+            "<html><head><script>alert(1)</script></head><body><h1>标题</h1><p>正文段落</p></body></html>",
+            encoding="utf-8",
+        )
+        parsed_html = manager.parse(html_file)
+        _assert(parsed_html.parser_provider == "markitdown", parsed_html)
+        _assert("# 标题" in parsed_html.text, parsed_html.text)
+        _assert("alert(1)" not in parsed_html.text, parsed_html.text)
+
+        csv_file = root / "table.csv"
+        csv_file.write_text("item,score\nA,95\n", encoding="utf-8")
+        parsed_csv = manager.parse(csv_file)
+        _assert("| item | score |" in parsed_csv.text, parsed_csv.text)
+        _assert("| A | 95 |" in parsed_csv.text, parsed_csv.text)
+
+
+def _check_paddleocr_vl_parser() -> None:
+    from services.document_parser import DocumentParserManager, PaddleOCRVLDocumentParser
+
+    captured = {}
+
+    class _FakeResponse:
+        status_code = 200
+        text = ""
+        headers = {"content-type": "application/json"}
+
+        def json(self):
+            return {
+                "result": {
+                    "layoutParsingResults": [
+                        {"markdown": {"text": "# PaddleOCR-VL 第一页"}},
+                        {"markdown": {"text": "## 第二页表格"}},
+                    ]
+                }
+            }
+
+    class _FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            captured["url"] = url
+            captured["json"] = json
+            captured["headers"] = headers
+            return _FakeResponse()
+
+    parser = PaddleOCRVLDocumentParser(
+        {
+            "deployment_mode": "cloud_api",
+            "paddleocr_vl_base_url": "https://paddleocr.aistudio-app.com",
+            "paddleocr_vl_api_key": "tok-test-123",
+        }
+    )
+    with tempfile.TemporaryDirectory() as tmp, patch("services.document_parser.httpx.Client", _FakeClient):
+        pdf_file = Path(tmp) / "paper.pdf"
+        pdf_file.write_bytes(b"%PDF-1.4\n")
+        parsed = parser.parse(pdf_file)
+
+    _assert(parsed.parser_provider == "paddleocr_vl", parsed)
+    _assert(captured["url"] == "https://paddleocr.aistudio-app.com/layout-parsing", captured)
+    _assert(captured["headers"]["Authorization"] == "token tok-test-123", captured)
+    _assert(captured["json"]["fileType"] == 0, captured)
+    _assert("# PaddleOCR-VL 第一页" in parsed.text and "## 第二页表格" in parsed.text, parsed.text)
+
+    # Missing URL should cleanly fallback to native when configured
+    manager = DocumentParserManager({"provider": "paddleocr_vl", "fallback_provider": "native"})
+    with tempfile.TemporaryDirectory() as tmp:
+        txt_file = Path(tmp) / "fallback.txt"
+        txt_file.write_text("native ok", encoding="utf-8")
+        res = manager.parse(txt_file)
+        _assert(res.parser_provider == "native" and res.text == "native ok", res)
+
+
 def main() -> int:
     _check_native_text_and_json()
     _check_mineru_response_parsing()
@@ -611,6 +697,8 @@ def main() -> int:
     _check_relation_prompt_budget()
     _check_relation_timeout_circuit_breaker()
     _check_high_value_experiment_fact_rules()
+    _check_markitdown_builtin_parser()
+    _check_paddleocr_vl_parser()
     print("DOCUMENT_PARSER_UNIT_OK")
     return 0
 

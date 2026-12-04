@@ -15,6 +15,8 @@ export const WORKSPACE_NAV_PATHS = [
 export const ADMIN_NAV_PATHS = [
   '/admin/models',
   '/admin/parsers',
+  '/admin/vector-engine',
+  '/admin/storage-engine',
   '/admin/agents',
   '/admin/toolbox',
   '/admin/jobs',

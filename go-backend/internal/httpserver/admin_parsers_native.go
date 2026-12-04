@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"graphinsight/go-backend/internal/adminstore"
@@ -150,12 +154,223 @@ type parserComparePayload struct {
 	EngineUID     string `json:"engine_uid"`
 }
 
+var reHTMLTag = regexp.MustCompile(`<[^>]+>`)
+
 func extractNativeBaselineMarkdown(filename string, rawBytes []byte) string {
 	txt := strings.TrimSpace(string(rawBytes))
 	if txt == "" {
 		txt = "(empty document)"
 	}
 	return fmt.Sprintf("# %s (Native Baseline)\n\n%s", filename, txt)
+}
+
+func extractMarkItDownBaselineMarkdown(filename string, rawBytes []byte) string {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(filename)))
+	raw := strings.TrimSpace(string(rawBytes))
+	if raw == "" {
+		return fmt.Sprintf("# %s (MarkItDown Builtin)\n\n(empty document)", filename)
+	}
+	switch ext {
+	case ".html", ".htm":
+		stripped := reHTMLTag.ReplaceAllString(raw, "\n")
+		lines := make([]string, 0, 16)
+		for _, ln := range strings.Split(stripped, "\n") {
+			trimmed := strings.TrimSpace(ln)
+			if trimmed != "" {
+				lines = append(lines, trimmed)
+			}
+		}
+		if len(lines) == 0 {
+			lines = append(lines, raw)
+		}
+		return fmt.Sprintf("# %s (MarkItDown Builtin)\n\n%s", filename, strings.Join(lines, "\n\n"))
+	case ".csv":
+		reader := csv.NewReader(strings.NewReader(raw))
+		records, err := reader.ReadAll()
+		if err == nil && len(records) > 0 {
+			var b strings.Builder
+			b.WriteString(fmt.Sprintf("# %s (MarkItDown Builtin)\n\n", filename))
+			header := records[0]
+			b.WriteString("| " + strings.Join(header, " | ") + " |\n")
+			sep := make([]string, len(header))
+			for i := range sep {
+				sep[i] = "---"
+			}
+			b.WriteString("| " + strings.Join(sep, " | ") + " |\n")
+			for _, row := range records[1:] {
+				b.WriteString("| " + strings.Join(row, " | ") + " |\n")
+			}
+			return strings.TrimSpace(b.String())
+		}
+	}
+	return fmt.Sprintf("# %s (MarkItDown Builtin)\n\n%s", filename, raw)
+}
+
+func applyParserAuthHeader(req *http.Request, provider string, mode string, plainKey string) {
+	key := strings.TrimSpace(plainKey)
+	if req == nil || key == "" {
+		return
+	}
+	lowerKey := strings.ToLower(key)
+	if strings.HasPrefix(lowerKey, "bearer ") || strings.HasPrefix(lowerKey, "token ") {
+		req.Header.Set("Authorization", key)
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(provider), "paddleocr_vl") && strings.EqualFold(strings.TrimSpace(mode), "cloud_api") {
+		req.Header.Set("Authorization", "token "+key)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+}
+
+func extractPaddleOCRVLMarkdown(respBytes []byte) string {
+	var parsed map[string]interface{}
+	if json.Unmarshal(respBytes, &parsed) != nil {
+		return ""
+	}
+	resObj, _ := parsed["result"].(map[string]interface{})
+	if resObj == nil {
+		return ""
+	}
+	items, _ := resObj["layoutParsingResults"].([]interface{})
+	if len(items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		itemMap, ok := it.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if mdObj, ok := itemMap["markdown"].(map[string]interface{}); ok {
+			if txt, ok := mdObj["text"].(string); ok && strings.TrimSpace(txt) != "" {
+				parts = append(parts, strings.TrimSpace(txt))
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+type parserProbeOutcome struct {
+	Engine    adminstore.ParserEngineRecord
+	Status    string
+	Available bool
+	LatencyMS int64
+	SSRFCode  string
+	SSRFErr   error
+}
+
+func probeSingleParserEngine(
+	ctx context.Context,
+	cfg config.Config,
+	store adminParserEngineStore,
+	rawStore interface{},
+	engineUID string,
+) (parserProbeOutcome, error) {
+	engine, plainKey, err := store.GetParserEngineWithSecret(ctx, engineUID, cfg.AdminSecretKey)
+	if err != nil {
+		return parserProbeOutcome{}, err
+	}
+	redactor := makeParserRedactor(rawStore, plainKey)
+	started := time.Now()
+	if strings.EqualFold(engine.DeploymentMode, "builtin") {
+		ver := "native-v1"
+		if strings.EqualFold(engine.Provider, "markitdown") {
+			ver = "markitdown-builtin-v1"
+		}
+		updated, hErr := store.UpdateParserEngineHealth(ctx, engineUID, "healthy", ver, "")
+		if hErr != nil {
+			return parserProbeOutcome{}, hErr
+		}
+		return parserProbeOutcome{
+			Engine:    updated,
+			Status:    "healthy",
+			Available: true,
+			LatencyMS: time.Since(started).Milliseconds(),
+		}, nil
+	}
+
+	parsedBase, allowPrivate, ssrfCode, ssrfErr := validateParserEndpointURL(ctx, engine.DeploymentMode, engine.BaseURL)
+	if ssrfErr != nil {
+		return parserProbeOutcome{
+			Engine:    engine,
+			Status:    "unreachable",
+			Available: false,
+			LatencyMS: time.Since(started).Milliseconds(),
+			SSRFCode:  ssrfCode,
+			SSRFErr:   ssrfErr,
+		}, nil
+	}
+
+	client := newSSRFGuardedProbeClient(allowPrivate)
+	client.Timeout = 8 * time.Second
+	probeURL := sanitizedTargetURLString(parsedBase) + "/health"
+	reqOut, _ := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+	applyParserAuthHeader(reqOut, engine.Provider, engine.DeploymentMode, plainKey)
+
+	status := "healthy"
+	ver := ""
+	errText := ""
+	resp, pErr := client.Do(reqOut)
+	if pErr != nil {
+		status = "unreachable"
+		errText = sanitizeProbeErrorMessage(pErr, redactor, "连接解析服务失败")
+	} else {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			ver = strings.TrimSpace(resp.Header.Get("X-Parser-Version"))
+			if ver == "" {
+				ver = engine.Provider
+			}
+		} else if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) &&
+			strings.EqualFold(engine.Provider, "paddleocr_vl") {
+			epPath := strings.TrimSpace(engine.EndpointPath)
+			if epPath == "" {
+				epPath = "/layout-parsing"
+			}
+			if !strings.HasPrefix(epPath, "/") {
+				epPath = "/" + epPath
+			}
+			epReq, _ := http.NewRequestWithContext(ctx, http.MethodHead, sanitizedTargetURLString(parsedBase)+epPath, nil)
+			applyParserAuthHeader(epReq, engine.Provider, engine.DeploymentMode, plainKey)
+			epResp, epErr := client.Do(epReq)
+			if epErr != nil {
+				status = "unreachable"
+				errText = sanitizeProbeErrorMessage(epErr, redactor, "连接 PaddleOCR-VL 服务失败")
+			} else {
+				_, _ = io.Copy(io.Discard, io.LimitReader(epResp.Body, 4096))
+				_ = epResp.Body.Close()
+				if (epResp.StatusCode >= 200 && epResp.StatusCode < 400) || epResp.StatusCode == http.StatusMethodNotAllowed {
+					status = "healthy"
+					ver = "paddleocr-vl"
+				} else if epResp.StatusCode == http.StatusUnauthorized || epResp.StatusCode == http.StatusForbidden {
+					status = "degraded"
+					errText = fmt.Sprintf("鉴权失败 (HTTP %d)，请检查 Token / API Key", epResp.StatusCode)
+				} else {
+					status = "degraded"
+					errText = fmt.Sprintf("HTTP %d", epResp.StatusCode)
+				}
+			}
+		} else if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			status = "degraded"
+			errText = fmt.Sprintf("鉴权失败 (HTTP %d)", resp.StatusCode)
+		} else {
+			status = "degraded"
+			errText = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+	}
+	latencyMS := time.Since(started).Milliseconds()
+	updated, uErr := store.UpdateParserEngineHealth(ctx, engineUID, status, ver, errText)
+	if uErr != nil {
+		return parserProbeOutcome{}, uErr
+	}
+	return parserProbeOutcome{
+		Engine:    updated,
+		Status:    status,
+		Available: status == "healthy",
+		LatencyMS: latencyMS,
+	}, nil
 }
 
 func buildParserDeployGuidePayload() map[string]interface{} {
@@ -176,6 +391,20 @@ func buildParserDeployGuidePayload() map[string]interface{} {
       timeout: 5s
       retries: 5
     restart: unless-stopped`)
+	paddleComposeYAML := strings.TrimSpace(`services:
+  paddleocr-vl-parser:
+    image: ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest
+    container_name: graphinsight-paddleocr-vl
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - PADDLE_PDX_MODEL_SOURCE=BOS
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped`)
 	return map[string]interface{}{
 		"service_port":        8009,
 		"recommended_mode":    "local_self_hosted",
@@ -187,6 +416,33 @@ func buildParserDeployGuidePayload() map[string]interface{} {
 		"cpu_fallback_env":    "MINERU_DEVICE_MODE=cpu",
 		"security_note":       "Web server connects strictly over HTTP with SSRF protection and never mounts docker.sock or invokes host shell commands.",
 		"recommended_env_vars": []string{"MINERU_DEVICE_MODE=cuda", "MINERU_MODEL_SOURCE=modelscope"},
+		"markitdown": map[string]interface{}{
+			"deployment_mode":      "builtin",
+			"supported_extensions": []string{"md", "html", "htm", "csv", "json", "docx", "pdf", "txt"},
+			"optional_pip_command": "backend/.venv/bin/pip install markitdown",
+			"description":          "轻量内置文档转 Markdown 引擎，开箱支持 HTML/CSV/JSON/TXT/MD/DOCX/PDF，无需额外容器即可启用。",
+		},
+		"paddleocr_vl": map[string]interface{}{
+			"cloud_api": map[string]interface{}{
+				"recommended_mode":     "cloud_api",
+				"recommended_url":      "https://paddleocr.aistudio-app.com",
+				"endpoint_path":        "/layout-parsing",
+				"auth_header":          "Authorization: token <YOUR_AISTUDIO_TOKEN>",
+				"supported_extensions": []string{"pdf", "png", "jpg", "jpeg", "webp"},
+				"notes":                "在飞桨 AI Studio 控制台申请 PaddleOCR-VL API Token 后，选择云端 API 模式并填入 Token 即可直接调用。",
+			},
+			"local_self_hosted": map[string]interface{}{
+				"service_port":         8080,
+				"recommended_mode":     "local_self_hosted",
+				"recommended_url":      "http://127.0.0.1:8080",
+				"endpoint_path":        "/layout-parsing",
+				"health_path":          "/health",
+				"docker_run_command":   "docker run -d --name graphinsight-paddleocr-vl --gpus all -p 127.0.0.1:8080:8080 ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest",
+				"cli_start_command":    "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device gpu:0",
+				"cpu_fallback_command": "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device cpu",
+				"compose_yaml":         paddleComposeYAML,
+			},
+		},
 	}
 }
 
@@ -275,6 +531,70 @@ func buildAdminParsersHandler(
 			return
 		}
 
+		if trimmed == "/api/v1/admin/parsers/probe-all" {
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "不支持的请求方法", map[string]string{"error_code": "METHOD_NOT_ALLOWED"})
+				return
+			}
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "parser_engine_probe_rejected", "probe-all")
+			if !ok {
+				return
+			}
+			items, err := store.ListParserEngines(r.Context())
+			if err != nil {
+				writeParserStoreError(w, err)
+				return
+			}
+			results := make([]adminstore.ParserEngineRecord, len(items))
+			sem := make(chan struct{}, 4)
+			var wg sync.WaitGroup
+			for i, item := range items {
+				wg.Add(1)
+				go func(idx int, eng adminstore.ParserEngineRecord) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					out, pErr := probeSingleParserEngine(r.Context(), cfg, store, rawStore, eng.EngineUID)
+					if pErr != nil {
+						results[idx] = eng
+						return
+					}
+					if out.SSRFErr != nil {
+						status := "unreachable"
+						msg := "目标地址不被允许"
+						updated, uErr := store.UpdateParserEngineHealth(r.Context(), eng.EngineUID, status, "", msg)
+						if uErr == nil {
+							results[idx] = updated
+							return
+						}
+					}
+					results[idx] = out.Engine
+				}(i, item)
+			}
+			wg.Wait()
+			availableCount := 0
+			for _, eng := range results {
+				if eng.LastHealthStatus != nil && strings.EqualFold(*eng.LastHealthStatus, "healthy") {
+					availableCount++
+				}
+			}
+			emitDeveloperPortalAudit(r.Context(), r, rawStore, actor, "parser_engines_probed_all", "parser_engine", "all", "success", nil, map[string]interface{}{
+				"total":       len(results),
+				"available":   availableCount,
+				"unavailable": len(results) - availableCount,
+			})
+			WriteJSON(w, http.StatusOK, "全部解析引擎探测完成", map[string]interface{}{
+				"items": results,
+				"summary": map[string]interface{}{
+					"total":       len(results),
+					"available":   availableCount,
+					"unavailable": len(results) - availableCount,
+					"checked_at":  time.Now().UTC().Format(time.RFC3339),
+				},
+			})
+			return
+		}
+
 		if trimmed == "/api/v1/admin/parsers/compare" {
 			if r.Method != http.MethodPost {
 				WriteJSON(w, http.StatusMethodNotAllowed, "不支持的请求方法", map[string]string{"error_code": "METHOD_NOT_ALLOWED"})
@@ -322,7 +642,11 @@ func buildAdminParsersHandler(
 			fallbackReason := ""
 
 			if engine.DeploymentMode == "builtin" {
-				candidateMD = baselineMD
+				if strings.EqualFold(engine.Provider, "markitdown") {
+					candidateMD = extractMarkItDownBaselineMarkdown(filename, rawContent)
+				} else {
+					candidateMD = baselineMD
+				}
 			} else {
 				parsedBase, allowPrivate, ssrfCode, ssrfErr := validateParserEndpointURL(r.Context(), engine.DeploymentMode, engine.BaseURL)
 				if ssrfErr != nil {
@@ -332,22 +656,41 @@ func buildAdminParsersHandler(
 				}
 				targetPath := strings.TrimSpace(engine.EndpointPath)
 				if targetPath == "" {
-					targetPath = "/file_parse"
+					if strings.EqualFold(engine.Provider, "paddleocr_vl") {
+						targetPath = "/layout-parsing"
+					} else {
+						targetPath = "/file_parse"
+					}
 				}
 				if !strings.HasPrefix(targetPath, "/") {
 					targetPath = "/" + targetPath
 				}
 				targetURL := sanitizedTargetURLString(parsedBase) + targetPath
-				reqBody, _ := json.Marshal(map[string]interface{}{
-					"filename":       filename,
-					"sample_text":    string(rawContent),
-					"base64_content": payload.Base64Content,
-				})
+				var reqPayload map[string]interface{}
+				if strings.EqualFold(engine.Provider, "paddleocr_vl") {
+					fileType := 1
+					if strings.EqualFold(filepath.Ext(filename), ".pdf") {
+						fileType = 0
+					}
+					encoded := payload.Base64Content
+					if strings.TrimSpace(encoded) == "" {
+						encoded = base64.StdEncoding.EncodeToString(rawContent)
+					}
+					reqPayload = map[string]interface{}{
+						"file":     encoded,
+						"fileType": fileType,
+					}
+				} else {
+					reqPayload = map[string]interface{}{
+						"filename":       filename,
+						"sample_text":    string(rawContent),
+						"base64_content": payload.Base64Content,
+					}
+				}
+				reqBody, _ := json.Marshal(reqPayload)
 				reqOut, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(reqBody))
 				reqOut.Header.Set("Content-Type", "application/json")
-				if plainKey != "" {
-					reqOut.Header.Set("Authorization", "Bearer "+plainKey)
-				}
+				applyParserAuthHeader(reqOut, engine.Provider, engine.DeploymentMode, plainKey)
 				client := newSSRFGuardedProbeClient(allowPrivate)
 				client.Timeout = time.Duration(engine.TimeoutSeconds) * time.Second
 				resp, rErr := client.Do(reqOut)
@@ -357,12 +700,17 @@ func buildAdminParsersHandler(
 					defer resp.Body.Close()
 					respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, parserCompareBodyLimit))
 					if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-						var parsedResp map[string]interface{}
-						if json.Unmarshal(respBytes, &parsedResp) == nil {
-							if md, ok := parsedResp["markdown"].(string); ok && strings.TrimSpace(md) != "" {
-								candidateMD = md
-							} else if txt, ok := parsedResp["content"].(string); ok && strings.TrimSpace(txt) != "" {
-								candidateMD = txt
+						if strings.EqualFold(engine.Provider, "paddleocr_vl") {
+							candidateMD = extractPaddleOCRVLMarkdown(respBytes)
+						}
+						if candidateMD == "" {
+							var parsedResp map[string]interface{}
+							if json.Unmarshal(respBytes, &parsedResp) == nil {
+								if md, ok := parsedResp["markdown"].(string); ok && strings.TrimSpace(md) != "" {
+									candidateMD = md
+								} else if txt, ok := parsedResp["content"].(string); ok && strings.TrimSpace(txt) != "" {
+									candidateMD = txt
+								}
 							}
 						}
 						if candidateMD == "" {
@@ -439,60 +787,33 @@ func buildAdminParsersHandler(
 				if !ok {
 					return
 				}
-				engine, plainKey, err := store.GetParserEngineWithSecret(r.Context(), engineUID, cfg.AdminSecretKey)
-				if err != nil {
-					writeParserStoreError(w, err)
-					return
-				}
-				redactor := makeParserRedactor(rawStore, plainKey)
-				if engine.DeploymentMode == "builtin" {
-					updated, hErr := store.UpdateParserEngineHealth(r.Context(), engineUID, "healthy", "native-v1", "")
-					if hErr != nil {
-						writeParserStoreError(w, hErr)
-						return
-					}
-					WriteJSON(w, http.StatusOK, "内置引擎状态正常", map[string]interface{}{"engine": updated, "status": "healthy"})
-					return
-				}
-				parsedBase, allowPrivate, ssrfCode, ssrfErr := validateParserEndpointURL(r.Context(), engine.DeploymentMode, engine.BaseURL)
-				if ssrfErr != nil {
-					emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "parser_ssrf_rejected", engineUID, ssrfCode, "ssrf_probe_blocked", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
-					WriteJSON(w, http.StatusBadRequest, sanitizeProbeErrorMessage(ssrfErr, redactor, "目标地址不被允许"), map[string]string{"error_code": ssrfCode})
-					return
-				}
-				probeURL := sanitizedTargetURLString(parsedBase) + "/health"
-				reqOut, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, probeURL, nil)
-				if plainKey != "" {
-					reqOut.Header.Set("Authorization", "Bearer "+plainKey)
-				}
-				client := newSSRFGuardedProbeClient(allowPrivate)
-				client.Timeout = 10 * time.Second
-				status := "healthy"
-				ver := ""
-				errText := ""
-				resp, pErr := client.Do(reqOut)
+				out, pErr := probeSingleParserEngine(r.Context(), cfg, store, rawStore, engineUID)
 				if pErr != nil {
-					status = "unreachable"
-					errText = sanitizeProbeErrorMessage(pErr, redactor, "连接解析服务失败")
-				} else {
-					defer resp.Body.Close()
-					if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-						ver = strings.TrimSpace(resp.Header.Get("X-Parser-Version"))
-						if ver == "" {
-							ver = engine.Provider
-						}
-					} else {
-						status = "degraded"
-						errText = fmt.Sprintf("HTTP %d", resp.StatusCode)
-					}
-				}
-				updated, uErr := store.UpdateParserEngineHealth(r.Context(), engineUID, status, ver, errText)
-				if uErr != nil {
-					writeParserStoreError(w, uErr)
+					writeParserStoreError(w, pErr)
 					return
 				}
-				emitDeveloperPortalAudit(r.Context(), r, rawStore, actor, "parser_engine_probed", "parser_engine", engineUID, "success", nil, map[string]interface{}{"health_status": status}, plainKey)
-				WriteJSON(w, http.StatusOK, "解析引擎连通性探测完成", map[string]interface{}{"engine": updated, "status": status})
+				if out.SSRFErr != nil {
+					redactor := makeParserRedactor(rawStore)
+					emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "parser_ssrf_rejected", engineUID, out.SSRFCode, "ssrf_probe_blocked", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+					WriteJSON(w, http.StatusBadRequest, sanitizeProbeErrorMessage(out.SSRFErr, redactor, "目标地址不被允许"), map[string]string{"error_code": out.SSRFCode})
+					return
+				}
+				if strings.EqualFold(out.Engine.DeploymentMode, "builtin") {
+					WriteJSON(w, http.StatusOK, "内置引擎状态正常", map[string]interface{}{
+						"engine":     out.Engine,
+						"status":     out.Status,
+						"available":  out.Available,
+						"latency_ms": out.LatencyMS,
+					})
+					return
+				}
+				emitDeveloperPortalAudit(r.Context(), r, rawStore, actor, "parser_engine_probed", "parser_engine", engineUID, "success", nil, map[string]interface{}{"health_status": out.Status})
+				WriteJSON(w, http.StatusOK, "解析引擎连通性探测完成", map[string]interface{}{
+					"engine":     out.Engine,
+					"status":     out.Status,
+					"available":  out.Available,
+					"latency_ms": out.LatencyMS,
+				})
 				return
 			}
 		}

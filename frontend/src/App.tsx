@@ -44,6 +44,8 @@ const AutomationsPage = lazy(() => import('./pages/Automations/AutomationsPage')
 const SharedSpacesPage = lazy(() => import('./pages/Spaces/SharedSpacesPage'));
 const MemoryCenterPage = lazy(() => import('./pages/Profile/MemoryCenterPage'));
 const ParserEnginesPage = lazy(() => import('./pages/Admin/ParserEnginesPage'));
+const VectorEnginePage = lazy(() => import('./pages/Admin/VectorEnginePage'));
+const StorageEnginePage = lazy(() => import('./pages/Admin/StorageEnginePage'));
 const LicensePage = lazy(() => import('./pages/Admin/LicensePage'));
 const BrandingPage = lazy(() => import('./pages/Admin/BrandingPage'));
 const EmbedChatWidget = lazy(() => import('./pages/Embed/EmbedChatWidget'));
@@ -312,6 +314,8 @@ function App() {
         <Route path="spaces" element={<SharedSpacesPage />} />
         <Route path="memories" element={<MemoryCenterPage />} />
         <Route path="parsers" element={<ParserEnginesPage />} />
+        <Route path="vector-engine" element={<VectorEnginePage />} />
+        <Route path="storage-engine" element={<StorageEnginePage />} />
         <Route path="license" element={<LicensePage />} />
         <Route path="branding" element={<BrandingPage />} />
       </Route>

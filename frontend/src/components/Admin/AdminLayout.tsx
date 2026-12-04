@@ -49,6 +49,7 @@ import {
   VerifiedUser,
   Shield,
   Schedule,
+  Storage,
   Widgets,
   WorkHistory,
 } from '@mui/icons-material';
@@ -236,6 +237,8 @@ const AdminFrame: React.FC<{ children: (controls: AdminFrameControls) => ReactNo
           { label: t('nav.item.toolbox'), icon: <Extension />, path: '/admin/toolbox' },
           { label: t('nav.item.jobs'), icon: <WorkHistory />, path: '/admin/jobs' },
           { label: t('nav.item.parsers'), icon: <DocumentScanner />, path: '/admin/parsers' },
+          { label: t('nav.item.vectorEngine'), icon: <Hub />, path: '/admin/vector-engine' },
+          { label: t('nav.item.storageEngine'), icon: <Storage />, path: '/admin/storage-engine' },
         ],
       },
       {

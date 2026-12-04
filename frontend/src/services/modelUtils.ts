@@ -244,3 +244,102 @@ export function formatModelErrorMessage(reason: unknown, fallback: string): stri
   }
   return fallback;
 }
+
+export interface OllamaDiscoveredModel {
+  model_name: string;
+  display_name: string;
+  suggested_category: ModelCategory;
+  suggested_uid: string;
+  size: number;
+  family?: string;
+  parameter_size?: string;
+  quantization_level?: string;
+  modified_at?: string;
+  already_registered: boolean;
+  existing_model_uid?: string;
+}
+
+export interface OllamaDiscoverResponse {
+  base_url: string;
+  latency_ms: number;
+  models: OllamaDiscoveredModel[];
+  total: number;
+}
+
+export interface OllamaSyncModelItem {
+  model_name: string;
+  name?: string;
+  category: ModelCategory;
+  model_uid?: string;
+}
+
+export interface OllamaSyncResponse {
+  base_url: string;
+  created: ModelConfigItem[];
+  skipped: { model_name: string; model_uid: string; reason: string }[];
+  failed: { model_name: string; reason: string }[];
+  created_count: number;
+  skipped_count: number;
+  failed_count: number;
+}
+
+export function inferOllamaModelCategory(modelName: string, family = ''): ModelCategory {
+  const combined = `${modelName} ${family}`.toLowerCase();
+  if (combined.includes('rerank')) {
+    return 'rerank';
+  }
+  if (
+    combined.includes('embed') ||
+    combined.includes('bge-') ||
+    combined.includes('m3e') ||
+    combined.includes('nomic-embed') ||
+    combined.includes('mxbai-embed') ||
+    combined.includes('snowflake-arctic-embed') ||
+    combined.includes('text-embedding')
+  ) {
+    return 'embedding';
+  }
+  if (
+    combined.includes('llava') ||
+    combined.includes('minicpm-v') ||
+    combined.includes('moondream') ||
+    combined.includes('bakllava') ||
+    combined.includes('vision') ||
+    combined.includes('-vl') ||
+    combined.includes('vl:')
+  ) {
+    return 'vlm';
+  }
+  return 'llm';
+}
+
+export function formatModelSizeBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '-';
+  }
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) {
+    return `${gb.toFixed(2)} GB`;
+  }
+  const mb = bytes / (1024 * 1024);
+  return `${Math.max(1, Math.round(mb))} MB`;
+}
+
+export function validateOllamaBaseUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return '请输入 Ollama 服务地址（例如 http://127.0.0.1:11434）';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return 'Ollama 地址必须以 http:// 或 https:// 开头';
+    }
+    if (!parsed.hostname) {
+      return 'Ollama 地址缺少主机名';
+    }
+  } catch {
+    return 'Ollama 地址格式无效';
+  }
+  return null;
+}

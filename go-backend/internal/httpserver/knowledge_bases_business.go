@@ -178,13 +178,14 @@ func buildWorkspaceKnowledgeBasesHandler(
 
 
 var allowedKBParserAdapters = map[string]struct{}{
-	"native":     {},
-	"docreader":  {},
-	"mineru":     {},
-	"markitdown": {},
-	"simple":     {},
-	"vlm_ocr":    {},
-	"asr":        {},
+	"native":       {},
+	"docreader":    {},
+	"mineru":       {},
+	"markitdown":   {},
+	"paddleocr_vl": {},
+	"simple":       {},
+	"vlm_ocr":      {},
+	"asr":          {},
 }
 
 func parseProfileInt(raw interface{}) (int, bool, error) {

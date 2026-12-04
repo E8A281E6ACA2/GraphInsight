@@ -395,3 +395,104 @@ func TestStage23ParsersSSRFModesCompareFallbackAndGuards(t *testing.T) {
 	}
 	_ = json.Marshal
 }
+
+func TestPhase2ParserMatrixProbeAllMarkItDownAndPaddleOCRVL(t *testing.T) {
+	const jwtSecret = "phase2-parser-matrix-secret"
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := newParserMockStore()
+	cfg := config.Config{
+		RBACAuthzMode:              "go_db",
+		RBACEnforceBusinessAPI:     true,
+		AuthVersionEnforce:         true,
+		AdminSecretKey:             jwtSecret,
+		OpsWriteFreezeCheckEnabled: true,
+	}
+
+	mux := http.NewServeMux()
+	h := buildAdminParsersHandler(cfg, logger, store, store, store, store)
+	mux.HandleFunc("/api/v1/admin/parsers", h)
+	mux.HandleFunc("/api/v1/admin/parsers/", h)
+	guarded := OpsWriteFreezeGuard(cfg, store, logger, mux)
+	adminJWT := makeStage19TestJWT(jwtSecret, 1, "admin", 1)
+
+	// 1. Builtin MarkItDown engine creation, probe, and CSV compare
+	reqMD := httptest.NewRequest(http.MethodPost, "/api/v1/admin/parsers", strings.NewReader(`{
+		"engine_uid":"pe-markitdown","name":"MarkItDown Lite","provider":"markitdown","deployment_mode":"builtin",
+		"supported_extensions":["md","html","csv","txt"]
+	}`))
+	reqMD.Header.Set("Authorization", "Bearer "+adminJWT)
+	recMD := httptest.NewRecorder()
+	guarded.ServeHTTP(recMD, reqMD)
+	if recMD.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for markitdown builtin, got %d body=%s", recMD.Code, recMD.Body.String())
+	}
+
+	reqCmpCSV := httptest.NewRequest(http.MethodPost, "/api/v1/admin/parsers/compare", strings.NewReader(`{
+		"filename":"data.csv","sample_text":"name,score\nAlice,95","engine_uid":"pe-markitdown"
+	}`))
+	reqCmpCSV.Header.Set("Authorization", "Bearer "+adminJWT)
+	recCmpCSV := httptest.NewRecorder()
+	guarded.ServeHTTP(recCmpCSV, reqCmpCSV)
+	if recCmpCSV.Code != http.StatusOK || !strings.Contains(recCmpCSV.Body.String(), "| name | score |") {
+		t.Fatalf("expected markdown table in markitdown compare, got %d body=%s", recCmpCSV.Code, recCmpCSV.Body.String())
+	}
+
+	// 2. Local PaddleOCR-VL mock server (returns 404 on /health, 405 on HEAD /layout-parsing -> healthy, POST /layout-parsing -> markdown)
+	paddleSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Path == "/layout-parsing" && r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path == "/layout-parsing" && r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"result":{"layoutParsingResults":[{"markdown":{"text":"# PaddleOCR-VL Output"}}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer paddleSrv.Close()
+
+	reqPaddle := httptest.NewRequest(http.MethodPost, "/api/v1/admin/parsers", strings.NewReader(`{
+		"engine_uid":"pe-paddle-local","name":"PaddleOCR-VL Local","provider":"paddleocr_vl",
+		"deployment_mode":"local_self_hosted","base_url":"`+paddleSrv.URL+`","endpoint_path":"/layout-parsing"
+	}`))
+	reqPaddle.Header.Set("Authorization", "Bearer "+adminJWT)
+	recPaddle := httptest.NewRecorder()
+	guarded.ServeHTTP(recPaddle, reqPaddle)
+	if recPaddle.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for paddleocr_vl, got %d body=%s", recPaddle.Code, recPaddle.Body.String())
+	}
+
+	// 3. Batch probe-all marks builtin + paddleocr_vl available
+	reqAll := httptest.NewRequest(http.MethodPost, "/api/v1/admin/parsers/probe-all", nil)
+	reqAll.Header.Set("Authorization", "Bearer "+adminJWT)
+	recAll := httptest.NewRecorder()
+	guarded.ServeHTTP(recAll, reqAll)
+	if recAll.Code != http.StatusOK || !strings.Contains(recAll.Body.String(), `"available":3`) {
+		t.Fatalf("expected probe-all 3 available, got %d body=%s", recAll.Code, recAll.Body.String())
+	}
+
+	// 4. Compare using PaddleOCR-VL payload format
+	reqCmpPaddle := httptest.NewRequest(http.MethodPost, "/api/v1/admin/parsers/compare", strings.NewReader(`{
+		"filename":"doc.pdf","sample_text":"hello","engine_uid":"pe-paddle-local"
+	}`))
+	reqCmpPaddle.Header.Set("Authorization", "Bearer "+adminJWT)
+	recCmpPaddle := httptest.NewRecorder()
+	guarded.ServeHTTP(recCmpPaddle, reqCmpPaddle)
+	if recCmpPaddle.Code != http.StatusOK || !strings.Contains(recCmpPaddle.Body.String(), "PaddleOCR-VL Output") {
+		t.Fatalf("expected PaddleOCR-VL Output in compare, got %d body=%s", recCmpPaddle.Code, recCmpPaddle.Body.String())
+	}
+
+	// 5. Deploy guide includes paddleocr_vl and markitdown
+	reqGuide := httptest.NewRequest(http.MethodGet, "/api/v1/admin/parsers/deploy-guide", nil)
+	reqGuide.Header.Set("Authorization", "Bearer "+adminJWT)
+	recGuide := httptest.NewRecorder()
+	guarded.ServeHTTP(recGuide, reqGuide)
+	if recGuide.Code != http.StatusOK || !strings.Contains(recGuide.Body.String(), "paddleocr_vl") || !strings.Contains(recGuide.Body.String(), "markitdown") {
+		t.Fatalf("expected paddleocr_vl and markitdown in deploy-guide, got %d body=%s", recGuide.Code, recGuide.Body.String())
+	}
+}

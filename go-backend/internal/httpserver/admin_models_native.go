@@ -76,6 +76,50 @@ type modelDraftProbeRequest struct {
 	ClearAPIKey bool   `json:"clear_api_key"`
 }
 
+type ollamaDiscoverRequest struct {
+	BaseURL string `json:"base_url"`
+}
+
+type ollamaSyncModelInput struct {
+	ModelName string `json:"model_name"`
+	Name      string `json:"name,omitempty"`
+	Category  string `json:"category,omitempty"`
+	ModelUID  string `json:"model_uid,omitempty"`
+}
+
+type ollamaSyncRequest struct {
+	BaseURL string                 `json:"base_url"`
+	Models  []ollamaSyncModelInput `json:"models,omitempty"`
+}
+
+type ollamaTagDetails struct {
+	Family            string `json:"family"`
+	ParameterSize     string `json:"parameter_size"`
+	QuantizationLevel string `json:"quantization_level"`
+}
+
+type ollamaTagEntry struct {
+	Name       string           `json:"name"`
+	Model      string           `json:"model"`
+	Size       int64            `json:"size"`
+	ModifiedAt string           `json:"modified_at"`
+	Details    ollamaTagDetails `json:"details"`
+}
+
+type ollamaDiscoveredModelDTO struct {
+	ModelName         string `json:"model_name"`
+	DisplayName       string `json:"display_name"`
+	SuggestedCategory string `json:"suggested_category"`
+	SuggestedUID      string `json:"suggested_uid"`
+	Size              int64  `json:"size"`
+	Family            string `json:"family,omitempty"`
+	ParameterSize     string `json:"parameter_size,omitempty"`
+	QuantizationLevel string `json:"quantization_level,omitempty"`
+	ModifiedAt        string `json:"modified_at,omitempty"`
+	AlreadyRegistered bool   `json:"already_registered"`
+	ExistingModelUID  string `json:"existing_model_uid,omitempty"`
+}
+
 type modelAuthContext struct {
 	Claims      adminJWTClaims
 	Check       adminstore.AuthVersionCheck
@@ -716,6 +760,105 @@ func catalogContainsModelID(body []byte, modelName string) bool {
 	return false
 }
 
+func allowPrivateHostForProvider(cfg config.Config, provider string) bool {
+	return cfg.ModelProbeAllowPrivateHosts || strings.EqualFold(strings.TrimSpace(provider), "ollama")
+}
+
+func inferOllamaModelCategory(modelName string, family string) string {
+	combined := strings.ToLower(strings.TrimSpace(modelName + " " + family))
+	switch {
+	case strings.Contains(combined, "rerank"):
+		return "rerank"
+	case strings.Contains(combined, "embed"),
+		strings.Contains(combined, "bge-"),
+		strings.Contains(combined, "m3e"),
+		strings.Contains(combined, "nomic-embed"),
+		strings.Contains(combined, "mxbai-embed"),
+		strings.Contains(combined, "snowflake-arctic-embed"),
+		strings.Contains(combined, "text-embedding"):
+		return "embedding"
+	case strings.Contains(combined, "llava"),
+		strings.Contains(combined, "minicpm-v"),
+		strings.Contains(combined, "moondream"),
+		strings.Contains(combined, "bakllava"),
+		strings.Contains(combined, "vision"),
+		strings.Contains(combined, "-vl"),
+		strings.Contains(combined, "vl:"):
+		return "vlm"
+	default:
+		return "llm"
+	}
+}
+
+func buildOllamaModelUID(modelName string) string {
+	lower := strings.ToLower(strings.TrimSpace(modelName))
+	var b strings.Builder
+	b.WriteString("ollama-")
+	lastHyphen := true
+	for _, r := range lower {
+		isValid := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
+		if !isValid {
+			if !lastHyphen {
+				b.WriteByte('-')
+				lastHyphen = true
+			}
+			continue
+		}
+		if r == '.' && strings.HasSuffix(b.String(), ".") {
+			continue
+		}
+		b.WriteRune(r)
+		lastHyphen = r == '-'
+	}
+	uid := strings.TrimRight(b.String(), ".-_")
+	if len(uid) > 63 {
+		uid = strings.TrimRight(uid[:63], ".-_")
+	}
+	if len(uid) < 2 {
+		return generateOllamaFallbackUID()
+	}
+	return uid
+}
+
+func generateOllamaFallbackUID() string {
+	return fmt.Sprintf("ollama-%d", time.Now().UnixNano()%1_000_000_000)
+}
+
+func fetchOllamaTags(
+	ctx context.Context,
+	client *http.Client,
+	parsedBase *url.URL,
+	redactor *adminstore.AuditRedactor,
+) ([]ollamaTagEntry, int, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, modelProbeTimeout)
+	defer cancel()
+
+	targetURL := sanitizedTargetURLString(parsedBase) + "/api/tags"
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, 0, errors.New("invalid Ollama request target")
+	}
+	req.Header.Set("Accept", "application/json")
+	started := time.Now()
+	resp, err := client.Do(req)
+	latencyMS := int(time.Since(started).Milliseconds())
+	if err != nil {
+		return nil, latencyMS, fmt.Errorf("无法连接 Ollama 服务: %s", sanitizeProbeErrorMessage(err, redactor, "connection failed"))
+	}
+	defer resp.Body.Close()
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2*modelProbeBodyLimit))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, latencyMS, fmt.Errorf("Ollama /api/tags 返回 HTTP %d", resp.StatusCode)
+	}
+	var payload struct {
+		Models []ollamaTagEntry `json:"models"`
+	}
+	if err := json.Unmarshal(bodyBytes, &payload); err != nil {
+		return nil, latencyMS, errors.New("Ollama /api/tags 返回格式无效")
+	}
+	return payload.Models, latencyMS, nil
+}
+
 // executeModelProbePhase2 runs strictly with ZERO open DB connections/transactions.
 func executeModelProbePhase2(
 	ctx context.Context,
@@ -921,7 +1064,8 @@ func buildAdminModelsHandler(
 			} else {
 				redactor = (&adminstore.AuditRedactor{}).CloneWithSecrets(plainKey)
 			}
-			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), req.BaseURL, cfg.ModelProbeAllowPrivateHosts)
+			allowPrivate := allowPrivateHostForProvider(cfg, provider)
+			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), req.BaseURL, allowPrivate)
 			if ssrfErr != nil {
 				writeModelErrorJSON(w, http.StatusBadRequest, redactor.RedactText(ssrfErr.Error(), false), ssrfErrCode, false)
 				return
@@ -934,7 +1078,7 @@ func buildAdminModelsHandler(
 				ModelName:   modelName,
 				PlainAPIKey: plainKey,
 			}
-			probeClient := newSSRFGuardedProbeClient(cfg.ModelProbeAllowPrivateHosts)
+			probeClient := newSSRFGuardedProbeClient(allowPrivate)
 			outcome := executeModelProbePhase2(r.Context(), probeClient, parsedBase, probeTarget, redactor)
 			WriteJSON(w, http.StatusOK, "连通性探测完成", ModelProbeResultDTO{
 				ModelUID:        probeTarget.ModelUID,
@@ -945,6 +1089,253 @@ func buildAdminModelsHandler(
 				Message:         redactor.RedactText(outcome.Message, false),
 				TestedAt:        outcome.TestedAt,
 				AvailableModels: outcome.AvailableModels,
+			})
+			return
+		}
+
+		// POST /api/v1/admin/models/ollama/discover (Discover local/cluster Ollama models via /api/tags)
+		if reqPath == modelsRoutePrefix+"ollama/discover" {
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+				return
+			}
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "ollama_discover_rejected", "ollama/discover")
+			if !ok {
+				return
+			}
+			var req ollamaDiscoverRequest
+			if r.Body != nil {
+				_ = decodeModelJSONBody(r, &req)
+			}
+			rawBase := strings.TrimSpace(req.BaseURL)
+			if rawBase == "" {
+				rawBase = "http://127.0.0.1:11434"
+			}
+			redactor := (&adminstore.AuditRedactor{})
+			if rp, ok := modelStore.(modelRequestRedactorProvider); ok && rp != nil {
+				redactor = rp.NewRequestRedactor()
+			}
+			parsedBase, ssrfCode, ssrfErr := validateModelProbeURL(r.Context(), rawBase, true)
+			if ssrfErr != nil {
+				emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "ollama_ssrf_rejected", "ollama/discover", ssrfCode, "ssrf_blocked", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+				writeModelErrorJSON(w, http.StatusBadRequest, redactor.RedactText(ssrfErr.Error(), false), ssrfCode, false)
+				return
+			}
+			cleanBase := sanitizedTargetURLString(parsedBase)
+			probeClient := newSSRFGuardedProbeClient(true)
+			tags, latencyMS, tagErr := fetchOllamaTags(r.Context(), probeClient, parsedBase, redactor)
+			if tagErr != nil {
+				WriteJSON(w, http.StatusBadGateway, redactor.RedactText(tagErr.Error(), false), map[string]interface{}{
+					"error_code": "OLLAMA_UNREACHABLE",
+					"base_url":   cleanBase,
+					"latency_ms": latencyMS,
+				})
+				return
+			}
+			existingItems, listErr := modelStore.ListModelConfigs(r.Context(), "")
+			if listErr != nil {
+				existingItems = nil
+			}
+			existingByKey := make(map[string]string, len(existingItems))
+			for _, item := range existingItems {
+				if strings.EqualFold(item.Provider, "ollama") {
+					key := strings.TrimRight(strings.TrimSpace(item.BaseURL), "/") + "|" + strings.ToLower(strings.TrimSpace(item.ModelName))
+					existingByKey[key] = item.ModelUID
+				}
+			}
+			discovered := make([]ollamaDiscoveredModelDTO, 0, len(tags))
+			for _, tag := range tags {
+				mName := strings.TrimSpace(tag.Name)
+				if mName == "" {
+					mName = strings.TrimSpace(tag.Model)
+				}
+				if mName == "" {
+					continue
+				}
+				lookupKey := cleanBase + "|" + strings.ToLower(mName)
+				existingUID, exists := existingByKey[lookupKey]
+				discovered = append(discovered, ollamaDiscoveredModelDTO{
+					ModelName:         mName,
+					DisplayName:       "Ollama " + mName,
+					SuggestedCategory: inferOllamaModelCategory(mName, tag.Details.Family),
+					SuggestedUID:      buildOllamaModelUID(mName),
+					Size:              tag.Size,
+					Family:            strings.TrimSpace(tag.Details.Family),
+					ParameterSize:     strings.TrimSpace(tag.Details.ParameterSize),
+					QuantizationLevel: strings.TrimSpace(tag.Details.QuantizationLevel),
+					ModifiedAt:        strings.TrimSpace(tag.ModifiedAt),
+					AlreadyRegistered: exists,
+					ExistingModelUID:  existingUID,
+				})
+			}
+			WriteJSON(w, http.StatusOK, "Ollama 模型列表拉取成功", map[string]interface{}{
+				"base_url":   cleanBase,
+				"latency_ms": latencyMS,
+				"models":     discovered,
+				"total":      len(discovered),
+			})
+			return
+		}
+
+		// POST /api/v1/admin/models/ollama/sync (One-click sync Ollama models into Model Registry)
+		if reqPath == modelsRoutePrefix+"ollama/sync" {
+			if r.Method != http.MethodPost {
+				WriteJSON(w, http.StatusMethodNotAllowed, "Method not allowed", nil)
+				return
+			}
+			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "ollama_sync_rejected", "ollama/sync")
+			if !ok {
+				return
+			}
+			if !checkModelWriteFreezeHTTP(w, r, cfg, logger, authzStore, modelStore, rawStore, actor, "ollama/sync") {
+				return
+			}
+			var req ollamaSyncRequest
+			if err := decodeModelJSONBody(r, &req); err != nil {
+				writeModelErrorJSON(w, http.StatusBadRequest, "请求参数不合法", "INVALID_BODY", false)
+				return
+			}
+			rawBase := strings.TrimSpace(req.BaseURL)
+			if rawBase == "" {
+				rawBase = "http://127.0.0.1:11434"
+			}
+			redactor := (&adminstore.AuditRedactor{})
+			if rp, ok := modelStore.(modelRequestRedactorProvider); ok && rp != nil {
+				redactor = rp.NewRequestRedactor()
+			}
+			parsedBase, ssrfCode, ssrfErr := validateModelProbeURL(r.Context(), rawBase, true)
+			if ssrfErr != nil {
+				emitModelRejectionAudit(r, w, cfg, logger, rawStore, authzStore, modelStore, "ollama_ssrf_rejected", "ollama/sync", ssrfCode, "ssrf_blocked", actor.AuditMeta.ActorID, actor.Claims.Subject, actor.AuditMeta.AuthVersion)
+				writeModelErrorJSON(w, http.StatusBadRequest, redactor.RedactText(ssrfErr.Error(), false), ssrfCode, false)
+				return
+			}
+			cleanBase := sanitizedTargetURLString(parsedBase)
+
+			targets := req.Models
+			if len(targets) == 0 {
+				probeClient := newSSRFGuardedProbeClient(true)
+				tags, _, tagErr := fetchOllamaTags(r.Context(), probeClient, parsedBase, redactor)
+				if tagErr != nil {
+					WriteJSON(w, http.StatusBadGateway, redactor.RedactText(tagErr.Error(), false), map[string]interface{}{
+						"error_code": "OLLAMA_UNREACHABLE",
+						"base_url":   cleanBase,
+					})
+					return
+				}
+				for _, tag := range tags {
+					mName := strings.TrimSpace(tag.Name)
+					if mName == "" {
+						mName = strings.TrimSpace(tag.Model)
+					}
+					if mName == "" {
+						continue
+					}
+					targets = append(targets, ollamaSyncModelInput{
+						ModelName: mName,
+						Name:      "Ollama " + mName,
+						Category:  inferOllamaModelCategory(mName, tag.Details.Family),
+						ModelUID:  buildOllamaModelUID(mName),
+					})
+				}
+			}
+
+			existingItems, listErr := modelStore.ListModelConfigs(r.Context(), "")
+			if listErr != nil {
+				writeModelErrorJSON(w, http.StatusServiceUnavailable, "模型数据服务不可用", "ADMIN_STORE_UNAVAILABLE", false)
+				return
+			}
+			existingByKey := make(map[string]string, len(existingItems))
+			usedUIDs := make(map[string]struct{}, len(existingItems))
+			for _, item := range existingItems {
+				usedUIDs[strings.ToLower(item.ModelUID)] = struct{}{}
+				if strings.EqualFold(item.Provider, "ollama") {
+					key := strings.TrimRight(strings.TrimSpace(item.BaseURL), "/") + "|" + strings.ToLower(strings.TrimSpace(item.ModelName))
+					existingByKey[key] = item.ModelUID
+				}
+			}
+
+			created := make([]adminstore.ModelConfigItem, 0, len(targets))
+			skipped := make([]map[string]string, 0)
+			failed := make([]map[string]string, 0)
+			enabledTrue := true
+
+			for _, item := range targets {
+				mName := strings.TrimSpace(item.ModelName)
+				if mName == "" {
+					continue
+				}
+				lookupKey := cleanBase + "|" + strings.ToLower(mName)
+				if existingUID, exists := existingByKey[lookupKey]; exists {
+					skipped = append(skipped, map[string]string{
+						"model_name": mName,
+						"model_uid":  existingUID,
+						"reason":     "already_registered",
+					})
+					continue
+				}
+				cat := strings.ToLower(strings.TrimSpace(item.Category))
+				if cat == "" {
+					cat = inferOllamaModelCategory(mName, "")
+				}
+				if _, err := adminstore.NormalizeModelCategory(cat); err != nil {
+					failed = append(failed, map[string]string{
+						"model_name": mName,
+						"reason":     err.Error(),
+					})
+					continue
+				}
+				displayName := strings.TrimSpace(item.Name)
+				if displayName == "" {
+					displayName = "Ollama " + mName
+				}
+				baseUID := strings.TrimSpace(item.ModelUID)
+				if baseUID == "" {
+					baseUID = buildOllamaModelUID(mName)
+				}
+				candidateUID := strings.ToLower(baseUID)
+				if _, taken := usedUIDs[candidateUID]; taken {
+					for suffix := 2; suffix <= 99; suffix++ {
+						tryUID := fmt.Sprintf("%s-%d", candidateUID, suffix)
+						if len(tryUID) > 63 {
+							tryUID = fmt.Sprintf("%s-%d", strings.TrimRight(candidateUID[:59], ".-_"), suffix)
+						}
+						if _, busy := usedUIDs[tryUID]; !busy {
+							candidateUID = tryUID
+							break
+						}
+					}
+				}
+				rec, cErr := modelStore.CreateModelConfigWithAudit(r.Context(), adminstore.ModelConfigCreateRequest{
+					ModelUID:    candidateUID,
+					Name:        displayName,
+					Category:    cat,
+					Provider:    "ollama",
+					BaseURL:     cleanBase,
+					ModelName:   mName,
+					IsDefault:   false,
+					IsEnabled:   &enabledTrue,
+					ExtraConfig: map[string]interface{}{"source": "ollama_sync"},
+				}, actor.AuditMeta)
+				if cErr != nil {
+					failed = append(failed, map[string]string{
+						"model_name": mName,
+						"reason":     cErr.Error(),
+					})
+					continue
+				}
+				usedUIDs[strings.ToLower(rec.ModelUID)] = struct{}{}
+				existingByKey[lookupKey] = rec.ModelUID
+				created = append(created, rec)
+			}
+
+			WriteJSON(w, http.StatusOK, "Ollama 模型同步完成", map[string]interface{}{
+				"base_url":      cleanBase,
+				"created":       created,
+				"skipped":       skipped,
+				"failed":        failed,
+				"created_count": len(created),
+				"skipped_count": len(skipped),
+				"failed_count":  len(failed),
 			})
 			return
 		}
@@ -987,7 +1378,8 @@ func buildAdminModelsHandler(
 			} else {
 				redactor = (&adminstore.AuditRedactor{}).CloneWithSecrets(target.PlainAPIKey)
 			}
-			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), target.BaseURL, cfg.ModelProbeAllowPrivateHosts)
+			allowPrivate := allowPrivateHostForProvider(cfg, target.Provider)
+			parsedBase, ssrfErrCode, ssrfErr := validateModelProbeURL(r.Context(), target.BaseURL, allowPrivate)
 			if ssrfErr != nil {
 				if ssrfErrCode == "" {
 					ssrfErrCode = "INVALID_MODEL_BASE_URL"
@@ -998,7 +1390,7 @@ func buildAdminModelsHandler(
 			}
 
 			// Phase 2: Bounded Outbound HTTP Probe (ZERO Open DB Transactions / ZERO Row Locks)
-			probeClient := newSSRFGuardedProbeClient(cfg.ModelProbeAllowPrivateHosts)
+			probeClient := newSSRFGuardedProbeClient(allowPrivate)
 			outcome := executeModelProbePhase2(r.Context(), probeClient, parsedBase, target, redactor)
 
 			// Phase 3: Re-Check Write Freeze + Short Write TX (admin_users -> admin_model_configs FOR UPDATE -> admin_logs -> same_tx ledger)
