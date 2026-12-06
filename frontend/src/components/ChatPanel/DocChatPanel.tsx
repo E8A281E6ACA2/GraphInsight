@@ -10,18 +10,22 @@ import {
   IconButton,
   MenuItem,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
   AutoGraph as AutoGraphIcon,
   AttachFile as AttachFileIcon,
+  DeleteOutline as DeleteOutlineIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
+  Forum as ForumIcon,
   Send as SendIcon,
   TipsAndUpdates as TipsIcon,
   Tune as TuneIcon,
   MenuBook as MenuBookIcon,
 } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { triggerGraphBuild } from '../../services/graphBuild';
 import { reportClientLog } from '../../services/clientLog';
 import { useGraphStore } from '../../store/graphStore';
@@ -110,7 +114,14 @@ const QUERY_STOPWORDS = new Set([
   '知识库',
 ]);
 
+const INITIAL_WELCOME_MESSAGE: ChatMessage = {
+  id: 'welcome',
+  role: 'assistant',
+  content: '已连接文档知识库。你可以直接提问，我会给出答案并定位引用证据。',
+};
+
 export function DocChatPanel() {
+  const navigate = useNavigate();
   const setSelectedCitation = useGraphStore((state) => state.setSelectedCitation);
   const setWorkspaceTab = useGraphStore((state) => state.setWorkspaceTab);
   const setGraphData = useGraphStore((state) => state.setGraphData);
@@ -121,13 +132,7 @@ export function DocChatPanel() {
   const setRecentUploadedDocIds = useGraphStore((state) => state.setRecentUploadedDocIds);
   const requestDocumentRefresh = useGraphStore((state) => state.requestDocumentRefresh);
   const activeKbId = useGraphStore((state) => state.activeKbId);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: '已连接文档知识库。你可以直接提问，我会给出答案并定位引用证据。',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_WELCOME_MESSAGE]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [typingLabel, setTypingLabel] = useState('正在整理答案...');
@@ -211,6 +216,15 @@ export function DocChatPanel() {
       setWorkspaceTab('graph');
     }
   }, [setSelectedCitation, setWorkspaceTab]);
+
+  const handleClearConversation = useCallback(() => {
+    if (isTyping) return;
+    setMessages([INITIAL_WELCOME_MESSAGE]);
+    lastSyncRef.current = null;
+    setSelectedCitation(null);
+    setUploadError(null);
+    setBuildError(null);
+  }, [isTyping, setSelectedCitation]);
 
   const handleSend = async () => {
     const value = input.trim();
@@ -597,6 +611,9 @@ export function DocChatPanel() {
             <Typography variant="h6" fontWeight={700} sx={{ letterSpacing: 0.3 }}>
               文档问答
             </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              图谱联动临时问答 · 持久会话请至 AI 对话台
+            </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <Chip
@@ -612,6 +629,32 @@ export function DocChatPanel() {
               variant={graphSyncMode === 'precise' ? 'filled' : 'outlined'}
               onClick={() => setGraphSyncMode((prev) => (prev === 'precise' ? 'full' : 'precise'))}
             />
+            <Tooltip title="打开多会话 AI 对话台">
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<ForumIcon fontSize="small" />}
+                onClick={() => navigate('/chat')}
+                sx={{ flexShrink: 0 }}
+              >
+                多会话
+              </Button>
+            </Tooltip>
+            <Tooltip title="清空当前临时对话记录">
+              <span>
+                <Button
+                  size="small"
+                  variant="text"
+                  color="error"
+                  startIcon={<DeleteOutlineIcon fontSize="small" />}
+                  disabled={isTyping || messages.length <= 1}
+                  onClick={handleClearConversation}
+                  sx={{ flexShrink: 0 }}
+                >
+                  清空对话
+                </Button>
+              </span>
+            </Tooltip>
             <Button
               size="small"
               variant="text"

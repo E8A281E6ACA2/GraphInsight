@@ -17,6 +17,7 @@ import {
   InputAdornment,
   InputLabel,
   List,
+  ListItem,
   ListItemButton,
   ListItemText,
   MenuItem,
@@ -129,6 +130,7 @@ const ChatWorkbenchPage: React.FC = () => {
 
   const [renameTarget, setRenameTarget] = useState<ChatSessionItem | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [deletingSessionUid, setDeletingSessionUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const streamerRef = useRef<ChatGenerationStreamer | null>(null);
@@ -157,20 +159,17 @@ const ChatWorkbenchPage: React.FC = () => {
       setModels(modelList);
 
       const defaultModel = modelList.find((m) => m.is_default) || modelList[0];
-      if (defaultModel && !selectedModelUid) {
-        setSelectedModelUid(defaultModel.model_uid);
+      if (defaultModel) {
+        setSelectedModelUid((prev) => prev || defaultModel.model_uid);
       }
-      if (!selectedKbId) {
-        const nextKb = activeKbId || kbList[0]?.kb_id || '';
-        if (nextKb) setSelectedKbId(nextKb);
-      }
-      if (!selectedSessionUid && sessList.length > 0) {
-        setSelectedSessionUid(sessList[0].session_uid);
+      setSelectedKbId((prev) => prev || activeKbId || kbList[0]?.kb_id || '');
+      if (sessList.length > 0) {
+        setSelectedSessionUid((prev) => prev ?? sessList[0].session_uid);
       }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : t('chat.loadFailed'));
     }
-  }, [activeKbId, selectedKbId, selectedModelUid, selectedSessionUid, t]);
+  }, [activeKbId, t]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -307,17 +306,26 @@ const ChatWorkbenchPage: React.FC = () => {
   };
 
   const handleDeleteSession = async (sess: ChatSessionItem) => {
+    if (deletingSessionUid === sess.session_uid) return;
+    setErrorMsg('');
+    setDeletingSessionUid(sess.session_uid);
     try {
       await deleteChatSession(sess.session_uid);
-      setSessions((prev) => {
-        const next = prev.filter((item) => item.session_uid !== sess.session_uid);
-        if (selectedSessionUid === sess.session_uid) {
-          setSelectedSessionUid(next[0]?.session_uid || null);
+      const nextSessions = sessions.filter((item) => item.session_uid !== sess.session_uid);
+      setSessions(nextSessions);
+      if (selectedSessionUid === sess.session_uid) {
+        const nextUid = nextSessions[0]?.session_uid || null;
+        setSelectedSessionUid(nextUid);
+        if (!nextUid) {
+          setMessages([]);
+          setDrawerCitations([]);
+          setDrawerEntities([]);
         }
-        return next;
-      });
+      }
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : t('chat.deleteSessionFailed'));
+    } finally {
+      setDeletingSessionUid((cur) => (cur === sess.session_uid ? null : cur));
     }
   };
 
@@ -612,37 +620,69 @@ const ChatWorkbenchPage: React.FC = () => {
             ) : (
               filteredSessions.map((sess) => {
                 const selected = sess.session_uid === selectedSessionUid;
+                const deleting = deletingSessionUid === sess.session_uid;
                 return (
-                  <ListItemButton
+                  <ListItem
                     key={sess.session_uid}
-                    selected={selected}
-                    onClick={() => setSelectedSessionUid(sess.session_uid)}
-                    sx={{ borderRadius: 1.5, mb: 0.5, alignItems: 'flex-start' }}
+                    disablePadding
+                    sx={{ mb: 0.5 }}
+                    secondaryAction={
+                      <Stack direction="row" spacing={0.25} alignItems="center">
+                        <Tooltip title={sess.pinned ? t('chat.unpinSession') : t('chat.pinSession')}>
+                          <IconButton
+                            size="small"
+                            aria-label={sess.pinned ? t('chat.unpinSession') : t('chat.pinSession')}
+                            onClick={() => void handleTogglePin(sess)}
+                          >
+                            {sess.pinned ? (
+                              <PinIcon fontSize="inherit" color="primary" />
+                            ) : (
+                              <PinOutlinedIcon fontSize="inherit" />
+                            )}
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title={t('chat.renameSession')}>
+                          <IconButton
+                            size="small"
+                            aria-label={t('chat.renameSession')}
+                            onClick={() => {
+                              setRenameTarget(sess);
+                              setRenameDraft(sess.title);
+                            }}
+                          >
+                            <EditIcon fontSize="inherit" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title={t('chat.deleteSession')}>
+                          <span>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              aria-label={t('chat.deleteSession')}
+                              disabled={deleting || (selected && streaming)}
+                              onClick={() => void handleDeleteSession(sess)}
+                            >
+                              <DeleteIcon fontSize="inherit" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </Stack>
+                    }
                   >
-                    <ListItemText
-                      primary={sess.title}
-                      secondary={`${sess.message_count} ${t('chat.turnsLabel')}${sess.kb_id ? ` · ${sess.kb_id}` : ''}`}
-                      primaryTypographyProps={{ variant: 'body2', fontWeight: selected ? 700 : 500, noWrap: true }}
-                      secondaryTypographyProps={{ variant: 'caption', noWrap: true }}
-                    />
-                    <Stack direction="row" spacing={0.25} onClick={(e) => e.stopPropagation()}>
-                      <IconButton size="small" onClick={() => void handleTogglePin(sess)}>
-                        {sess.pinned ? <PinIcon fontSize="inherit" color="primary" /> : <PinOutlinedIcon fontSize="inherit" />}
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        onClick={() => {
-                          setRenameTarget(sess);
-                          setRenameDraft(sess.title);
-                        }}
-                      >
-                        <EditIcon fontSize="inherit" />
-                      </IconButton>
-                      <IconButton size="small" color="error" onClick={() => void handleDeleteSession(sess)}>
-                        <DeleteIcon fontSize="inherit" />
-                      </IconButton>
-                    </Stack>
-                  </ListItemButton>
+                    <ListItemButton
+                      selected={selected}
+                      onClick={() => setSelectedSessionUid(sess.session_uid)}
+                      sx={{ borderRadius: 1.5, pr: 12, alignItems: 'flex-start' }}
+                    >
+                      <ListItemText
+                        sx={{ minWidth: 0 }}
+                        primary={sess.title}
+                        secondary={`${sess.message_count} ${t('chat.turnsLabel')}${sess.kb_id ? ` · ${sess.kb_id}` : ''}`}
+                        primaryTypographyProps={{ variant: 'body2', fontWeight: selected ? 700 : 500, noWrap: true }}
+                        secondaryTypographyProps={{ variant: 'caption', noWrap: true }}
+                      />
+                    </ListItemButton>
+                  </ListItem>
                 );
               })
             )}
@@ -744,6 +784,21 @@ const ChatWorkbenchPage: React.FC = () => {
                   />
                 ))}
               </Stack>
+            )}
+
+            <Box sx={{ flexGrow: 1 }} />
+
+            {activeSession && (
+              <Button
+                size="small"
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteIcon />}
+                disabled={streaming || deletingSessionUid === activeSession.session_uid}
+                onClick={() => void handleDeleteSession(activeSession)}
+              >
+                {t('chat.deleteCurrentSession')}
+              </Button>
             )}
           </Paper>
 
