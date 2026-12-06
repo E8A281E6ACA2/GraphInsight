@@ -837,11 +837,31 @@ func registerMediaRoute(mux *http.ServeMux, logger *slog.Logger, cfg config.Conf
 			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 			return
 		}
+		// Prefer cached 160x160 thumbnail when client explicitly passes w<=240&h<=240 and not already under thumbs/
+		if wq := strings.TrimSpace(r.URL.Query().Get("w")); wq == "160" && !strings.HasPrefix(rel, "thumbs/") {
+			base := filepath.Base(target)
+			ext := filepath.Ext(base)
+			stem := strings.TrimSuffix(base, ext)
+			subDir := filepath.Dir(rel)
+			if strings.HasPrefix(subDir, "assets/") {
+				subDir = "thumbs/" + strings.TrimPrefix(subDir, "assets/")
+			} else if subDir == "assets" || subDir == "." {
+				subDir = "thumbs"
+			}
+			for _, candidateExt := range []string{".webp", ext, ".jpg"} {
+				cand := filepath.Join(cfg.MediaStoragePath, subDir, stem+"_160"+candidateExt)
+				if cInfo, cErr := os.Stat(cand); cErr == nil && !cInfo.IsDir() {
+					target = cand
+					break
+				}
+			}
+		}
 		info, err := os.Stat(target)
 		if err != nil || info.IsDir() {
 			WriteJSON(w, http.StatusNotFound, "资源不存在", map[string]string{"error_code": "NOT_FOUND"})
 			return
 		}
+		w.Header().Set("Cache-Control", "public, max-age=86400")
 		if contentType := mime.TypeByExtension(filepath.Ext(target)); contentType != "" {
 			w.Header().Set("Content-Type", contentType)
 		}

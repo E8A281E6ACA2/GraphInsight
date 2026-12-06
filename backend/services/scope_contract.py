@@ -314,3 +314,49 @@ def require_kb_scope(kb_ids: Optional[Sequence[str]]) -> List[str]:
     if not normalized:
         raise scope_error_required()
     return normalized
+
+
+def resolve_federated_kb_scope(
+    bridge_kb_row: Mapping[str, Any],
+    authorized_kb_ids: Iterable[str],
+) -> List[str]:
+    """仅当 kb_kind='federation_bridge' 且调用方对 bridge_kb 与全部 source_kb_ids 均有权时返回联邦读取范围。"""
+    kb_id = normalize_scope_id("kb_id", str(bridge_kb_row.get("kb_id") or bridge_kb_row.get("id") or ""))
+    if not kb_id:
+        raise scope_error_required()
+
+    kb_kind = str(bridge_kb_row.get("kb_kind") or "standard").strip().lower()
+    raw_sources = bridge_kb_row.get("source_kb_ids") or []
+    if isinstance(raw_sources, str):
+        import json as _json
+        try:
+            raw_sources = _json.loads(raw_sources) if raw_sources.strip() else []
+        except Exception:
+            raw_sources = []
+    sources: List[str] = []
+    for s in raw_sources:
+        ns = normalize_scope_id("kb_id", str(s))
+        if ns and ns != kb_id and ns not in sources:
+            sources.append(ns)
+
+    authorized = {normalize_scope_id("kb_id", str(x)) for x in authorized_kb_ids if str(x or "").strip()}
+    if kb_id not in authorized:
+        raise KnowledgeScopeError(
+            error_code=CODE_KB_ACCESS_DENIED,
+            message=f"无权访问知识库 {kb_id}",
+            details={"requested": [kb_id]},
+        )
+
+    if kb_kind != "federation_bridge":
+        if sources:
+            raise scope_error_cross_scope("source_kb_ids")
+        return [kb_id]
+
+    missing = [s for s in sources if s not in authorized]
+    if missing:
+        raise KnowledgeScopeError(
+            error_code=CODE_KB_ACCESS_DENIED,
+            message=f"联邦桥接库 {kb_id} 缺少源库读取授权: {missing}",
+            details={"missing_source_kbs": missing},
+        )
+    return [kb_id, *sources]

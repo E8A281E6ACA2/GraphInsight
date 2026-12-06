@@ -54,35 +54,54 @@ GENERIC_INDUSTRIAL_SCHEMA = {
 class TestBatch1WP1WP2(unittest.TestCase):
     def test_01_migrations_dry_run_migrate_rollback_sqlite(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / "isolated.env"
+            env_file.write_text("", encoding="utf-8")
+            prev_env = os.environ.get("GRAPHINSIGHT_BACKEND_ENV_FILE")
+            prev_db_url = os.environ.get("ADMIN_DATABASE_URL")
             db_path = Path(tmpdir) / "wp1_wp2.db"
-            engine = create_engine(f"sqlite:///{db_path}")
-            with engine.begin() as conn:
-                conn.exec_driver_sql("CREATE TABLE knowledge_bases (kb_id VARCHAR(100) PRIMARY KEY, name TEXT)")
-                conn.exec_driver_sql("CREATE TABLE knowledge_base_documents (id VARCHAR(64) PRIMARY KEY, kb_id VARCHAR(100))")
-                conn.exec_driver_sql("CREATE TABLE chunk_revisions (id VARCHAR(64) PRIMARY KEY, kb_id VARCHAR(100), doc_id VARCHAR(64))")
+            sqlite_url = f"sqlite:///{db_path}"
+            os.environ["GRAPHINSIGHT_BACKEND_ENV_FILE"] = str(env_file)
+            os.environ["ADMIN_DATABASE_URL"] = sqlite_url
+            try:
+                engine = create_engine(sqlite_url)
+                if engine.dialect.name != "sqlite":
+                    raise RuntimeError("migration unit test must run on sqlite")
+                with engine.begin() as conn:
+                    conn.exec_driver_sql("CREATE TABLE knowledge_bases (kb_id VARCHAR(100) PRIMARY KEY, name TEXT)")
+                    conn.exec_driver_sql("CREATE TABLE knowledge_base_documents (id VARCHAR(64) PRIMARY KEY, kb_id VARCHAR(100))")
+                    conn.exec_driver_sql("CREATE TABLE chunk_revisions (id VARCHAR(64) PRIMARY KEY, kb_id VARCHAR(100), doc_id VARCHAR(64))")
 
-            # dry-run leaves schema untouched
-            mig_wp1.migrate(engine, dry_run=True)
-            mig_wp2.migrate(engine, dry_run=True)
-            self.assertNotIn("kb_ontology_profiles", inspect(engine).get_table_names())
+                # dry-run leaves schema untouched
+                mig_wp1.migrate(engine, dry_run=True)
+                mig_wp2.migrate(engine, dry_run=True)
+                self.assertNotIn("kb_ontology_profiles", inspect(engine).get_table_names())
 
-            # real migrate
-            mig_wp1.migrate(engine, dry_run=False)
-            mig_wp2.migrate(engine, dry_run=False)
-            insp = inspect(engine)
-            for tbl in ("kb_ontology_profiles", "kb_knowledge_events", "kb_entity_attributes", "kb_fact_measurements"):
-                self.assertIn(tbl, insp.get_table_names())
-            kb_cols = {c["name"] for c in insp.get_columns("knowledge_bases")}
-            self.assertTrue({"ontology_profile_id", "kb_kind", "source_kb_ids", "extraction_policy_json", "chunking_profile_json"}.issubset(kb_cols))
-            doc_cols = {c["name"] for c in insp.get_columns("knowledge_base_documents")}
-            self.assertTrue({"work_id", "doc_type", "raw_sha256", "structured_sha256", "frontmatter_json"}.issubset(doc_cols))
-            chk_cols = {c["name"] for c in insp.get_columns("chunk_revisions")}
-            self.assertTrue({"section_path", "page_idx", "block_indices", "bbox_json", "text_layer", "image_sources"}.issubset(chk_cols))
+                # real migrate
+                mig_wp1.migrate(engine, dry_run=False)
+                mig_wp2.migrate(engine, dry_run=False)
+                insp = inspect(engine)
+                for tbl in ("kb_ontology_profiles", "kb_knowledge_events", "kb_entity_attributes", "kb_fact_measurements"):
+                    self.assertIn(tbl, insp.get_table_names())
+                kb_cols = {c["name"] for c in insp.get_columns("knowledge_bases")}
+                self.assertTrue({"ontology_profile_id", "kb_kind", "source_kb_ids", "extraction_policy_json", "chunking_profile_json"}.issubset(kb_cols))
+                doc_cols = {c["name"] for c in insp.get_columns("knowledge_base_documents")}
+                self.assertTrue({"work_id", "doc_type", "raw_sha256", "structured_sha256", "frontmatter_json"}.issubset(doc_cols))
+                chk_cols = {c["name"] for c in insp.get_columns("chunk_revisions")}
+                self.assertTrue({"section_path", "page_idx", "block_indices", "bbox_json", "text_layer", "image_sources"}.issubset(chk_cols))
 
-            # rollback drops new tables cleanly
-            mig_wp2.rollback(engine, dry_run=False)
-            mig_wp1.rollback(engine, dry_run=False)
-            self.assertNotIn("kb_ontology_profiles", inspect(engine).get_table_names())
+                # rollback drops new tables cleanly
+                mig_wp2.rollback(engine, dry_run=False)
+                mig_wp1.rollback(engine, dry_run=False)
+                self.assertNotIn("kb_ontology_profiles", inspect(engine).get_table_names())
+            finally:
+                if prev_env is None:
+                    os.environ.pop("GRAPHINSIGHT_BACKEND_ENV_FILE", None)
+                else:
+                    os.environ["GRAPHINSIGHT_BACKEND_ENV_FILE"] = prev_env
+                if prev_db_url is None:
+                    os.environ.pop("ADMIN_DATABASE_URL", None)
+                else:
+                    os.environ["ADMIN_DATABASE_URL"] = prev_db_url
 
     def test_02_atomic_ontology_anti_flattening_and_tianji_compatible_shapes(self) -> None:
         spec = validate_atomic_ontology_schema(GENERIC_INDUSTRIAL_SCHEMA, profile_id="ind-v1")

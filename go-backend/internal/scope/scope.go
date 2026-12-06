@@ -397,3 +397,64 @@ func ParseQueryString(rawQuery string) url.Values {
 	values, _ := url.ParseQuery(rawQuery)
 	return values
 }
+
+// ResolveFederatedKBScope resolves controlled read scope for a federation_bridge KB.
+// Ordinary KBs with non-empty sourceKBIDs are rejected with KB_CROSS_SCOPE; bridge KBs
+// require caller authorization on both bridgeKBID and EVERY source KB.
+func ResolveFederatedKBScope(bridgeKBKind, bridgeKBID string, sourceKBIDs, authorizedKBIDs []string) ([]string, *Error) {
+	normBridge, err := NormalizeScopeID("kb_id", bridgeKBID)
+	if err != nil {
+		return nil, err
+	}
+	if normBridge == "" {
+		return nil, ErrScopeRequired()
+	}
+
+	authSet := make(map[string]bool, len(authorizedKBIDs))
+	for _, item := range authorizedKBIDs {
+		normAuth, aErr := NormalizeScopeID("kb_id", item)
+		if aErr != nil {
+			return nil, aErr
+		}
+		if normAuth != "" {
+			authSet[normAuth] = true
+		}
+	}
+	if !authSet[normBridge] {
+		return nil, ErrAccessDenied([]string{normBridge})
+	}
+
+	sources := make([]string, 0, len(sourceKBIDs))
+	seen := map[string]bool{normBridge: true}
+	for _, rawSrc := range sourceKBIDs {
+		normSrc, sErr := NormalizeScopeID("kb_id", rawSrc)
+		if sErr != nil {
+			return nil, sErr
+		}
+		if normSrc != "" && !seen[normSrc] {
+			seen[normSrc] = true
+			sources = append(sources, normSrc)
+		}
+	}
+
+	if strings.ToLower(strings.TrimSpace(bridgeKBKind)) != "federation_bridge" {
+		if len(sources) > 0 {
+			return nil, ErrCrossScope("source_kb_ids")
+		}
+		return []string{normBridge}, nil
+	}
+
+	missing := make([]string, 0)
+	for _, src := range sources {
+		if !authSet[src] {
+			missing = append(missing, src)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, ErrAccessDenied(missing)
+	}
+	out := make([]string, 0, 1+len(sources))
+	out = append(out, normBridge)
+	out = append(out, sources...)
+	return out, nil
+}
