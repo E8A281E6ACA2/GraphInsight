@@ -681,6 +681,58 @@ def _check_paddleocr_vl_parser() -> None:
         _assert(res.parser_provider == "native" and res.text == "native ok", res)
 
 
+def _check_mineru_uses_registered_adapter_token() -> None:
+    from services.document_parser import MinerUDocumentParser
+
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+        text = ""
+        headers = {"content-type": "application/json"}
+
+        def json(self):
+            return {"data": {"md_content": "# Registered MinerU Content"}}
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            captured["timeout"] = kwargs.get("timeout")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def post(self, url, files=None, data=None, headers=None):
+            captured["url"] = url
+            captured["headers"] = headers or {}
+            return _FakeResp()
+
+    parser = MinerUDocumentParser(
+        {
+            "provider": "mineru",
+            "adapters": {
+                "mineru": {
+                    "base_url": "https://mineru.registered.local",
+                    "endpoint_path": "/api/v4/parse",
+                    "api_key": "mineru-reg-token",
+                    "timeout_seconds": 75,
+                }
+            },
+        }
+    )
+    with tempfile.TemporaryDirectory() as tmp, patch("services.document_parser.httpx.Client", _FakeClient):
+        pdf_file = Path(tmp) / "demo.pdf"
+        pdf_file.write_bytes(b"%PDF-1.4\n")
+        parsed = parser.parse(pdf_file)
+
+    _assert(captured["url"] == "https://mineru.registered.local/api/v4/parse", captured)
+    _assert(captured["headers"].get("Authorization") == "Bearer mineru-reg-token", captured)
+    _assert(captured["timeout"] == 75, captured)
+    _assert("Registered MinerU Content" in parsed.text, parsed)
+
+
 def main() -> int:
     _check_native_text_and_json()
     _check_mineru_response_parsing()
@@ -699,6 +751,7 @@ def main() -> int:
     _check_high_value_experiment_fact_rules()
     _check_markitdown_builtin_parser()
     _check_paddleocr_vl_parser()
+    _check_mineru_uses_registered_adapter_token()
     print("DOCUMENT_PARSER_UNIT_OK")
     return 0
 

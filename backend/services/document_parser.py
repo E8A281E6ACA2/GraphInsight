@@ -133,18 +133,24 @@ class MinerUDocumentParser:
         self.config = config
 
     def parse(self, path: Path) -> ParsedDocument:
-        base_url = str(self.config.get("base_url") or "").strip().rstrip("/")
+        adapter_cfg = (self.config.get("adapters") or {}).get(self.provider) or {}
+        base_url = str(adapter_cfg.get("base_url") or self.config.get("base_url") or "").strip().rstrip("/")
         if not base_url:
             raise DocumentParserError("mineru_base_url_missing")
-        endpoint_path = str(self.config.get("endpoint_path") or "/file_parse").strip() or "/file_parse"
+        endpoint_path = str(adapter_cfg.get("endpoint_path") or self.config.get("endpoint_path") or "/file_parse").strip() or "/file_parse"
         if not endpoint_path.startswith("/"):
             endpoint_path = f"/{endpoint_path}"
         url = f"{base_url}{endpoint_path}"
-        parse_mode = str(self.config.get("parse_mode") or "auto").strip() or "auto"
-        timeout = float(self.config.get("timeout_seconds") or 300)
-        output_format = str(self.config.get("output_format") or "markdown,json").strip()
-        file_field = str(self.config.get("file_field") or "files").strip() or "files"
+        parse_mode = str(adapter_cfg.get("parse_mode") or self.config.get("parse_mode") or "auto").strip() or "auto"
+        timeout = float(adapter_cfg.get("timeout_seconds") or self.config.get("timeout_seconds") or 300)
+        output_format = str(adapter_cfg.get("output_format") or self.config.get("output_format") or "markdown,json").strip()
+        file_field = str(adapter_cfg.get("file_field") or self.config.get("file_field") or "files").strip() or "files"
+        api_key = str(adapter_cfg.get("api_key") or self.config.get("api_key") or "").strip()
         mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+        headers: Dict[str, str] = {}
+        if api_key:
+            headers["Authorization"] = api_key if api_key.lower().startswith(("bearer ", "token ")) else f"Bearer {api_key}"
 
         data = {
             "parse_method": parse_mode,
@@ -154,7 +160,7 @@ class MinerUDocumentParser:
         with path.open("rb") as file_obj:
             files = {file_field: (path.name, file_obj, mime_type)}
             with httpx.Client(timeout=timeout, trust_env=settings.http_client_trust_env) as client:
-                response = client.post(url, data=data, files=files)
+                response = client.post(url, data=data, files=files, headers=headers or None)
         if response.status_code >= 400:
             raise DocumentParserError(f"mineru_http_{response.status_code}: {response.text[:300]}")
 
@@ -425,13 +431,18 @@ class RemoteAdapterDocumentParser:
         endpoint_path = str(adapter_cfg.get("endpoint_path") or "/parse").strip() or "/parse"
         if not endpoint_path.startswith("/"):
             endpoint_path = f"/{endpoint_path}"
-        timeout_seconds = max(1, min(int(adapter_cfg.get("timeout_seconds") or 10), 30))
+        timeout_seconds = max(1, min(int(adapter_cfg.get("timeout_seconds") or 10), 120))
+        api_key = str(adapter_cfg.get("api_key") or "").strip()
+        headers: Dict[str, str] = {}
+        if api_key:
+            headers["Authorization"] = api_key if api_key.lower().startswith(("bearer ", "token ")) else f"Bearer {api_key}"
         mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         with httpx.Client(timeout=timeout_seconds, follow_redirects=False) as client:
             with path.open("rb") as fh:
                 response = client.post(
                     f"{base_url}{endpoint_path}",
                     files={"file": (path.name, fh, mime_type)},
+                    headers=headers or None,
                 )
         if response.status_code >= 400:
             raise DocumentParserError(f"{self.provider}_http_{response.status_code}")
@@ -754,7 +765,18 @@ class DocumentParserManager:
         if provider == "native":
             return ["native"]
         fallback = self._normalize_provider(self.config.get("fallback_provider") or "native", allow_none=True)
-        if provider == "mineru" and path.suffix.lower() != ".pdf":
+        ext = path.suffix.lower().lstrip(".")
+        adapter_cfg = (self.config.get("adapters") or {}).get(provider) or {}
+        configured_exts = {
+            str(item).strip().lower().lstrip(".")
+            for item in (adapter_cfg.get("supported_extensions") or self.config.get("supported_extensions") or [])
+            if str(item).strip()
+        }
+        if provider == "mineru":
+            allowed_exts = configured_exts or {"pdf"}
+            if ext not in allowed_exts:
+                return ["native"]
+        elif provider == "paddleocr_vl" and configured_exts and ext not in configured_exts:
             return ["native"]
         candidates = [provider]
         if fallback != "none" and fallback not in candidates:

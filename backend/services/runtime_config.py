@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from config import get_settings
 
@@ -218,13 +218,84 @@ def get_projection_capabilities() -> Dict[str, bool]:
     }
 
 
+def get_registered_parser_engines() -> List[Dict[str, Any]]:
+    """Load enabled registered parser engines from admin_parser_engines (default first)."""
+    try:
+        import json
+        from sqlalchemy import text
+        from services.runtime_db import get_runtime_db
+
+        db = next(get_runtime_db())
+        try:
+            rows = db.execute(
+                text(
+                    """
+                    SELECT engine_uid, name, provider, deployment_mode, base_url, endpoint_path,
+                           api_key_encrypted, supported_extensions_json, fallback_policy,
+                           timeout_seconds, extra_config_json, is_builtin, is_default
+                    FROM admin_parser_engines
+                    WHERE deleted_at IS NULL AND is_enabled = TRUE
+                    ORDER BY is_default DESC, is_builtin DESC, id ASC
+                    """
+                )
+            ).mappings().all()
+            secret = _first_non_empty(os.getenv("ADMIN_SECRET_KEY"), getattr(settings, "admin_secret_key", ""))
+            engines: List[Dict[str, Any]] = []
+            for row in rows:
+                enc_key = str(row.get("api_key_encrypted") or "").strip()
+                api_key = ""
+                if enc_key:
+                    decrypted = _decrypt_model_registry_api_key(enc_key, secret)
+                    if decrypted is None:
+                        continue
+                    api_key = decrypted
+                exts: List[str] = []
+                try:
+                    parsed_exts = json.loads(str(row.get("supported_extensions_json") or "[]"))
+                    if isinstance(parsed_exts, list):
+                        exts = [str(item).strip().lower().lstrip(".") for item in parsed_exts if str(item).strip()]
+                except Exception:
+                    exts = []
+                extra: Dict[str, Any] = {}
+                try:
+                    parsed_extra = json.loads(str(row.get("extra_config_json") or "{}"))
+                    if isinstance(parsed_extra, dict):
+                        extra = parsed_extra
+                except Exception:
+                    extra = {}
+                engines.append(
+                    {
+                        "engine_uid": str(row.get("engine_uid") or ""),
+                        "name": str(row.get("name") or ""),
+                        "provider": str(row.get("provider") or "native").strip().lower(),
+                        "deployment_mode": str(row.get("deployment_mode") or "builtin").strip().lower(),
+                        "base_url": str(row.get("base_url") or "").strip().rstrip("/"),
+                        "endpoint_path": str(row.get("endpoint_path") or "").strip(),
+                        "api_key": api_key,
+                        "supported_extensions": exts,
+                        "fallback_policy": str(row.get("fallback_policy") or "fallback_native").strip().lower(),
+                        "timeout_seconds": float(row.get("timeout_seconds") or 120),
+                        "extra_config": extra,
+                        "is_builtin": bool(row.get("is_builtin")),
+                        "is_default": bool(row.get("is_default")),
+                    }
+                )
+            return engines
+        finally:
+            db.close()
+    except Exception:
+        return []
+
+
 def get_document_parser_runtime_config() -> Dict[str, Any]:
     loaded = _load_category("document_parser")
-    return {
-        "provider": str(loaded.get("provider", settings.document_parser_provider) or "native").strip().lower(),
-        "fallback_provider": str(
-            loaded.get("fallback_provider", settings.document_parser_fallback_provider) or "native"
-        ).strip().lower(),
+    legacy_provider = str(loaded.get("provider", settings.document_parser_provider) or "native").strip().lower()
+    legacy_fallback = str(
+        loaded.get("fallback_provider", settings.document_parser_fallback_provider) or "native"
+    ).strip().lower()
+    cfg: Dict[str, Any] = {
+        "provider": legacy_provider,
+        "fallback_provider": legacy_fallback,
         "base_url": _first_non_empty(loaded.get("base_url"), settings.mineru_base_url),
         "endpoint_path": _first_non_empty(loaded.get("endpoint_path"), settings.mineru_endpoint_path),
         "file_field": _first_non_empty(loaded.get("file_field"), settings.mineru_file_field),
@@ -232,7 +303,47 @@ def get_document_parser_runtime_config() -> Dict[str, Any]:
         "output_format": _first_non_empty(loaded.get("output_format"), settings.mineru_output_format),
         "timeout_seconds": _to_float(loaded.get("timeout_seconds"), settings.mineru_timeout_seconds),
         "parser_version": _first_non_empty(loaded.get("parser_version"), settings.mineru_parser_version),
+        "adapters": {},
+        "extension_parsers": {},
     }
+
+    registered = get_registered_parser_engines()
+    if not registered:
+        return cfg
+
+    adapters: Dict[str, Dict[str, Any]] = {}
+    ext_parsers: Dict[str, str] = {}
+    default_engine: Optional[Dict[str, Any]] = None
+    for eng in registered:
+        prov = eng["provider"]
+        if prov and prov not in adapters:
+            adapters[prov] = eng
+        if eng.get("is_default") and default_engine is None:
+            default_engine = eng
+        if prov != "native":
+            for ext in eng.get("supported_extensions") or []:
+                dotted = f".{ext}" if not ext.startswith(".") else ext
+                if dotted not in ext_parsers:
+                    ext_parsers[dotted] = prov
+
+    cfg["adapters"] = adapters
+    cfg["extension_parsers"] = ext_parsers
+
+    if default_engine is not None:
+        has_explicit_legacy = bool(str(loaded.get("provider") or "").strip()) and legacy_provider != "native"
+        if not has_explicit_legacy or not default_engine.get("is_builtin"):
+            cfg["provider"] = default_engine["provider"]
+            cfg["deployment_mode"] = default_engine["deployment_mode"]
+            if default_engine.get("base_url"):
+                cfg["base_url"] = default_engine["base_url"]
+            if default_engine.get("endpoint_path"):
+                cfg["endpoint_path"] = default_engine["endpoint_path"]
+            if default_engine.get("api_key"):
+                cfg["api_key"] = default_engine["api_key"]
+            cfg["timeout_seconds"] = float(default_engine.get("timeout_seconds") or cfg["timeout_seconds"])
+            cfg["fallback_provider"] = "none" if default_engine.get("fallback_policy") == "strict_fail" else "native"
+            cfg["supported_extensions"] = list(default_engine.get("supported_extensions") or [])
+    return cfg
 
 
 def get_ai_cost_runtime_config() -> Dict[str, Any]:
@@ -354,3 +465,93 @@ def get_registered_default_model(category: str) -> Optional[Dict[str, Any]]:
             db.close()
     except Exception:
         return None
+
+
+def _decrypt_storage_secret(raw_value: str, admin_secret_key: str) -> str:
+    """Decrypt Go-encrypted storage secret ('enc:enc:v1:...') or return raw env plaintext; fail-closed on ciphertext error."""
+    token = str(raw_value or "").strip()
+    if not token:
+        return ""
+    if token.startswith("enc:"):
+        candidate = token[4:] if token[4:].startswith("enc:v1:") else token
+        plain = _decrypt_model_registry_api_key(candidate, admin_secret_key)
+        return plain if plain is not None else ""
+    return token
+
+
+def get_storage_runtime_config() -> Dict[str, Any]:
+    """Return active storage runtime config from admin_configs('storage') + env fallback."""
+    loaded = _load_category("storage")
+    active_provider = _first_non_empty(
+        loaded.get("active_provider"),
+        os.getenv("STORAGE_PROVIDER"),
+        "local",
+    ).lower()
+    if active_provider not in {"local", "minio", "s3", "oss"}:
+        active_provider = "local"
+
+    endpoint = _first_non_empty(
+        loaded.get("endpoint"),
+        os.getenv("S3_ENDPOINT"),
+        os.getenv("MINIO_ENDPOINT"),
+    )
+    bucket = _first_non_empty(
+        loaded.get("bucket"),
+        os.getenv("S3_BUCKET"),
+        os.getenv("MINIO_BUCKET"),
+        "graphinsight",
+    )
+    region = _first_non_empty(
+        loaded.get("region"),
+        os.getenv("S3_REGION"),
+        "us-east-1",
+    )
+    prefix = _first_non_empty(
+        loaded.get("prefix"),
+        os.getenv("S3_PREFIX"),
+    ).strip("/")
+    access_key_id = _first_non_empty(
+        loaded.get("access_key_id"),
+        os.getenv("S3_ACCESS_KEY_ID"),
+        os.getenv("MINIO_ACCESS_KEY"),
+    )
+    raw_secret = _first_non_empty(
+        loaded.get("secret_access_key"),
+        os.getenv("S3_SECRET_ACCESS_KEY"),
+        os.getenv("MINIO_SECRET_KEY"),
+    )
+    admin_secret = _first_non_empty(
+        os.getenv("ADMIN_SECRET_KEY"),
+        getattr(settings, "admin_secret_key", ""),
+    )
+    secret_access_key = _decrypt_storage_secret(raw_secret, admin_secret)
+
+    raw_use_ssl = loaded.get("use_ssl")
+    if raw_use_ssl is None or str(raw_use_ssl).strip() == "":
+        use_ssl = endpoint.lower().startswith("https://")
+    else:
+        use_ssl = _to_bool(raw_use_ssl, endpoint.lower().startswith("https://"))
+
+    raw_path_style = loaded.get("path_style")
+    if raw_path_style is None or str(raw_path_style).strip() == "":
+        path_style = True
+    else:
+        path_style = _to_bool(raw_path_style, True)
+
+    object_enabled = (
+        active_provider in {"minio", "s3", "oss"}
+        and bool(endpoint.strip())
+        and bool(bucket.strip())
+    )
+    return {
+        "active_provider": active_provider,
+        "enabled": object_enabled,
+        "endpoint": endpoint.strip(),
+        "bucket": bucket.strip(),
+        "region": region.strip() or "us-east-1",
+        "prefix": prefix,
+        "access_key_id": access_key_id.strip(),
+        "secret_access_key": secret_access_key,
+        "use_ssl": use_ssl,
+        "path_style": path_style,
+    }

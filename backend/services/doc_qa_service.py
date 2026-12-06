@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from config import get_settings
 from core import get_logger
+from services.chunk_override_runtime import format_qa_hints_line
 from services.document_graph_service import DocumentGraphService
 from services.model_runtime_policy import apply_reasoning_profile, normalize_reasoning_profile
 from services.openai_client_factory import build_openai_client
@@ -387,7 +388,10 @@ class DocQAService:
         context_blocks = []
         for item in citations[: self.max_context]:
             graph_lines = _format_projected_graph_lines(item)
+            hints_line = format_qa_hints_line(item)
             block = f"SOURCE {item['id']} | {item['title']} | {item.get('location','')}\n{item['text']}"
+            if hints_line:
+                block += "\n" + hints_line
             if graph_lines:
                 block += "\n" + "\n".join(graph_lines)
             context_blocks.append(block)
@@ -1009,6 +1013,9 @@ class DocQAService:
                 f"ENTITIES: {entities or '-'}",
             ]
             block_lines.extend(_format_projected_graph_lines(item))
+            hints_line = format_qa_hints_line(item)
+            if hints_line:
+                block_lines.append(hints_line)
             block_lines.append(trimmed)
             context_blocks.append("\n".join(block_lines))
 

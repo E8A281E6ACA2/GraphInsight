@@ -1501,3 +1501,10 @@ def reconcile_manifest_gc(
         "deleted_calls": deleted_calls,
         "replayed": False,
     }
+
+
+def build_default_file_gc_deleter(storage_root: Optional[Path] = None) -> Callable[[str], None]:
+    """Return file-leg GC deleter covering local storage and active S3/MinIO/OSS."""
+    from services.object_storage_service import build_file_gc_deleter
+
+    return build_file_gc_deleter(storage_root=storage_root)

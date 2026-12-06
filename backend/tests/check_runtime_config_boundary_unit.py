@@ -23,6 +23,7 @@ def _check_empty_runtime_values_do_not_shadow_defaults() -> None:
     import services.runtime_config as runtime_config
 
     original_loader = runtime_config._load_category
+    original_registered_parsers = runtime_config.get_registered_parser_engines
     original_mineru_base_url = runtime_config.settings.mineru_base_url
     original_milvus_uri = runtime_config.settings.milvus_uri
     original_neo4j_uri = runtime_config.settings.neo4j_uri
@@ -30,6 +31,7 @@ def _check_empty_runtime_values_do_not_shadow_defaults() -> None:
         runtime_config.settings.mineru_base_url = "http://mineru.default"
         runtime_config.settings.milvus_uri = "http://milvus.default:19530"
         runtime_config.settings.neo4j_uri = "bolt://neo4j.default:7687"
+        runtime_config.get_registered_parser_engines = lambda: []
 
         def fake_loader(category: str) -> dict[str, str]:
             if category == "document_parser":
@@ -53,6 +55,7 @@ def _check_empty_runtime_values_do_not_shadow_defaults() -> None:
         _assert(neo4j_cfg["user"], neo4j_cfg)
     finally:
         runtime_config._load_category = original_loader
+        runtime_config.get_registered_parser_engines = original_registered_parsers
         runtime_config.settings.mineru_base_url = original_mineru_base_url
         runtime_config.settings.milvus_uri = original_milvus_uri
         runtime_config.settings.neo4j_uri = original_neo4j_uri
@@ -109,9 +112,16 @@ def main() -> int:
     _assert("def get_available_openai_models" not in config_service_source, "legacy get_available_openai_models must stay removed; use ai_service model catalog")
     _check_empty_runtime_values_do_not_shadow_defaults()
 
+    import base64
+    import hashlib
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     import services.runtime_config as rc_mod
+
     orig_loader_2 = rc_mod._load_category
     orig_reg_2 = rc_mod.get_registered_default_model
+    orig_parsers_2 = rc_mod.get_registered_parser_engines
+    orig_secret = os.environ.get("ADMIN_SECRET_KEY")
     try:
         rc_mod._load_category = lambda _cat: {}
         rc_mod.get_registered_default_model = lambda cat: (
@@ -121,13 +131,70 @@ def main() -> int:
             if cat == "embedding"
             else None
         )
+        rc_mod.get_registered_parser_engines = lambda: [
+            {
+                "engine_uid": "pe-paddle-default",
+                "name": "PaddleOCR Cloud",
+                "provider": "paddleocr_vl",
+                "deployment_mode": "cloud_api",
+                "base_url": "https://paddle.example.com",
+                "endpoint_path": "/layout-parsing",
+                "api_key": "tok-paddle-123",
+                "timeout_seconds": 90,
+                "supported_extensions": [".pdf", ".png"],
+                "fallback_policy": "strict_fail",
+                "is_default": True,
+                "priority": 100,
+            }
+        ]
         ai_cfg = rc_mod.get_ai_runtime_config()
         emb_cfg = rc_mod.get_embedding_runtime_config()
+        parser_cfg = rc_mod.get_document_parser_runtime_config()
         _assert(ai_cfg["model"] == "gpt-6.1-sol" and ai_cfg["base_url"] == "https://reg.example/v1", ai_cfg)
         _assert(emb_cfg["model"] == "emb-reg", emb_cfg)
+        _assert(parser_cfg["provider"] == "paddleocr_vl", parser_cfg)
+        _assert(parser_cfg["fallback_provider"] == "none", parser_cfg)
+        _assert(parser_cfg["adapters"]["paddleocr_vl"]["base_url"] == "https://paddle.example.com", parser_cfg)
+        _assert(parser_cfg["adapters"]["paddleocr_vl"]["api_key"] == "tok-paddle-123", parser_cfg)
+
+        os.environ["ADMIN_SECRET_KEY"] = "unit-test-admin-secret"
+        key = hashlib.sha256(b"graphinsight:model-registry:aead:v1:unit-test-admin-secret").digest()
+        nonce = b"123456789012"
+        cipher = AESGCM(key).encrypt(nonce, b"super-minio-secret", None)
+        go_enc_token = "enc:enc:v1:" + base64.urlsafe_b64encode(nonce + cipher).decode("ascii").rstrip("=")
+        rc_mod._load_category = lambda cat: (
+            {
+                "active_provider": "minio",
+                "endpoint": "http://127.0.0.1:9000",
+                "bucket": "gi-bucket",
+                "prefix": "data",
+                "access_key_id": "minioadmin",
+                "secret_access_key": go_enc_token,
+                "use_ssl": "false",
+                "path_style": "true",
+            }
+            if cat == "storage"
+            else {}
+        )
+        storage_cfg = rc_mod.get_storage_runtime_config()
+        _assert(storage_cfg["enabled"] is True, storage_cfg)
+        _assert(storage_cfg["secret_access_key"] == "super-minio-secret", storage_cfg)
+
+        rc_mod._load_category = lambda cat: (
+            {"active_provider": "s3", "endpoint": "https://s3.example", "bucket": "b", "secret_access_key": "enc:enc:v1:corrupted"}
+            if cat == "storage"
+            else {}
+        )
+        bad_storage_cfg = rc_mod.get_storage_runtime_config()
+        _assert(bad_storage_cfg["secret_access_key"] == "", bad_storage_cfg)
     finally:
         rc_mod._load_category = orig_loader_2
         rc_mod.get_registered_default_model = orig_reg_2
+        rc_mod.get_registered_parser_engines = orig_parsers_2
+        if orig_secret is None:
+            os.environ.pop("ADMIN_SECRET_KEY", None)
+        else:
+            os.environ["ADMIN_SECRET_KEY"] = orig_secret
 
     print("RUNTIME_CONFIG_BOUNDARY_UNIT_OK")
     return 0

@@ -1380,7 +1380,7 @@ class DocumentParserEngine(Base):
     __table_args__ = (
         UniqueConstraint("engine_uid", name="uq_admin_parser_engines_uid"),
         CheckConstraint(
-            "provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'markitdown', 'asr')",
+            "provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'paddleocr_vl', 'markitdown', 'asr')",
             name="ck_admin_parser_engines_provider",
         ),
         CheckConstraint(

@@ -391,18 +391,52 @@ def _check_retrieval_health_redacts_rerank_key() -> None:
     _assert(health["retrieval"]["rerank_api_key_configured"] is True, health)
 
 
+def _check_chunk_overrides_filter_override_and_qa_hints() -> None:
+    from services.retrieval_orchestrator import RetrievalOrchestrator
+    from services.chunk_override_runtime import format_qa_hints_line
+
+    service = RetrievalOrchestrator()
+    keyword_items = [
+        {"id": "c-disabled", "chunk_id": "c-disabled", "kb_id": "kb-1", "text": "旧文本将被禁用", "score": 0.9},
+        {"id": "c-edited", "chunk_id": "c-edited", "kb_id": "kb-1", "text": "原始分块内容", "score": 0.8},
+    ]
+    fake_overrides = {
+        ("kb-1", "c-disabled"): {"override_content": None, "is_enabled": False, "qa_hints": []},
+        ("kb-1", "c-edited"): {"override_content": "人工修订后的精准文本", "is_enabled": True, "qa_hints": ["优先按修订值作答"]},
+    }
+
+    with patch("services.retrieval_orchestrator.get_retrieval_runtime_config", return_value={"mode": "keyword", "rrf_k": 60, "candidate_multiplier": 4, "graph_enabled": False, "rerank_enabled": False}), patch(
+        "services.retrieval_orchestrator.filter_candidates_by_read_snapshot",
+        side_effect=lambda candidates, kb_ids: (candidates, {"dropped": 0}),
+    ), patch(
+        "services.retrieval_orchestrator.load_chunk_overrides",
+        return_value=fake_overrides,
+    ), patch.object(service, "_keyword_search", return_value=keyword_items):
+        res = service._retrieve_with_mode("精确值", 5, "keyword", kb_ids=["kb-1"])
+
+    results = res["items"]
+    _assert(len(results) == 1 and results[0]["chunk_id"] == "c-edited", results)
+    _assert(results[0]["text"] == "人工修订后的精准文本", results[0])
+    _assert(results[0]["qa_hints"] == ["优先按修订值作答"], results[0])
+    _assert(res["trace"]["chunk_overrides"]["disabled_filtered"] == 1, res["trace"])
+    _assert(res["trace"]["chunk_overrides"]["content_overridden"] == 1, res["trace"])
+    _assert(format_qa_hints_line(results[0]) == "QA_HINTS: 优先按修订值作答", format_qa_hints_line(results[0]))
+
+
 def main() -> int:
-    _check_keyword_mode()
-    _check_hybrid_fusion_prefers_multi_source_hit()
-    _check_reranker_applies_after_fusion()
-    _check_vector_disabled_fallback()
-    _check_hybrid_skips_duplicate_keyword_fallback()
-    _check_index_chunks_skips_when_disabled()
-    _check_index_chunks_carries_parser_metadata()
-    _check_diagnostics_runs_requested_modes()
-    _check_diagnostics_summary_recommends_vector_setup()
-    _check_keyword_search_handles_lucene_special_chars()
-    _check_retrieval_health_redacts_rerank_key()
+    with patch("services.retrieval_orchestrator.load_chunk_overrides", return_value={}):
+        _check_keyword_mode()
+        _check_hybrid_fusion_prefers_multi_source_hit()
+        _check_reranker_applies_after_fusion()
+        _check_vector_disabled_fallback()
+        _check_hybrid_skips_duplicate_keyword_fallback()
+        _check_index_chunks_skips_when_disabled()
+        _check_index_chunks_carries_parser_metadata()
+        _check_diagnostics_runs_requested_modes()
+        _check_diagnostics_summary_recommends_vector_setup()
+        _check_keyword_search_handles_lucene_special_chars()
+        _check_retrieval_health_redacts_rerank_key()
+    _check_chunk_overrides_filter_override_and_qa_hints()
     print("RETRIEVAL_ORCHESTRATOR_UNIT_OK")
     return 0
 

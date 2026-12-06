@@ -319,6 +319,10 @@ class DocumentGraphService:
                 failures.append({"file": doc_id, "reason": exc.error_code})
                 continue
             if not file_path.exists():
+                materialize_fn = getattr(document_registry, "materialize_remote_document_if_needed", None)
+                if callable(materialize_fn):
+                    materialize_fn(row, kb_row, file_path)
+            if not file_path.exists():
                 failures.append({"file": str(getattr(row, "name", "") or doc_id), "reason": "source_file_missing"})
                 continue
             jobs.append({"doc_id": doc_id, "file": file_path, "scope": scope})

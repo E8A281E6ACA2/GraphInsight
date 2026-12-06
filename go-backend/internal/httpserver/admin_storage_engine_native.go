@@ -282,19 +282,26 @@ func hmacSHA256(key []byte, data string) []byte {
 }
 
 func signS3RequestV4(req *http.Request, accessKeyID, secretAccessKey, region string, now time.Time) {
+	signS3RequestV4WithPayloadHash(req, accessKeyID, secretAccessKey, region, sha256Hex(nil), now)
+}
+
+func signS3RequestV4WithPayloadHash(req *http.Request, accessKeyID, secretAccessKey, region, payloadHash string, now time.Time) {
 	if req == nil || strings.TrimSpace(accessKeyID) == "" || strings.TrimSpace(secretAccessKey) == "" {
 		return
 	}
 	if strings.TrimSpace(region) == "" {
 		region = "us-east-1"
 	}
+	cleanPayloadHash := strings.TrimSpace(payloadHash)
+	if cleanPayloadHash == "" {
+		cleanPayloadHash = sha256Hex(nil)
+	}
 	amzDate := now.UTC().Format("20060102T150405Z")
 	dateStamp := now.UTC().Format("20060102")
-	payloadHash := sha256Hex(nil)
 
 	req.Header.Set("Host", req.URL.Host)
 	req.Header.Set("X-Amz-Date", amzDate)
-	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
+	req.Header.Set("X-Amz-Content-Sha256", cleanPayloadHash)
 
 	canonicalURI := req.URL.EscapedPath()
 	if canonicalURI == "" {
@@ -316,7 +323,7 @@ func signS3RequestV4(req *http.Request, accessKeyID, secretAccessKey, region str
 	}
 	canonicalQuery := strings.Join(qParts, "&")
 
-	canonicalHeaders := fmt.Sprintf("host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n", req.URL.Host, payloadHash, amzDate)
+	canonicalHeaders := fmt.Sprintf("host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n", req.URL.Host, cleanPayloadHash, amzDate)
 	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
 	canonicalRequest := strings.Join([]string{
 		req.Method,
@@ -324,7 +331,7 @@ func signS3RequestV4(req *http.Request, accessKeyID, secretAccessKey, region str
 		canonicalQuery,
 		canonicalHeaders,
 		signedHeaders,
-		payloadHash,
+		cleanPayloadHash,
 	}, "\n")
 
 	scope := fmt.Sprintf("%s/%s/s3/aws4_request", dateStamp, region)

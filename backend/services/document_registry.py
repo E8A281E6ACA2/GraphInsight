@@ -186,13 +186,71 @@ def resolve_document_file_path(doc: Any, kb: Optional[Any] = None) -> Path:
     return target
 
 
+def materialize_remote_document_if_needed(doc: Any, kb: Optional[Any], file_path: Path) -> bool:
+    """Download document from configured object storage to file_path if local file is missing."""
+    path = Path(file_path)
+    if path.exists():
+        return True
+    kb_row = kb
+    if kb_row is None:
+        kb_id = str(getattr(doc, "kb_id", "") or "").strip()
+        kb_row = get_knowledge_base(kb_id)
+        if kb_row is None:
+            return False
+    try:
+        from services import object_storage_service, runtime_config
+
+        storage_cfg = runtime_config.get_storage_runtime_config()
+        if not storage_cfg.get("enabled"):
+            return False
+        kb_prefix = assert_safe_relative(str(getattr(kb_row, "storage_prefix", "") or ""), "storage_prefix")
+        rel_path = assert_safe_relative(str(getattr(doc, "relative_path", "") or ""), "relative_path")
+        obj_key = object_storage_service.build_object_key(
+            str(storage_cfg.get("prefix") or ""),
+            kb_prefix,
+            rel_path,
+        )
+        object_storage_service.download_object_to_path(storage_cfg, obj_key, path)
+        return path.exists()
+    except Exception:
+        return False
+
+
+def delete_remote_document_if_configured(doc: Any, kb: Optional[Any] = None) -> bool:
+    """Best-effort delete document object from configured object storage."""
+    kb_row = kb
+    if kb_row is None:
+        kb_id = str(getattr(doc, "kb_id", "") or "").strip()
+        if not kb_id:
+            return False
+        kb_row = get_knowledge_base(kb_id)
+        if kb_row is None:
+            return False
+
+    from services import object_storage_service, runtime_config
+
+    storage_cfg = runtime_config.get_storage_runtime_config()
+    if not storage_cfg.get("enabled"):
+        return False
+    kb_prefix = assert_safe_relative(str(getattr(kb_row, "storage_prefix", "") or ""), "storage_prefix")
+    rel_path = assert_safe_relative(str(getattr(doc, "relative_path", "") or ""), "relative_path")
+    obj_key = object_storage_service.build_object_key(
+        str(storage_cfg.get("prefix") or ""),
+        kb_prefix,
+        rel_path,
+    )
+    return object_storage_service.delete_object(storage_cfg, obj_key)
+
+
 __all__ = [
     "assert_safe_relative",
+    "delete_remote_document_if_configured",
     "document_scope",
     "get_document",
     "get_documents",
     "get_knowledge_base",
     "list_kb_documents",
+    "materialize_remote_document_if_needed",
     "resolve_document_file_path",
     "resolve_kb_storage_root",
 ]

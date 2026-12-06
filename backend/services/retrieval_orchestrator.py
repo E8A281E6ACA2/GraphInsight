@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
 from core import get_logger
+from services.chunk_override_runtime import apply_chunk_overrides, load_chunk_overrides
 from services.graph_source_projection import project_graph_entities, project_graph_relations
 from core.exceptions import ErrorCode, KnowledgeScopeError
 from services.embedding_service import embedding_service
@@ -347,6 +348,18 @@ class RetrievalOrchestrator:
         fused_items = self._apply_scope_post_filter(fused_items, kb_ids, clean_doc_ids)
         if read_snapshot is not None:
             fused_items = filter_candidates_by_read_snapshot(fused_items, read_snapshot)
+        chunk_ids = [
+            str(it.get("chunk_id") or it.get("id") or "").strip()
+            for it in fused_items
+            if str(it.get("chunk_id") or it.get("id") or "").strip()
+        ]
+        overrides = load_chunk_overrides(kb_ids, chunk_ids)
+        fused_items, override_stats = apply_chunk_overrides(
+            fused_items,
+            overrides,
+            fallback_kb_id=kb_ids[0] if len(kb_ids) == 1 else "",
+        )
+        trace["chunk_overrides"] = override_stats
         trace["fusion"]["candidate_count"] = len(fused_items)
         if bool(cfg.get("rerank_enabled")):
             # rerank 窗口先过滤再送 rerank，保证重排不引入越权/未发布/过期修订证据

@@ -404,6 +404,19 @@ func buildNativeDocumentReadHandler(
 
 		payload, verifiedSHA, readErr := readVerifiedDocumentBytes(kbRoot, filePath, row.Size, row.SHA256)
 		if readErr != nil {
+			if _, statErr := os.Lstat(filePath); os.IsNotExist(statErr) {
+				if remotePayload, remoteSHA, remoteErr := readDocumentBytesFromObjectStorageIfConfigured(
+					r.Context(), cfg, asAdminConfigStore(docStore), kb, row,
+				); remoteErr == nil {
+					payload = remotePayload
+					verifiedSHA = remoteSHA
+					readErr = nil
+				} else if !errors.Is(remoteErr, os.ErrNotExist) {
+					logger.Warn("document read object storage fallback failed", "doc_id", docID, "kb_id", kb.ID, "error", remoteErr.Error())
+				}
+			}
+		}
+		if readErr != nil {
 			logger.Warn("document read integrity gate rejected", "doc_id", docID, "kb_id", kb.ID, "error", readErr.Error())
 			WriteJSON(w, http.StatusServiceUnavailable, "文档内容完整性校验失败", map[string]string{"error_code": "DOCUMENT_INTEGRITY_ERROR"})
 			return
@@ -567,7 +580,7 @@ func buildNativeDocumentsUploadHandler(
 				}
 				continue
 			}
-			item, skippedItem := saveUploadedDocument(kb, docStore, root, header, r, logger)
+			item, skippedItem := saveUploadedDocument(cfg, kb, docStore, root, header, r, logger)
 			if item != nil {
 				uploaded = append(uploaded, item)
 			}
@@ -705,17 +718,33 @@ func handleIdempotentUpload(
 		RequestFingerprint: artifact.Manifest.RequestFingerprint,
 		PrincipalID:        principalID,
 		TraceID:            optionalStringHeader(r, traceHeader),
-		MaterializeTarget: func(_ context.Context) (string, func(), error) {
+		MaterializeTarget: func(ctx context.Context) (string, func(), error) {
 			finalRel, createdPath, matErr := materializeExclusiveDocumentFile(
 				root, artifact.PayloadPath, filename, artifact.Manifest.Size, artifact.Manifest.SHA256, ".mat-",
 			)
-			cleanup := func() {
+			if matErr != nil {
+				return "", nil, matErr
+			}
+			contentType := ""
+			if mimeTypePtr != nil {
+				contentType = *mimeTypePtr
+			}
+			remoteCleanup, objErr := uploadDocumentFileToObjectStorageIfConfigured(
+				ctx, cfg, asAdminConfigStore(lifecycleStore), kb, finalRel, createdPath, contentType,
+			)
+			if objErr != nil {
 				if createdPath != "" {
 					_ = os.Remove(createdPath)
 				}
+				return "", nil, objErr
 			}
-			if matErr != nil {
-				return "", nil, matErr
+			cleanup := func() {
+				if remoteCleanup != nil {
+					remoteCleanup()
+				}
+				if createdPath != "" {
+					_ = os.Remove(createdPath)
+				}
 			}
 			return finalRel, cleanup, nil
 		},
@@ -819,17 +848,33 @@ func stageAndBindLegacyUploadItem(
 		RequestFingerprint: artifact.Manifest.RequestFingerprint,
 		PrincipalID:        principalID,
 		TraceID:            optionalStringHeader(r, traceHeader),
-		MaterializeTarget: func(_ context.Context) (string, func(), error) {
+		MaterializeTarget: func(ctx context.Context) (string, func(), error) {
 			finalRel, createdPath, matErr := materializeExclusiveDocumentFile(
 				root, artifact.PayloadPath, filename, artifact.Manifest.Size, artifact.Manifest.SHA256, ".mat-",
 			)
-			cleanup := func() {
+			if matErr != nil {
+				return "", nil, matErr
+			}
+			contentType := ""
+			if mimeTypePtr != nil {
+				contentType = *mimeTypePtr
+			}
+			remoteCleanup, objErr := uploadDocumentFileToObjectStorageIfConfigured(
+				ctx, cfg, asAdminConfigStore(lifecycleStore), kb, finalRel, createdPath, contentType,
+			)
+			if objErr != nil {
 				if createdPath != "" {
 					_ = os.Remove(createdPath)
 				}
+				return "", nil, objErr
 			}
-			if matErr != nil {
-				return "", nil, matErr
+			cleanup := func() {
+				if remoteCleanup != nil {
+					remoteCleanup()
+				}
+				if createdPath != "" {
+					_ = os.Remove(createdPath)
+				}
 			}
 			return finalRel, cleanup, nil
 		},
@@ -849,6 +894,7 @@ func stageAndBindLegacyUploadItem(
 }
 
 func saveUploadedDocument(
+	cfg config.Config,
 	kb adminstore.KnowledgeBaseItem,
 	docStore adminDocumentStore,
 	root string,
@@ -908,8 +954,20 @@ func saveUploadedDocument(
 
 	docID := scope.NewUUID()
 	var mimeTypePtr *string
+	contentType := ""
 	if mimeType := mime.TypeByExtension(ext); strings.TrimSpace(mimeType) != "" {
 		mimeTypePtr = &mimeType
+		contentType = mimeType
+	}
+	remoteCleanup, objErr := uploadDocumentFileToObjectStorageIfConfigured(
+		r.Context(), cfg, asAdminConfigStore(docStore), kb, finalName, createdTargetPath, contentType,
+	)
+	if objErr != nil {
+		if createdTargetPath != "" {
+			_ = os.Remove(createdTargetPath)
+		}
+		logger.Warn("upload document to object storage failed", "kb_id", kb.ID, "name", finalName, "error", objErr.Error())
+		return skip("对象存储写入失败")
 	}
 	operatorID := resolveDocumentOperatorID(r, "kb:write")
 	_, err = docStore.InsertDocument(r.Context(), adminstore.DocumentInsertRequest{
@@ -929,6 +987,9 @@ func saveUploadedDocument(
 		UpdatedBy:    operatorID,
 	})
 	if err != nil {
+		if remoteCleanup != nil {
+			remoteCleanup()
+		}
 		if createdTargetPath != "" {
 			_ = os.Remove(createdTargetPath)
 		}
@@ -1144,6 +1205,7 @@ func buildNativeDocumentDeleteHandler(
 					WriteJSON(w, http.StatusInternalServerError, "删除文档失败", map[string]string{"error_code": "INTERNAL_ERROR"})
 					return
 				}
+				deleteDocumentObjectBestEffort(r.Context(), cfg, asAdminConfigStore(docStore), kb, row.RelativePath, logger)
 				fileAction = "hard_deleted"
 			}
 			fileDeleted = true
@@ -1153,6 +1215,9 @@ func buildNativeDocumentDeleteHandler(
 				fileAction = "hard_deleted"
 				fileDeleted = true
 			}
+			deleteDocumentObjectBestEffort(r.Context(), cfg, asAdminConfigStore(docStore), kb, row.RelativePath, logger)
+		} else if !softDelete {
+			deleteDocumentObjectBestEffort(r.Context(), cfg, asAdminConfigStore(docStore), kb, row.RelativePath, logger)
 		}
 
 		var graphStats *graph.DocumentGraphStats
@@ -1365,8 +1430,12 @@ func buildNativeDocumentsClearHandler(
 					logger.Warn("hard delete document during clear failed", "doc_id", row.DocID, "error", err.Error())
 					continue
 				}
+				deleteDocumentObjectBestEffort(r.Context(), cfg, asAdminConfigStore(docStore), kb, row.RelativePath, logger)
 				removedFiles++
 			} else {
+				if !softDelete {
+					deleteDocumentObjectBestEffort(r.Context(), cfg, asAdminConfigStore(docStore), kb, row.RelativePath, logger)
+				}
 				removedFiles++
 			}
 			if !hasLifecycle || !softDelete {

@@ -294,6 +294,11 @@ def execute_clear_kb(
             if file_path.exists() and file_path.is_file():
                 file_path.unlink()
                 removed_files += 1
+            remote_delete_fn = getattr(document_registry, "delete_remote_document_if_configured", None)
+            if callable(remote_delete_fn):
+                remote_delete_fn(doc, kb_row)
+        except Exception as exc:
+            removed_errors.append(f"{getattr(doc, 'doc_id', '')}: {exc}")
         except Exception as exc:  # noqa: BLE001
             removed_errors.append(f"{file_path.name}: {exc}")
     removed_dirs = _remove_empty_dirs(storage_root)

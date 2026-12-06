@@ -75,8 +75,35 @@ def _pg_constraint_exists(conn, table_name: str, constraint_name: str) -> bool:
     return row is not None
 
 
+def _pg_constraint_definition(conn, table_name: str, cname: str) -> str | None:
+    row = conn.execute(
+        text(
+            """
+            SELECT pg_get_constraintdef(c.oid)
+            FROM pg_constraint c
+            JOIN pg_class t ON t.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = t.relnamespace
+            WHERE n.nspname = 'public' AND t.relname = :tbl AND c.conname = :cname
+            LIMIT 1
+            """
+        ),
+        {"tbl": table_name, "cname": cname},
+    ).fetchone()
+    return str(row[0]) if row and row[0] is not None else None
+
+
 def _ensure_pg_constraint(conn, table_name: str, cname: str, cdef: str) -> None:
     if not _pg_constraint_exists(conn, table_name, cname):
+        conn.execute(text(f"ALTER TABLE public.{table_name} ADD CONSTRAINT {cname} {cdef}"))
+
+
+def _sync_pg_provider_constraint(conn, table_name: str, cname: str, cdef: str) -> None:
+    existing = _pg_constraint_definition(conn, table_name, cname)
+    if existing is None:
+        conn.execute(text(f"ALTER TABLE public.{table_name} ADD CONSTRAINT {cname} {cdef}"))
+        return
+    if "paddleocr_vl" not in existing:
+        conn.execute(text(f"ALTER TABLE public.{table_name} DROP CONSTRAINT {cname}"))
         conn.execute(text(f"ALTER TABLE public.{table_name} ADD CONSTRAINT {cname} {cdef}"))
 
 
@@ -163,7 +190,7 @@ def _run_migrate(conn, dialect: str) -> None:
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         CONSTRAINT uq_admin_parser_engines_uid UNIQUE (engine_uid),
-                        CONSTRAINT ck_admin_parser_engines_provider CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'markitdown', 'asr')),
+                        CONSTRAINT ck_admin_parser_engines_provider CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'paddleocr_vl', 'markitdown', 'asr')),
                         CONSTRAINT ck_admin_parser_engines_mode CHECK (deployment_mode IN ('builtin', 'local_self_hosted', 'cloud_api')),
                         CONSTRAINT ck_admin_parser_engines_fallback CHECK (fallback_policy IN ('fallback_native', 'strict_fail')),
                         CONSTRAINT ck_admin_parser_engines_timeout CHECK (timeout_seconds >= 5 AND timeout_seconds <= 600),
@@ -174,7 +201,12 @@ def _run_migrate(conn, dialect: str) -> None:
             )
             print(f"created table {PARSER_ENGINES_TABLE} (postgresql)")
         _ensure_pg_constraint(conn, PARSER_ENGINES_TABLE, "uq_admin_parser_engines_uid", "UNIQUE (engine_uid)")
-        _ensure_pg_constraint(conn, PARSER_ENGINES_TABLE, "ck_admin_parser_engines_provider", "CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'markitdown', 'asr'))")
+        _sync_pg_provider_constraint(
+            conn,
+            PARSER_ENGINES_TABLE,
+            "ck_admin_parser_engines_provider",
+            "CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'paddleocr_vl', 'markitdown', 'asr'))",
+        )
         _ensure_pg_constraint(conn, PARSER_ENGINES_TABLE, "ck_admin_parser_engines_mode", "CHECK (deployment_mode IN ('builtin', 'local_self_hosted', 'cloud_api'))")
         _ensure_pg_constraint(conn, PARSER_ENGINES_TABLE, "ck_admin_parser_engines_fallback", "CHECK (fallback_policy IN ('fallback_native', 'strict_fail'))")
         _ensure_pg_constraint(conn, PARSER_ENGINES_TABLE, "ck_admin_parser_engines_timeout", "CHECK (timeout_seconds >= 5 AND timeout_seconds <= 600)")
@@ -232,7 +264,7 @@ def _run_migrate(conn, dialect: str) -> None:
                     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     CONSTRAINT uq_admin_parser_engines_uid UNIQUE (engine_uid),
-                    CONSTRAINT ck_admin_parser_engines_provider CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'markitdown', 'asr')),
+                    CONSTRAINT ck_admin_parser_engines_provider CHECK (provider IN ('native', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'paddleocr_vl', 'markitdown', 'asr')),
                     CONSTRAINT ck_admin_parser_engines_mode CHECK (deployment_mode IN ('builtin', 'local_self_hosted', 'cloud_api')),
                     CONSTRAINT ck_admin_parser_engines_fallback CHECK (fallback_policy IN ('fallback_native', 'strict_fail')),
                     CONSTRAINT ck_admin_parser_engines_timeout CHECK (timeout_seconds >= 5 AND timeout_seconds <= 600),

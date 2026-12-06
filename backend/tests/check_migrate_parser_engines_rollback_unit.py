@@ -114,6 +114,16 @@ def main() -> int:
                 bad_timeout = True
             _assert(bad_timeout, "ck_admin_parser_engines_timeout failed to reject timeout=9999")
 
+            # 4b. paddleocr_vl provider must be allowed by ck_admin_parser_engines_provider
+            conn.execute(
+                "INSERT INTO admin_parser_engines (engine_uid, name, provider, deployment_mode, is_default) "
+                "VALUES ('pe_paddle', 'PaddleOCR Cloud', 'paddleocr_vl', 'cloud_api', 0)"
+            )
+            pad_row = conn.execute(
+                "SELECT provider FROM admin_parser_engines WHERE engine_uid = 'pe_paddle'"
+            ).fetchone()
+            _assert(pad_row is not None and pad_row[0] == "paddleocr_vl", f"paddleocr_vl insert mismatch: {pad_row}")
+
         # 5. Rollback & re-migrate
         rb = _run(db_url, env_file, "--action", "rollback")
         _assert(rb.returncode == 0, f"rollback failed: {rb.stdout}\n{rb.stderr}")
