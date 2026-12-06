@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -233,16 +234,16 @@ func buildAdminJobsWriteNativeHandler(
 			// §16.3 的提交链刻意不走上面的 CreateJob 分支：CreateJob 是裸 INSERT，
 			// 同批 targets 重复提交会各建一行 pending，去重/复用/原地 retry 全部失效。
 			submitReindexChunksJob(w, r, logger, guard, jobStore, kbStore, pythonWakeClient)
-		case "/api/v1/admin/jobs/build-graph", "/api/v1/admin/jobs/clear-kb", "/api/v1/admin/jobs/reindex":
+		case "/api/v1/admin/jobs/build-graph", "/api/v1/admin/jobs/clear-kb", "/api/v1/admin/jobs/reindex", "/api/v1/admin/jobs/import-mineru-bundle":
 			var payload adminJobCreatePayload
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				WriteJSON(w, http.StatusBadRequest, "请求体错误", map[string]string{"error_code": "INVALID_BODY"})
 				return
 			}
 			jobType := adminJobTypeFromPath(r.URL.Path)
-			// 契约 §2/手册 §13.2：build_graph / clear_kb 必须携带 kb 作用域且 KB 可用；
+			// 契约 §2/手册 §13.2：build_graph / clear_kb / import_mineru_bundle 必须携带 kb 作用域且 KB 可用；
 			// reindex 是基础设施操作（Neo4j 全文索引），保持 kb 可选。
-			if jobType == "build_graph" || jobType == "clear_kb" {
+			if jobType == "build_graph" || jobType == "clear_kb" || jobType == "import_mineru_bundle" {
 				kbItem, ok := requireJobKnowledgeBase(w, r, logger, kbStore, jobType, &payload)
 				if !ok {
 					return
@@ -250,6 +251,12 @@ func buildAdminJobsWriteNativeHandler(
 				freezeJobPayloadScope(&payload, kbItem, jobType)
 			}
 			payload.Payload = stripReservedJobPayloadKeys(payload.Payload)
+			if jobType == "import_mineru_bundle" {
+				if err := validateMineruBundleImportPayload(payload.Payload); err != nil {
+					WriteJSON(w, http.StatusBadRequest, err.Error(), map[string]string{"error_code": "INVALID_BUNDLE_PATH"})
+					return
+				}
+			}
 			if jobType == "build_graph" {
 				if normalizedDocIDs, hasExplicit, docErr := validateAndNormalizeExplicitDocIDsMap(payload.Payload); docErr != nil {
 					WriteJSON(w, http.StatusBadRequest, "任务参数错误", map[string]string{
@@ -1059,9 +1066,56 @@ func adminJobTypeFromPath(path string) string {
 		return "clear_kb"
 	case "/api/v1/admin/jobs/reindex":
 		return "reindex"
+	case "/api/v1/admin/jobs/import-mineru-bundle":
+		return "import_mineru_bundle"
 	default:
 		return ""
 	}
+}
+
+func validateMineruBundleImportPayload(payload map[string]interface{}) error {
+	if payload == nil {
+		return errors.New("缺少 bundle_dir 或 bundles 参数")
+	}
+	var candidates []string
+	if single, ok := payload["bundle_dir"].(string); ok && strings.TrimSpace(single) != "" {
+		candidates = append(candidates, strings.TrimSpace(single))
+	}
+	if multi, ok := payload["bundles"].([]interface{}); ok {
+		for _, item := range multi {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				candidates = append(candidates, strings.TrimSpace(s))
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return errors.New("import_mineru_bundle 需要至少提供一个 bundle_dir")
+	}
+	rawRoots := strings.TrimSpace(os.Getenv("MINERU_ALLOWED_ROOTS"))
+	var roots []string
+	for _, seg := range strings.Split(rawRoots, ",") {
+		if trimmed := strings.TrimSpace(seg); trimmed != "" {
+			roots = append(roots, trimmed)
+		}
+	}
+	for _, cand := range candidates {
+		if strings.Contains(cand, "..") {
+			return errors.New("bundle_dir 不允许包含路径穿越片段 ..")
+		}
+		if len(roots) > 0 {
+			allowed := false
+			for _, rt := range roots {
+				if cand == rt || strings.HasPrefix(cand, strings.TrimRight(rt, "/")+"/") {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return errors.New("bundle_dir 不在允许的 MINERU_ALLOWED_ROOTS 白名单内")
+			}
+		}
+	}
+	return nil
 }
 
 func parseAdminJobActionPath(path string, action string) (int, bool) {

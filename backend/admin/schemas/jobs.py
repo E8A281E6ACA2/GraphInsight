@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-JobType = Literal["build_graph", "clear_kb", "reindex", "reindex_chunks"]
+JobType = Literal["build_graph", "clear_kb", "reindex", "reindex_chunks", "import_mineru_bundle"]
 JobStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 JobTargetState = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 

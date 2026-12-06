@@ -252,11 +252,22 @@ class PipelineRun:
     steps: List[PipelineStep] = field(default_factory=list)
 
 
-def entity_key(kb_id: str, normalized_name: str, entity_type: str) -> str:
-    """知识库作用域内稳定实体键（契约 §2.2）。禁止跨 kb 合并同名实体。"""
-    material = "|".join(
-        (normalize_scope_id("kb_id", kb_id) or "", normalized_name.strip().lower(), entity_type.strip().lower())
-    )
+def entity_key(
+    kb_id: str,
+    normalized_name: str,
+    entity_type: str,
+    *,
+    disambiguation_key: Optional[str] = None,
+) -> str:
+    """知识库作用域内稳定实体键（契约 §2.2）。禁止跨 kb 合并同名实体。
+
+    未提供 disambiguation_key 时保持既有 SHA256(kb_id|name|entity_type) 口径不变；
+    提供 disambiguation_key（例如 人物::姓名::规范化一级机构）时纳入同一人物消歧隔离。
+    """
+    parts = [normalize_scope_id("kb_id", kb_id) or "", normalized_name.strip().lower(), entity_type.strip().lower()]
+    if disambiguation_key and str(disambiguation_key).strip():
+        parts.append(str(disambiguation_key).strip().lower())
+    material = "|".join(parts)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
 
 

@@ -217,6 +217,303 @@ RULE_RELATION_KEYWORDS = {
 
 MIN_DEFAULT_RELATION_CONFIDENCE = 0.3
 
+def persist_typed_extraction_to_pg_and_neo4j(
+    *,
+    kb_id: str,
+    tenant_id: str,
+    project_id: str,
+    doc_id: str,
+    chunk_id: str,
+    extraction_dict: Dict[str, Any],
+    ontology: Any,
+    neo4j_session: Any = None,
+    db_session: Any = None,
+) -> Dict[str, int]:
+    """Persist ontology-typed events, entity attributes, and measurements to PG and Neo4j."""
+    from sqlalchemy import text as sql_text
+    from services.knowledge_discovery.normalization import normalize_entity_name
+
+    events_written = 0
+    attrs_written = 0
+    meas_written = 0
+    review_status = str(extraction_dict.get("review_status") or "auto_verified")
+
+    ent_map: Dict[str, Dict[str, Any]] = {}
+    for ent in extraction_dict.get("entities") or []:
+        lid = str(ent.get("local_id") or "").strip()
+        name = normalize_entity_name(ent.get("name") or "") or str(ent.get("name") or "").strip()
+        etype = str(ent.get("entity_type") or "").strip()
+        if not lid or not name or not etype:
+            continue
+        disamb_key = str(ent.get("disambiguation_key") or "").strip() or None
+        ekey = scope_entity_key(kb_id, name, etype, disambiguation_key=disamb_key)
+        ent_map[lid] = {
+            "entity_key": ekey,
+            "name": name,
+            "entity_type": etype,
+            "sub_type": ent.get("sub_type"),
+            "disambiguation_key": disamb_key,
+        }
+
+    event_rows: List[Dict[str, Any]] = []
+    event_id_by_local: Dict[str, str] = {}
+    for ev in extraction_dict.get("events") or []:
+        lid = str(ev.get("local_id") or "").strip()
+        anchor = ent_map.get(str(ev.get("anchor_id") or "").strip())
+        if not lid or anchor is None:
+            continue
+        ev_id = hashlib.sha256(f"{kb_id}|{doc_id}|{chunk_id}|{lid}".encode("utf-8")).hexdigest()[:32]
+        event_id_by_local[lid] = ev_id
+        participants = []
+        for p in ev.get("participants") or []:
+            pent = ent_map.get(str(p.get("entity_id") or "").strip())
+            if pent:
+                participants.append({"entity_key": pent["entity_key"], "role": str(p.get("role") or "participant")})
+        t_keys = [ent_map[tid]["entity_key"] for tid in (ev.get("temporal_ids") or []) if tid in ent_map]
+        s_keys = [ent_map[sid]["entity_key"] for sid in (ev.get("spatial_ids") or []) if sid in ent_map]
+        event_rows.append(
+            {
+                "event_id": ev_id,
+                "kb_id": kb_id,
+                "doc_id": doc_id,
+                "chunk_id": chunk_id,
+                "anchor_entity_key": anchor["entity_key"],
+                "event_type": str(ev.get("event_type") or "action_event"),
+                "participants_json": json.dumps(participants, ensure_ascii=False),
+                "temporal_keys_json": json.dumps(t_keys, ensure_ascii=False),
+                "spatial_keys_json": json.dumps(s_keys, ensure_ascii=False),
+                "modality": str(ev.get("modality") or "陈述"),
+                "polarity": str(ev.get("polarity") or "肯定"),
+                "condition_text": ev.get("condition"),
+                "time_offset_text": ev.get("time_offset"),
+                "evidence": str(ev.get("evidence") or ""),
+                "review_status": review_status,
+                "participants": participants,
+            }
+        )
+
+    attr_rows: List[Dict[str, Any]] = []
+    for idx, attr in enumerate(extraction_dict.get("entity_attributes") or []):
+        target_ent = ent_map.get(str(attr.get("target_id") or "").strip())
+        if target_ent is None:
+            continue
+        aid = hashlib.sha256(f"{kb_id}|{chunk_id}|attr|{idx}|{attr.get('attr_name')}".encode("utf-8")).hexdigest()[:32]
+        attr_rows.append(
+            {
+                "attr_id": aid,
+                "kb_id": kb_id,
+                "doc_id": doc_id,
+                "chunk_id": chunk_id,
+                "entity_key": target_ent["entity_key"],
+                "attr_name": str(attr.get("attr_name") or ""),
+                "raw_value": str(attr.get("raw_value") or ""),
+                "evidence": str(attr.get("evidence") or ""),
+                "char_start": attr.get("char_start"),
+                "char_end": attr.get("char_end"),
+                "review_status": review_status,
+            }
+        )
+
+    meas_rows: List[Dict[str, Any]] = []
+    for idx, meas in enumerate(extraction_dict.get("fact_measurements") or []):
+        ttype = str(meas.get("target_type") or "")
+        raw_tid = str(meas.get("target_id") or "").strip()
+        resolved_tid = raw_tid
+        if ttype == "entity" and raw_tid in ent_map:
+            resolved_tid = ent_map[raw_tid]["entity_key"]
+        elif ttype == "event" and raw_tid in event_id_by_local:
+            resolved_tid = event_id_by_local[raw_tid]
+        mid = hashlib.sha256(f"{kb_id}|{chunk_id}|meas|{idx}|{meas.get('attr_name')}".encode("utf-8")).hexdigest()[:32]
+        meas_rows.append(
+            {
+                "measure_id": mid,
+                "kb_id": kb_id,
+                "doc_id": doc_id,
+                "chunk_id": chunk_id,
+                "target_type": ttype,
+                "target_id": resolved_tid,
+                "attr_name": str(meas.get("attr_name") or ""),
+                "raw_value": str(meas.get("raw_value") or ""),
+                "num_min": meas.get("num_min"),
+                "num_max": meas.get("num_max"),
+                "unit": meas.get("unit"),
+                "change_dir": str(meas.get("change_dir") or "exact"),
+                "evidence": str(meas.get("evidence") or ""),
+                "review_status": review_status,
+            }
+        )
+
+    own_db = db_session is None
+    if db_session is None:
+        from services.runtime_db import get_runtime_db
+
+        db_session = next(get_runtime_db())
+    try:
+        db_session.execute(
+            sql_text("DELETE FROM kb_knowledge_events WHERE kb_id = :kb_id AND chunk_id = :chunk_id"),
+            {"kb_id": kb_id, "chunk_id": chunk_id},
+        )
+        db_session.execute(
+            sql_text("DELETE FROM kb_entity_attributes WHERE kb_id = :kb_id AND chunk_id = :chunk_id"),
+            {"kb_id": kb_id, "chunk_id": chunk_id},
+        )
+        db_session.execute(
+            sql_text("DELETE FROM kb_fact_measurements WHERE kb_id = :kb_id AND chunk_id = :chunk_id"),
+            {"kb_id": kb_id, "chunk_id": chunk_id},
+        )
+        for ev in event_rows:
+            db_session.execute(
+                sql_text(
+                    """
+                    INSERT INTO kb_knowledge_events (
+                        event_id, kb_id, doc_id, chunk_id, anchor_entity_key, event_type,
+                        participants_json, temporal_keys_json, spatial_keys_json,
+                        modality, polarity, condition_text, time_offset_text, evidence, review_status
+                    ) VALUES (
+                        :event_id, :kb_id, :doc_id, :chunk_id, :anchor_entity_key, :event_type,
+                        :participants_json, :temporal_keys_json, :spatial_keys_json,
+                        :modality, :polarity, :condition_text, :time_offset_text, :evidence, :review_status
+                    )
+                    """
+                ),
+                ev,
+            )
+            events_written += 1
+        for attr in attr_rows:
+            db_session.execute(
+                sql_text(
+                    """
+                    INSERT INTO kb_entity_attributes (
+                        attr_id, kb_id, doc_id, chunk_id, entity_key, attr_name,
+                        raw_value, evidence, char_start, char_end, review_status
+                    ) VALUES (
+                        :attr_id, :kb_id, :doc_id, :chunk_id, :entity_key, :attr_name,
+                        :raw_value, :evidence, :char_start, :char_end, :review_status
+                    )
+                    """
+                ),
+                attr,
+            )
+            attrs_written += 1
+        for meas in meas_rows:
+            db_session.execute(
+                sql_text(
+                    """
+                    INSERT INTO kb_fact_measurements (
+                        measure_id, kb_id, doc_id, chunk_id, target_type, target_id,
+                        attr_name, raw_value, num_min, num_max, unit, change_dir, evidence, review_status
+                    ) VALUES (
+                        :measure_id, :kb_id, :doc_id, :chunk_id, :target_type, :target_id,
+                        :attr_name, :raw_value, :num_min, :num_max, :unit, :change_dir, :evidence, :review_status
+                    )
+                    """
+                ),
+                meas,
+            )
+            meas_written += 1
+        db_session.commit()
+    except Exception:
+        db_session.rollback()
+        raise
+    finally:
+        if own_db:
+            db_session.close()
+
+    if neo4j_session is not None and event_rows:
+        meas_by_event: Dict[str, List[Dict[str, Any]]] = {}
+        for m in meas_rows:
+            if m["target_type"] == "event":
+                meas_by_event.setdefault(m["target_id"], []).append(
+                    {"attr_name": m["attr_name"], "raw_value": m["raw_value"], "unit": m["unit"], "change_dir": m["change_dir"]}
+                )
+        neo4j_events = [
+            {
+                "event_id": ev["event_id"],
+                "event_type": ev["event_type"],
+                "anchor_entity_key": ev["anchor_entity_key"],
+                "modality": ev["modality"],
+                "polarity": ev["polarity"],
+                "condition_text": ev["condition_text"],
+                "time_offset_text": ev["time_offset_text"],
+                "evidence": ev["evidence"],
+                "measurements_json": json.dumps(meas_by_event.get(ev["event_id"], []), ensure_ascii=False),
+                "participants": ev["participants"],
+            }
+            for ev in event_rows
+        ]
+        neo4j_session.run(
+            """
+            UNWIND $events AS ev
+            MERGE (n:Event {event_id: ev.event_id, kb_id: $kb_id})
+            SET n.doc_id = $doc_id,
+                n.chunk_id = $chunk_id,
+                n.tenant_id = $tenant_id,
+                n.project_id = $project_id,
+                n.event_type = ev.event_type,
+                n.modality = ev.modality,
+                n.polarity = ev.polarity,
+                n.condition_text = ev.condition_text,
+                n.time_offset_text = ev.time_offset_text,
+                n.evidence = ev.evidence,
+                n.measurements_json = ev.measurements_json
+            WITH n, ev
+            MATCH (ch:Chunk {chunk_id: $chunk_id, kb_id: $kb_id})
+            MERGE (n)-[:SUPPORTED_BY]->(ch)
+            WITH n, ev
+            MATCH (anc:Entity {entity_key: ev.anchor_entity_key, kb_id: $kb_id})
+            MERGE (anc)-[:IN_EVENT {role: 'anchor'}]->(n)
+            WITH n, ev
+            UNWIND ev.participants AS pt
+            MATCH (pe:Entity {entity_key: pt.entity_key, kb_id: $kb_id})
+            MERGE (pe)-[:IN_EVENT {role: pt.role}]->(n)
+            """,
+            {
+                "kb_id": kb_id,
+                "doc_id": doc_id,
+                "chunk_id": chunk_id,
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                "events": neo4j_events,
+            },
+        )
+        # Sequential :EVENT_SEQ links matching ontology acyclic_predicates when both relations share anchor events
+        acyclic_preds = getattr(ontology, "acyclic_predicates", frozenset()) if ontology is not None else frozenset()
+        if acyclic_preds:
+            ev_by_anchor = {ev["anchor_entity_key"]: ev["event_id"] for ev in event_rows}
+            seq_pairs = []
+            for rel in extraction_dict.get("relations") or []:
+                if rel.get("predicate") in acyclic_preds:
+                    s_ent = ent_map.get(str(rel.get("subject_id") or ""))
+                    o_ent = ent_map.get(str(rel.get("object_id") or ""))
+                    if s_ent and o_ent:
+                        s_ev = ev_by_anchor.get(s_ent["entity_key"])
+                        o_ev = ev_by_anchor.get(o_ent["entity_key"])
+                        if s_ev and o_ev and s_ev != o_ev:
+                            quals = rel.get("qualifiers") or {}
+                            seq_pairs.append(
+                                {
+                                    "src_ev": s_ev,
+                                    "dst_ev": o_ev,
+                                    "time_offset": quals.get("time_offset"),
+                                    "condition": quals.get("condition"),
+                                }
+                            )
+            if seq_pairs:
+                neo4j_session.run(
+                    """
+                    UNWIND $pairs AS p
+                    MATCH (a:Event {event_id: p.src_ev, kb_id: $kb_id})
+                    MATCH (b:Event {event_id: p.dst_ev, kb_id: $kb_id})
+                    MERGE (a)-[r:EVENT_SEQ {kb_id: $kb_id}]->(b)
+                    SET r.time_offset = p.time_offset,
+                        r.condition = p.condition
+                    """,
+                    {"kb_id": kb_id, "pairs": seq_pairs},
+                )
+
+    return {"events": events_written, "attributes": attrs_written, "measurements": meas_written}
+
+
 class DocumentGraphService:
     def __init__(self) -> None:
         self.neo4j = None
@@ -393,7 +690,19 @@ class DocumentGraphService:
         use_dynamic_relations = settings.llm_relation_dynamic_type and apoc_available
         dynamic_relation_failed_logged = False
         parser_manager = DocumentParserManager()
-        structured_chunker = StructuredChunker()
+        chunking_profile_raw = getattr(kb_row, "chunking_profile_json", None)
+        structured_chunker = StructuredChunker.from_profile(chunking_profile_raw) if chunking_profile_raw else StructuredChunker()
+        bound_ontology = None
+        bound_ontology_pid = str(getattr(kb_row, "ontology_profile_id", "") or "").strip()
+        if bound_ontology_pid:
+            from services.knowledge_discovery.extraction.schema_extractor import load_kb_ontology_profile
+
+            bound_ontology = load_kb_ontology_profile(normalized_kb, profile_id=bound_ontology_pid)
+        typed_extractor = None
+        if bound_ontology is not None:
+            from services.knowledge_discovery.extraction.typed_extractor import TypedOntologyExtractor
+
+            typed_extractor = TypedOntologyExtractor(bound_ontology)
 
         for job in jobs:
             if verify_checkpoint is not None:
@@ -447,63 +756,111 @@ class DocumentGraphService:
                     use_llm_extraction = plan_item.use_llm
                     if verify_checkpoint is not None:
                         verify_checkpoint("pre_extract")
-                    entities = self._merge_entities(
-                        self._extract_entities(
+                    typed_result = None
+                    if typed_extractor is not None and bound_ontology is not None:
+                        typed_result = typed_extractor.extract_chunk(llm_extraction_text, context_hint=structured_chunk.caption or "")
+                        typed_entities = typed_result.get("entities") or []
+                        entities = [
+                            normalize_entity_name(item.get("name") or "") or str(item.get("name") or "").strip()
+                            for item in typed_entities
+                            if str(item.get("name") or "").strip()
+                        ]
+                        entity_names.update(entities)
+                        local_ent_lookup: Dict[str, Dict[str, Any]] = {}
+                        entity_nodes = []
+                        for item in typed_entities:
+                            norm_name = normalize_entity_name(item.get("name") or "") or str(item.get("name") or "").strip()
+                            etype = str(item.get("entity_type") or "").strip()
+                            ekey = scope_entity_key(doc_kb_id, norm_name, etype)
+                            node_info = {
+                                "name": norm_name,
+                                "entity_key": ekey,
+                                "entity_type": etype,
+                                "sub_type": item.get("sub_type"),
+                            }
+                            entity_nodes.append(node_info)
+                            local_ent_lookup[str(item.get("local_id") or "")] = node_info
+                        relations = []
+                        for rel_item in typed_result.get("relations") or []:
+                            s_info = local_ent_lookup.get(str(rel_item.get("subject_id") or ""))
+                            o_info = local_ent_lookup.get(str(rel_item.get("object_id") or ""))
+                            if not s_info or not o_info:
+                                continue
+                            quals = rel_item.get("qualifiers") or {}
+                            relations.append(
+                                {
+                                    "source": s_info["name"],
+                                    "target": o_info["name"],
+                                    "source_key": s_info["entity_key"],
+                                    "target_key": o_info["entity_key"],
+                                    "source_entity_type": s_info["entity_type"],
+                                    "target_entity_type": o_info["entity_type"],
+                                    "label": str(rel_item.get("predicate") or ""),
+                                    "rel_type": self._sanitize_rel_type(str(rel_item.get("predicate") or "")),
+                                    "evidence": str(rel_item.get("evidence") or ""),
+                                    "confidence": 1.0,
+                                    "relation_type": str(quals.get("modality") or "typed_ontology"),
+                                }
+                            )
+                    else:
+                        entities = self._merge_entities(
+                            self._extract_entities(
+                                llm_extraction_text,
+                                reasoning_profile=reasoning_profile,
+                                use_llm=use_llm_extraction,
+                                document_profile=document_profile,
+                            ),
+                            self._entities_from_structured_chunk(structured_chunk),
+                        )
+                        relation_profile = reasoning_profile
+                        if complex_extraction and not relation_profile:
+                            relation_profile = "balanced"
+                        semantic_relations = self._extract_relations(
                             llm_extraction_text,
-                            reasoning_profile=reasoning_profile,
+                            entities,
+                            reasoning_profile=relation_profile,
                             use_llm=use_llm_extraction,
                             document_profile=document_profile,
-                        ),
-                        self._entities_from_structured_chunk(structured_chunk),
-                    )
-                    relation_profile = reasoning_profile
-                    if complex_extraction and not relation_profile:
-                        relation_profile = "balanced"
-                    semantic_relations = self._extract_relations(
-                        llm_extraction_text,
-                        entities,
-                        reasoning_profile=relation_profile,
-                        use_llm=use_llm_extraction,
-                        document_profile=document_profile,
-                        chunk_metadata={
-                            **parser_metadata,
-                            "caption": structured_chunk.caption,
-                            "document_type": document_profile.get("document_type"),
-                            "domain": document_profile.get("domain"),
-                            "extraction_strategy": plan_item.strategy,
-                            "extraction_priority": plan_item.priority,
-                            "extraction_reasons": plan_item.reasons,
-                            "table_columns": structured_chunk.table_columns,
-                        },
-                    )
-                    table_relations = self._normalize_relations(
-                        self._extract_table_relations(structured_chunk),
-                        max_relations=max(settings.llm_max_relations * 16, 128),
-                    )
-                    relations = self._merge_relations(
-                        table_relations,
-                        semantic_relations,
-                        max_relations=(
-                            len(table_relations) + settings.llm_max_relations
-                            if table_relations
-                            else settings.llm_max_relations
-                        ),
-                    )
-                    entity_names.update(entities)
-                    entity_nodes = [
-                        {
-                            "name": name,
-                            "entity_key": scope_entity_key(doc_kb_id, name, DEFAULT_ENTITY_TYPE),
-                        }
-                        for name in entities
-                    ]
-                    for rel in relations:
-                        rel["source_key"] = scope_entity_key(
-                            doc_kb_id, str(rel.get("source") or ""), DEFAULT_ENTITY_TYPE
+                            chunk_metadata={
+                                **parser_metadata,
+                                "caption": structured_chunk.caption,
+                                "document_type": document_profile.get("document_type"),
+                                "domain": document_profile.get("domain"),
+                                "extraction_strategy": plan_item.strategy,
+                                "extraction_priority": plan_item.priority,
+                                "extraction_reasons": plan_item.reasons,
+                                "table_columns": structured_chunk.table_columns,
+                            },
                         )
-                        rel["target_key"] = scope_entity_key(
-                            doc_kb_id, str(rel.get("target") or ""), DEFAULT_ENTITY_TYPE
+                        table_relations = self._normalize_relations(
+                            self._extract_table_relations(structured_chunk),
+                            max_relations=max(settings.llm_max_relations * 16, 128),
                         )
+                        relations = self._merge_relations(
+                            table_relations,
+                            semantic_relations,
+                            max_relations=(
+                                len(table_relations) + settings.llm_max_relations
+                                if table_relations
+                                else settings.llm_max_relations
+                            ),
+                        )
+                        entity_names.update(entities)
+                        entity_nodes = [
+                            {
+                                "name": name,
+                                "entity_key": scope_entity_key(doc_kb_id, name, DEFAULT_ENTITY_TYPE),
+                                "entity_type": DEFAULT_ENTITY_TYPE,
+                            }
+                            for name in entities
+                        ]
+                        for rel in relations:
+                            rel["source_key"] = scope_entity_key(
+                                doc_kb_id, str(rel.get("source") or ""), DEFAULT_ENTITY_TYPE
+                            )
+                            rel["target_key"] = scope_entity_key(
+                                doc_kb_id, str(rel.get("target") or ""), DEFAULT_ENTITY_TYPE
+                            )
                     chunk_payload.append(
                         {
                             "chunk_id": f"{doc_id}-{idx:03d}",
@@ -529,6 +886,7 @@ class DocumentGraphService:
                             "entities": entities,
                             "entity_nodes": entity_nodes,
                             "relations": relations,
+                            "typed_extraction": typed_result,
                         }
                     )
                 parsed_artifact_path = self._write_parsed_document_artifacts(
@@ -711,11 +1069,14 @@ class DocumentGraphService:
                             UNWIND c.entity_nodes AS ent
                             MERGE (e:Entity {entity_key: ent.entity_key, kb_id: $kb_id})
                             ON CREATE SET e.name = ent.name,
-                                e.entity_type = $entity_type,
+                                e.entity_type = coalesce(ent.entity_type, $entity_type),
+                                e.sub_type = ent.sub_type,
+                                e.disambiguation_key = ent.disambiguation_key,
                                 e.tenant_id = $tenant_id,
                                 e.project_id = $project_id,
                                 e.source = 'document_ingest'
-                            SET e.name = ent.name
+                            SET e.name = ent.name,
+                                e.entity_type = coalesce(ent.entity_type, e.entity_type, $entity_type)
                             MERGE (ch)-[:MENTIONS]->(e)
                             """,
                             {
@@ -747,13 +1108,13 @@ class DocumentGraphService:
                                       AND rel.target_key IS NOT NULL
                                     MERGE (s:Entity {entity_key: rel.source_key, kb_id: $kb_id})
                                     ON CREATE SET s.name = rel.source,
-                                        s.entity_type = $entity_type,
+                                        s.entity_type = coalesce(rel.source_entity_type, $entity_type),
                                         s.tenant_id = $tenant_id,
                                         s.project_id = $project_id,
                                         s.source = 'document_ingest'
                                     MERGE (t:Entity {entity_key: rel.target_key, kb_id: $kb_id})
                                     ON CREATE SET t.name = rel.target,
-                                        t.entity_type = $entity_type,
+                                        t.entity_type = coalesce(rel.target_entity_type, $entity_type),
                                         t.tenant_id = $tenant_id,
                                         t.project_id = $project_id,
                                         t.source = 'document_ingest'
@@ -805,13 +1166,13 @@ class DocumentGraphService:
                                   AND rel.label IS NOT NULL
                                 MERGE (s:Entity {entity_key: rel.source_key, kb_id: $kb_id})
                                 ON CREATE SET s.name = rel.source,
-                                    s.entity_type = $entity_type,
+                                    s.entity_type = coalesce(rel.source_entity_type, $entity_type),
                                     s.tenant_id = $tenant_id,
                                     s.project_id = $project_id,
                                     s.source = 'document_ingest'
                                 MERGE (t:Entity {entity_key: rel.target_key, kb_id: $kb_id})
                                 ON CREATE SET t.name = rel.target,
-                                    t.entity_type = $entity_type,
+                                    t.entity_type = coalesce(rel.target_entity_type, $entity_type),
                                     t.tenant_id = $tenant_id,
                                     t.project_id = $project_id,
                                     t.source = 'document_ingest'
@@ -832,6 +1193,19 @@ class DocumentGraphService:
                                     "chunks": batch,
                                 },
                             )
+
+                        for chunk_item in batch:
+                            if chunk_item.get("typed_extraction") and bound_ontology is not None:
+                                persist_typed_extraction_to_pg_and_neo4j(
+                                    kb_id=doc_kb_id,
+                                    tenant_id=doc_tenant_id,
+                                    project_id=doc_project_id,
+                                    doc_id=doc_id,
+                                    chunk_id=str(chunk_item["chunk_id"]),
+                                    extraction_dict=chunk_item["typed_extraction"],
+                                    ontology=bound_ontology,
+                                    neo4j_session=session,
+                                )
 
                 if verify_checkpoint is not None:
                     verify_checkpoint("pre_extract")

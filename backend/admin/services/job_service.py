@@ -57,9 +57,9 @@ JOB_STATUS_CANCELLED = "cancelled"
 
 ALLOWED_RETRY_FROM = {JOB_STATUS_FAILED, JOB_STATUS_CANCELLED}
 ALLOWED_CANCEL_FROM = {JOB_STATUS_PENDING, JOB_STATUS_RUNNING}
-SUPPORTED_JOB_TYPES = {"build_graph", "clear_kb", "reindex", "reindex_chunks"}
-RUNNABLE_JOB_TYPES = {"build_graph", "clear_kb", "reindex", "reindex_chunks"}
-KB_SCOPED_JOB_TYPES = {"build_graph", "clear_kb", "reindex_chunks"}
+SUPPORTED_JOB_TYPES = {"build_graph", "clear_kb", "reindex", "reindex_chunks", "import_mineru_bundle"}
+RUNNABLE_JOB_TYPES = {"build_graph", "clear_kb", "reindex", "reindex_chunks", "import_mineru_bundle"}
+KB_SCOPED_JOB_TYPES = {"build_graph", "clear_kb", "reindex_chunks", "import_mineru_bundle"}
 
 
 def _env_int(name: str, default: int, minimum: int) -> int:
@@ -1139,7 +1139,7 @@ class JobService:
                             FROM admin_jobs
                             WHERE status = 'pending'
                               AND cancel_requested = FALSE
-                              AND job_type IN ('build_graph', 'clear_kb', 'reindex', 'reindex_chunks')
+                              AND job_type IN ('build_graph', 'clear_kb', 'reindex', 'reindex_chunks', 'import_mineru_bundle')
                             ORDER BY created_at ASC, id ASC
                             LIMIT 1
                             FOR UPDATE SKIP LOCKED
@@ -2618,6 +2618,7 @@ class JobService:
             perm = {
                 "build_graph": "graph:build",
                 "reindex_chunks": "kb:write",
+                "import_mineru_bundle": "kb:write",
                 "clear_kb": "kb:delete",
                 "reindex": "job:manage",
             }.get(job_type, "")

@@ -111,7 +111,70 @@ def execute_job(
         return execute_reindex_chunks(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     if job_type == "reindex":
         return execute_reindex(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
+    if job_type == "import_mineru_bundle":
+        return execute_import_mineru_bundle(job_id=job_id, payload=payload, verify_checkpoint=verify_checkpoint)
     raise ValidationException(f"任务类型暂不支持执行: {job_type}")
+
+
+def execute_import_mineru_bundle(
+    *,
+    job_id: int,
+    payload: Dict[str, Any],
+    verify_checkpoint: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """Execute read-only MinerU pre-parsed bundle ingestion into KB PG tables."""
+    scope = require_payload_scope(payload)
+    bundle_dir = str(payload.get("bundle_dir") or "").strip()
+    bundles = [str(b).strip() for b in (payload.get("bundles") or []) if str(b).strip()]
+    if bundle_dir and bundle_dir not in bundles:
+        bundles.insert(0, bundle_dir)
+    if not bundles:
+        raise ValidationException("import_mineru_bundle requires bundle_dir or bundles", error_code=ErrorCode.VALIDATION_ERROR)
+
+    from services.mineru_bundle_importer import ingest_mineru_bundle, persist_bundle_import_to_pg
+    from services import document_registry
+
+    kb_row = document_registry.get_knowledge_base(scope["kb_id"])
+    chunking_profile = getattr(kb_row, "chunking_profile_json", None) if kb_row is not None else None
+
+    imported_docs: List[str] = []
+    skipped_docs: List[str] = []
+    total_chunks = 0
+    total_figures = 0
+    for target_dir in bundles:
+        if verify_checkpoint is not None:
+            verify_checkpoint("pre_extract")
+        res = ingest_mineru_bundle(
+            target_dir,
+            kb_id=scope["kb_id"],
+            tenant_id=scope["tenant_id"],
+            project_id=scope["project_id"],
+            work_id=str(payload.get("work_id") or ""),
+            title=str(payload.get("title") or ""),
+            doc_type=str(payload.get("doc_type") or "document"),
+            era_label=str(payload.get("era_label") or ""),
+            pub_year=payload.get("pub_year"),
+            topic_tags=payload.get("topic_tags"),
+            outbound_api_allowed=bool(payload.get("outbound_api_allowed", True)),
+            chunking_profile=chunking_profile,
+        )
+        persist_res = persist_bundle_import_to_pg(res)
+        if persist_res.get("skipped"):
+            skipped_docs.append(str(persist_res.get("doc_id") or ""))
+        else:
+            imported_docs.append(str(persist_res.get("doc_id") or ""))
+            total_chunks += int(persist_res.get("chunks_written") or 0)
+            total_figures += int(persist_res.get("figures_found") or 0)
+
+    return {
+        "job_id": job_id,
+        "job_type": "import_mineru_bundle",
+        "kb_id": scope["kb_id"],
+        "imported_docs": imported_docs,
+        "skipped_docs": skipped_docs,
+        "chunks_written": total_chunks,
+        "figures_found": total_figures,
+    }
 
 
 def execute_build_graph(

@@ -33,9 +33,10 @@ var systemMaintenanceJobTypes = map[string]struct{}{
 }
 
 var supportedJobTypes = map[string]struct{}{
-	"build_graph": {},
-	"clear_kb":    {},
-	"reindex":     {},
+	"build_graph":          {},
+	"clear_kb":             {},
+	"reindex":              {},
+	"import_mineru_bundle": {},
 }
 
 // jobColumns 是 JobItem 读取投影的唯一真相源：顺序必须与 scanJobItem 的 Scan 目标一一对应。
