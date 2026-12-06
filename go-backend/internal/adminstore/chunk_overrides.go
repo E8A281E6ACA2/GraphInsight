@@ -290,8 +290,8 @@ func (c *Client) UpsertChunkOverride(ctx context.Context, input UpsertChunkOverr
 		Action:           "chunk_override_updated",
 		Resource:         "chunk_override",
 		ResourceID:       &resourceID,
-		Outcome:          "succeeded",
-		SourcePlane:      "go-control-plane",
+		Outcome:          "success",
+		SourcePlane:      "go_control",
 		DeliveryMode:     "same_tx",
 		Details: map[string]interface{}{
 			"kb_id":             kbID,
@@ -373,8 +373,8 @@ func (c *Client) DeleteChunkOverride(ctx context.Context, req DeleteChunkOverrid
 		Action:           "chunk_override_reset",
 		Resource:         "chunk_override",
 		ResourceID:       &resourceID,
-		Outcome:          "succeeded",
-		SourcePlane:      "go-control-plane",
+		Outcome:          "success",
+		SourcePlane:      "go_control",
 		DeliveryMode:     "same_tx",
 		Details: map[string]interface{}{
 			"kb_id":    kbID,
