@@ -1,0 +1,8 @@
+bin/
+.env
+.env.*
+*.log
+*.test
+*_test.go
+coverage*
+.git
