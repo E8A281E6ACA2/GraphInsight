@@ -177,14 +177,14 @@ func (c *Client) GetKBFederationMeta(ctx context.Context, kbID string) (KBFedera
 	var srcJSON string
 	var ontoID, chunkProf, normProf sql.NullString
 	err := c.db.QueryRowContext(ctx, `
-		SELECT kb_id,
+		SELECT id,
 		       COALESCE(kb_kind, 'standard'),
 		       COALESCE(source_kb_ids, '[]'),
 		       ontology_profile_id,
 		       chunking_profile_json,
 		       normalizer_plugin_json
 		FROM knowledge_bases
-		WHERE kb_id = $1 AND deleted_at IS NULL
+		WHERE id = $1 AND LOWER(COALESCE(status, 'active')) <> 'deleted'
 	`, cleanKB).Scan(&meta.KBID, &meta.KBKind, &srcJSON, &ontoID, &chunkProf, &normProf)
 	if errors.Is(err, sql.ErrNoRows) {
 		return KBFederationMeta{}, ErrKBNotFound
