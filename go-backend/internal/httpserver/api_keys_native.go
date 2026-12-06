@@ -42,11 +42,14 @@ func asAPIKeysAndEmbedStore(store interface{}) adminAPIKeysAndEmbedStore {
 }
 
 var allowedPlaygroundPaths = map[string]struct{}{
-	"/api/health":                   {},
-	"/api/docqa":                    {},
-	"/api/v1/docqa/generations":     {},
-	"/api/workspace/knowledge-bases": {},
-	"/api/graph/search":             {},
+	"/api/health":                     {},
+	"/api/docqa":                      {},
+	"/api/v1/docqa/generations":       {},
+	"/api/workspace/knowledge-bases":  {},
+	"/api/graph/search":               {},
+	"/api/v1/graph/subgraph":          {},
+	"/api/v1/graph/expand":            {},
+	"/api/v1/retrieval/evidence-pack": {},
 }
 
 func canonicalPlaygroundPath(rawPath string) (string, string, bool) {

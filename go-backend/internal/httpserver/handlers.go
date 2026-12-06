@@ -336,6 +336,10 @@ func registerRoutesForServer(
 	mux.Handle("/api/v1/agents/", OpsWriteFreezeGuard(cfg, adminStore, logger, agentsMux))
 	// M4-R1 步骤 3：业务面 KB 目录（workspace KB 选择器数据源，按 graph:read 授权集合返回 active KB）。
 	mux.HandleFunc(workspaceKnowledgeBasesRoute, buildWorkspaceKnowledgeBasesHandler(logger, guard, asWorkspaceKBStore(adminStore)))
+	// WP6：外延服务化有界子图、邻域扩展与完整证据包检索（受 RBAC + Scoped API Key + 联邦范围控制）。
+	mux.HandleFunc("/api/v1/graph/subgraph", buildBoundedSubgraphHandler(logger, guard, asBoundedSubgraphGraphService(graphSvc), asAdminKBStore(adminStore), asAdminLogStore(adminStore), asSubgraphMetadataStore(adminStore)))
+	mux.HandleFunc("/api/v1/graph/expand", buildSubgraphExpandHandler(logger, guard, asBoundedSubgraphGraphService(graphSvc), asAdminKBStore(adminStore), asAdminLogStore(adminStore), asSubgraphMetadataStore(adminStore)))
+	mux.HandleFunc("/api/v1/retrieval/evidence-pack", buildRetrievalEvidencePackHandler(logger, guard, proxyClient, asAdminKBStore(adminStore), asAdminLogStore(adminStore), asSubgraphMetadataStore(adminStore)))
 	registerOrchestratedBusinessRoutes(
 		mux,
 		cfg,
