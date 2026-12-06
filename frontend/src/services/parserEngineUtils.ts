@@ -174,7 +174,7 @@ export const PARSER_MATRIX_PRESETS: readonly ParserMatrixPreset[] = [
     name: 'MinerU 本地私有服务',
     provider: 'mineru',
     deployment_mode: 'local_self_hosted',
-    base_url: 'http://127.0.0.1:8009',
+    base_url: 'http://127.0.0.1:8031',
     endpoint_path: '/file_parse',
     supported_extensions: ['pdf', 'png', 'jpg'],
     description: '高精度 PDF 文档解析服务，支持公式识别、表格还原与阅读顺序重构。',
@@ -208,7 +208,7 @@ export function getProviderDefaults(provider: string, mode: string): {
   if (p === 'mineru') {
     return {
       endpoint_path: '/file_parse',
-      base_url_placeholder: m === 'cloud_api' ? 'https://mineru.net/api/v4' : 'http://127.0.0.1:8009',
+      base_url_placeholder: m === 'cloud_api' ? 'https://mineru.net/api/v4' : 'http://127.0.0.1:8031',
       supported_extensions: ['pdf', 'png', 'jpg'],
     };
   }
@@ -242,7 +242,7 @@ export function getProviderDefaults(provider: string, mode: string): {
   }
   return {
     endpoint_path: '/file_parse',
-    base_url_placeholder: m === 'cloud_api' ? 'https://parser.example.com' : 'http://127.0.0.1:8009',
+    base_url_placeholder: m === 'cloud_api' ? 'https://parser.example.com' : 'http://127.0.0.1:8031',
     supported_extensions: ['pdf', 'docx', 'md', 'txt'],
   };
 }

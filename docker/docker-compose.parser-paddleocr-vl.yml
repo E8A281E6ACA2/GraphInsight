@@ -1,0 +1,21 @@
+# Standalone template for customer self-hosted PaddleOCR-VL document parser service.
+# Optional env vars: PADDLEOCR_VL_IMAGE (mirror prefix), PADDLEOCR_VL_PORT (default 8080),
+# PADDLE_PDX_MODEL_SOURCE (BOS|ModelScope).
+# GraphInsight connects exclusively via HTTP (SSRF-guarded) and never mounts docker.sock.
+
+services:
+  paddleocr-vl-parser:
+    image: ${PADDLEOCR_VL_IMAGE:-ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest}
+    container_name: graphinsight-paddleocr-vl
+    ports:
+      - "127.0.0.1:${PADDLEOCR_VL_PORT:-8080}:8080"
+    environment:
+      - PADDLE_PDX_MODEL_SOURCE=${PADDLE_PDX_MODEL_SOURCE:-BOS}
+    volumes:
+      - ./paddleocr-vl-models:/root/.paddlex
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

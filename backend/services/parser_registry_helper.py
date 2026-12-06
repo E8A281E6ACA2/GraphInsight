@@ -27,19 +27,19 @@ def normalize_parser_extensions(raw_extensions: Optional[Iterable[str]]) -> List
     return cleaned or list(_DEFAULT_EXTENSIONS)
 
 
-def build_mineru_deploy_guide(device_mode: str = "cuda", port: int = 8009) -> Dict[str, Any]:
+def build_mineru_deploy_guide(device_mode: str = "cuda", port: int = 8031) -> Dict[str, Any]:
     """Return standalone Docker Compose template & health hints for MinerU self-hosting."""
     mode = (device_mode or "cuda").strip().lower()
     if mode not in {"cuda", "cpu"}:
         mode = "cuda"
-    listen_port = int(port or 8009)
+    listen_port = int(port or 8031)
     if listen_port < 1024 or listen_port > 65535:
-        listen_port = 8009
+        listen_port = 8031
 
     compose_yaml = (
         "services:\n"
         "  mineru-parser:\n"
-        "    image: opendatalab/mineru:latest\n"
+        "    image: ${MINERU_IMAGE:-opendatalab/mineru:latest}\n"
         "    container_name: graphinsight-mineru-parser\n"
         "    ports:\n"
         f'      - "127.0.0.1:{listen_port}:8009"\n'
@@ -63,6 +63,7 @@ def build_mineru_deploy_guide(device_mode: str = "cuda", port: int = 8009) -> Di
         "health_path": "/health",
         "compose_yaml": compose_yaml,
         "cli_start_command": "docker compose -f docker/docker-compose.parser-mineru.yml up -d",
+        "profiles_start_command": "docker compose -f docker/docker-compose.parsers.yml --profile mineru up -d",
     }
 
 

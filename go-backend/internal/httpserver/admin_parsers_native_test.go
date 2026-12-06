@@ -381,7 +381,7 @@ func TestStage23ParsersSSRFModesCompareFallbackAndGuards(t *testing.T) {
 	reqGuide.Header.Set("Authorization", "Bearer "+adminJWT)
 	recGuide := httptest.NewRecorder()
 	guarded.ServeHTTP(recGuide, reqGuide)
-	if recGuide.Code != http.StatusOK || !strings.Contains(recGuide.Body.String(), "8009") {
+	if recGuide.Code != http.StatusOK || !strings.Contains(recGuide.Body.String(), "8031") {
 		t.Fatalf("expected 200 deploy guide, got %d body=%s", recGuide.Code, recGuide.Body.String())
 	}
 

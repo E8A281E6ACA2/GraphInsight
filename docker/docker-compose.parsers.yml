@@ -1,0 +1,43 @@
+# Unified opt-in parser services Compose file using profiles.
+# Usage:
+#   docker compose -f docker/docker-compose.parsers.yml --profile mineru up -d
+#   docker compose -f docker/docker-compose.parsers.yml --profile paddleocr-vl up -d
+#   docker compose -f docker/docker-compose.parsers.yml --profile mineru --profile paddleocr-vl up -d
+# Optional mirror override:
+#   MINERU_IMAGE=cache.qs.al/opendatalab/mineru:latest MINERU_PORT=8031
+
+services:
+  mineru-parser:
+    profiles: ["mineru"]
+    image: ${MINERU_IMAGE:-opendatalab/mineru:latest}
+    container_name: graphinsight-mineru-parser
+    ports:
+      - "127.0.0.1:${MINERU_PORT:-8031}:8009"
+    environment:
+      - MINERU_DEVICE_MODE=${MINERU_DEVICE_MODE:-cuda}
+      - MINERU_MODEL_SOURCE=${MINERU_MODEL_SOURCE:-modelscope}
+    volumes:
+      - ./mineru-models:/root/.cache/modelscope
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8009/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  paddleocr-vl-parser:
+    profiles: ["paddleocr-vl"]
+    image: ${PADDLEOCR_VL_IMAGE:-ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest}
+    container_name: graphinsight-paddleocr-vl
+    ports:
+      - "127.0.0.1:${PADDLEOCR_VL_PORT:-8080}:8080"
+    environment:
+      - PADDLE_PDX_MODEL_SOURCE=${PADDLE_PDX_MODEL_SOURCE:-BOS}
+    volumes:
+      - ./paddleocr-vl-models:/root/.paddlex
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

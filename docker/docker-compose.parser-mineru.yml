@@ -1,12 +1,14 @@
 # Standalone template for customer self-hosted MinerU document parser service.
+# Optional env vars: MINERU_IMAGE (mirror prefix), MINERU_PORT (default 8031),
+# MINERU_DEVICE_MODE (cuda|cpu), MINERU_MODEL_SOURCE (modelscope|huggingface).
 # GraphInsight connects exclusively via HTTP (SSRF-guarded) and never mounts docker.sock.
 
 services:
   mineru-parser:
-    image: opendatalab/mineru:latest
+    image: ${MINERU_IMAGE:-opendatalab/mineru:latest}
     container_name: graphinsight-mineru-parser
     ports:
-      - "127.0.0.1:8009:8009"
+      - "127.0.0.1:${MINERU_PORT:-8031}:8009"
     environment:
       - MINERU_DEVICE_MODE=${MINERU_DEVICE_MODE:-cuda}
       - MINERU_MODEL_SOURCE=${MINERU_MODEL_SOURCE:-modelscope}

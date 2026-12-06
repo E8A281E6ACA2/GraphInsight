@@ -33,8 +33,9 @@ def main() -> None:
     exts = normalize_parser_extensions([" .PDF ", "md", "pdf", ".DOCX"])
     assert exts == ["pdf", "md", "docx"], exts
 
-    guide = build_mineru_deploy_guide(device_mode="cpu", port=8009)
-    assert guide["service_port"] == 8009
+    guide = build_mineru_deploy_guide(device_mode="cpu")
+    assert guide["service_port"] == 8031
+    assert '127.0.0.1:8031:8009' in guide["compose_yaml"]
     assert "MINERU_DEVICE_MODE=cpu" in guide["compose_yaml"]
     assert "/file_parse" == guide["endpoint_path"]
 

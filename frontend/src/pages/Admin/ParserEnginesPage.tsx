@@ -86,7 +86,7 @@ export default function ParserEnginesPage() {
   const [nameInput, setNameInput] = useState('');
   const [providerInput, setProviderInput] = useState('mineru');
   const [modeInput, setModeInput] = useState('local_self_hosted');
-  const [baseUrlInput, setBaseUrlInput] = useState('http://127.0.0.1:8009');
+  const [baseUrlInput, setBaseUrlInput] = useState('http://127.0.0.1:8031');
   const [endpointInput, setEndpointInput] = useState('/file_parse');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearKeyInput, setClearKeyInput] = useState(false);
@@ -145,7 +145,7 @@ export default function ParserEnginesPage() {
     setNameInput('');
     setProviderInput('mineru');
     setModeInput('local_self_hosted');
-    setBaseUrlInput('http://127.0.0.1:8009');
+    setBaseUrlInput('http://127.0.0.1:8031');
     setEndpointInput('/file_parse');
     setApiKeyInput('');
     setClearKeyInput(false);

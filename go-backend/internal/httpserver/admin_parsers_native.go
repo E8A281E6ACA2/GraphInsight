@@ -376,13 +376,13 @@ func probeSingleParserEngine(
 func buildParserDeployGuidePayload() map[string]interface{} {
 	composeYAML := strings.TrimSpace(`services:
   mineru-parser:
-    image: opendatalab/mineru:latest
+    image: ${MINERU_IMAGE:-opendatalab/mineru:latest}
     container_name: graphinsight-mineru-parser
     ports:
-      - "127.0.0.1:8009:8009"
+      - "127.0.0.1:${MINERU_PORT:-8031}:8009"
     environment:
-      - MINERU_DEVICE_MODE=cuda
-      - MINERU_MODEL_SOURCE=modelscope
+      - MINERU_DEVICE_MODE=${MINERU_DEVICE_MODE:-cuda}
+      - MINERU_MODEL_SOURCE=${MINERU_MODEL_SOURCE:-modelscope}
     volumes:
       - ./mineru-models:/root/.cache/modelscope
     healthcheck:
@@ -393,12 +393,14 @@ func buildParserDeployGuidePayload() map[string]interface{} {
     restart: unless-stopped`)
 	paddleComposeYAML := strings.TrimSpace(`services:
   paddleocr-vl-parser:
-    image: ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest
+    image: ${PADDLEOCR_VL_IMAGE:-ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest}
     container_name: graphinsight-paddleocr-vl
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${PADDLEOCR_VL_PORT:-8080}:8080"
     environment:
-      - PADDLE_PDX_MODEL_SOURCE=BOS
+      - PADDLE_PDX_MODEL_SOURCE=${PADDLE_PDX_MODEL_SOURCE:-BOS}
+    volumes:
+      - ./paddleocr-vl-models:/root/.paddlex
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 20s
@@ -406,16 +408,17 @@ func buildParserDeployGuidePayload() map[string]interface{} {
       retries: 5
     restart: unless-stopped`)
 	return map[string]interface{}{
-		"service_port":        8009,
-		"recommended_mode":    "local_self_hosted",
-		"recommended_url":     "http://127.0.0.1:8009",
-		"endpoint_path":       "/file_parse",
-		"health_path":         "/health",
-		"compose_yaml":        composeYAML,
-		"cli_start_command":   "docker compose -f docker/docker-compose.parser-mineru.yml up -d",
-		"cpu_fallback_env":    "MINERU_DEVICE_MODE=cpu",
-		"security_note":       "Web server connects strictly over HTTP with SSRF protection and never mounts docker.sock or invokes host shell commands.",
-		"recommended_env_vars": []string{"MINERU_DEVICE_MODE=cuda", "MINERU_MODEL_SOURCE=modelscope"},
+		"service_port":           8031,
+		"recommended_mode":       "local_self_hosted",
+		"recommended_url":        "http://127.0.0.1:8031",
+		"endpoint_path":          "/file_parse",
+		"health_path":            "/health",
+		"compose_yaml":           composeYAML,
+		"cli_start_command":      "docker compose -f docker/docker-compose.parser-mineru.yml up -d",
+		"profiles_start_command": "docker compose -f docker/docker-compose.parsers.yml --profile mineru up -d",
+		"cpu_fallback_env":       "MINERU_DEVICE_MODE=cpu",
+		"security_note":          "Web server connects strictly over HTTP with SSRF protection and never mounts docker.sock or invokes host shell commands.",
+		"recommended_env_vars":   []string{"MINERU_DEVICE_MODE=cuda", "MINERU_MODEL_SOURCE=modelscope", "MINERU_PORT=8031"},
 		"markitdown": map[string]interface{}{
 			"deployment_mode":      "builtin",
 			"supported_extensions": []string{"md", "html", "htm", "csv", "json", "docx", "pdf", "txt"},
@@ -432,15 +435,17 @@ func buildParserDeployGuidePayload() map[string]interface{} {
 				"notes":                "在飞桨 AI Studio 控制台申请 PaddleOCR-VL API Token 后，选择云端 API 模式并填入 Token 即可直接调用。",
 			},
 			"local_self_hosted": map[string]interface{}{
-				"service_port":         8080,
-				"recommended_mode":     "local_self_hosted",
-				"recommended_url":      "http://127.0.0.1:8080",
-				"endpoint_path":        "/layout-parsing",
-				"health_path":          "/health",
-				"docker_run_command":   "docker run -d --name graphinsight-paddleocr-vl --gpus all -p 127.0.0.1:8080:8080 ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest",
-				"cli_start_command":    "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device gpu:0",
-				"cpu_fallback_command": "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device cpu",
-				"compose_yaml":         paddleComposeYAML,
+				"service_port":           8080,
+				"recommended_mode":       "local_self_hosted",
+				"recommended_url":        "http://127.0.0.1:8080",
+				"endpoint_path":          "/layout-parsing",
+				"health_path":            "/health",
+				"compose_file":           "docker/docker-compose.parser-paddleocr-vl.yml",
+				"profiles_start_command": "docker compose -f docker/docker-compose.parsers.yml --profile paddleocr-vl up -d",
+				"docker_run_command":     "docker run -d --name graphinsight-paddleocr-vl --gpus all -p 127.0.0.1:8080:8080 ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl:latest",
+				"cli_start_command":      "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device gpu:0",
+				"cpu_fallback_command":   "paddlex --serve --pipeline PaddleOCR-VL --port 8080 --device cpu",
+				"compose_yaml":           paddleComposeYAML,
 			},
 		},
 	}
