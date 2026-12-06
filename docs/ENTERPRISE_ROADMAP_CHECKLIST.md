@@ -1,5 +1,14 @@
 # GraphInsight 企业级改造执行清单（Step-by-Step）
 
+## 2026-12-07 通用强类型本体、MinerU 预解析直导、多模态资产、通用时空插件、联邦桥接与外延服务化（WP1–WP6）
+
+- **工程定位（100% 通用产品内核）**：所有新增 PG 表结构、Go 控制面、Python 抽取与分块均不硬编码任何垂直行业词表；垂直领域通过 KB 级自定义本体、`chunking_profile_json` 与 `normalizer_plugin_json` 外部注入。
+- **WP1 强类型原子本体与防扁平化**（本地提交 `608fe77`）：新增 `migrate_typed_ontology_and_events.py`（`kb_ontology_profiles`、`kb_knowledge_events`、`kb_entity_attributes`、`kb_fact_measurements` 及 `knowledge_bases` 扩展列，已应用于 PG16 `:5434`）、`validate_atomic_ontology_schema`（禁止复合类名与裸 `entity`，强制谓词端点闭合）、`validate_typed_extraction` / `sanitize_typed_extraction`（连续原文子串、220 字软上限、DAG 无环）、`TypedOntologyExtractor`（阿里云百炼/OpenAI JSON Mode、限流、预算熔断、1-shot 修复与 Batch JSONL）及 Go `/api/v1/admin/ontologies*` 控制面。
+- **WP2 MinerU 4.2.1 只读预解析直导与首页专抽**（本地提交 `608fe77`）：新增 `migrate_chunk_provenance_and_frontmatter.py`、`StructuredChunker.chunk_blocks`（按 KB `chunking_profile_json` 驱动层标识与参考文献截断，保留 `section_path`/`page_idx`/`block_indices`/`bbox_json`/`text_layer`/`image_sources`）、`mineru_bundle_importer.py`（SHA-256 校验、零重复 OCR、`import_mineru_bundle` 任务）与 `frontmatter_extractor.py`（`primary_org` 原文必现与 `(name, primary_org)` 人物消歧）。
+- **WP3–WP5 多模态、通用时空插件与受控联邦桥接**（本地提交 `ced3d43`）：新增 `migrate_media_assets.py` / `migrate_spatiotemporal_norms.py` / `migrate_federation_bridge.py`（已应用于 PG16 `:5434`）；`vlm_media_aligner.py` 强制文本模型（如 `qwen-flash`）禁传 `image_url`，`MediaService` 与 `/api/media/*` 补齐 160×160 `.webp` 缩略图缓存；`spatiotemporal_normalizer.py` 提供 `NormalizerDictionaryPlugin` 外部词典槽位；`scope_contract.py`、`scope.go` 与 `federation_bridge_service.py` 实现 `kb_kind="federation_bridge"` 多库读取校验及 `origin != 'model_candidate'` 入图门禁。
+- **WP6 Go 网关外延服务化**（本地提交 `972eafe`、`4d10c36`）：新增 `/api/v1/graph/subgraph`（硬限 `max_nodes<=200` / `max_edges<=400`）、`/api/v1/graph/expand`（硬限 `+20`）、`/api/v1/retrieval/evidence-pack`（复用已有 Python 内部 `/api/internal/docqa/retrieval-diagnostics`，保持 10 条内部路由清单不变），全部受 Scoped API Key 与联邦权限约束。
+- **验证事实**：Go `go test -race ./...` 全通、Python `check_batch1_wp1_wp2_unit.py`（6/6）、`check_batch2_wp3_wp4_wp5_unit.py`（4/4）、`run_unified_boundary_guards.py`（30/30）、前端 `node --test`（68/68）+ `tsc`/`vite build` 均通过；并通过 `agriheritage-ai`（WP7）完成 5434/7688/8081/8010 真机联调（3 库创建、753 实体/546 关系/189 事件/43 缩略图、Scoped API Key 200/403 验证通过）。未执行 `git push`。
+
 ## 2026-11-24 B09–B11 对标 WeKnora 0.9.0 与图谱原生优势三批次总任务拆解规划（Stage 13–22 / 13 张工单已审校定稿，待用户拍板启动）
 
 - 规划与独立审校产物（基于整合基线 `HEAD ff5f5ef`，`0` 源码修改、`0` 线上环境扰动）：
