@@ -35,6 +35,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  Add,
   AutoGraph,
   Close,
   DeleteOutline,
@@ -66,16 +67,22 @@ import {
   type DocumentVerificationSnapshot,
 } from '../../services/documents';
 import {
+  buildRetrievalProfileForIndexMode,
+  createAdminKnowledgeBase,
   getAdminKnowledgeBaseDetail,
   getDocumentChunks,
   getKBPublications,
   previewChunksLive,
   resetDocumentChunkOverride,
+  resolveKBIndexMode,
   runKbRecallTest,
+  updateAdminKnowledgeBase,
   updateDocumentChunkOverride,
   updateKBParserProfile,
+  type AdminKBRecord,
   type DocumentChunkItem,
   type DocumentChunksResponse,
+  type KBIndexMode,
   type KBPublicationSummaryItem,
   type KBPublicationsSummary,
 } from '../../services/kbGovernanceService';
@@ -161,6 +168,15 @@ const KnowledgeBasePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState(0);
   const [knowledgeBases, setKnowledgeBases] = useState<WorkspaceKnowledgeBase[]>([]);
   const [selectedKbId, setSelectedKbId] = useState<string>(storeKbId || '');
+  const [currentKbDetail, setCurrentKbDetail] = useState<AdminKBRecord | null>(null);
+
+  const [kbDialogMode, setKbDialogMode] = useState<'create' | 'edit' | null>(null);
+  const [kbFormName, setKbFormName] = useState('');
+  const [kbFormSlug, setKbFormSlug] = useState('');
+  const [kbFormDesc, setKbFormDesc] = useState('');
+  const [kbFormIndexMode, setKbFormIndexMode] = useState<KBIndexMode>('hybrid');
+  const [kbDialogError, setKbDialogError] = useState('');
+  const [savingKbMeta, setSavingKbMeta] = useState(false);
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [deletedDocuments, setDeletedDocuments] = useState<DeletedDocumentItem[]>([]);
@@ -272,6 +288,7 @@ const KnowledgeBasePage: React.FC = () => {
           getAdminKnowledgeBaseDetail(selectedKbId).catch(() => null),
         ]);
         setPubSummary(pubRes);
+        setCurrentKbDetail(kbDetail);
         if (kbDetail?.parser_profile) {
           setExistingParserProfile({ ...kbDetail.parser_profile });
           const parsedCfg = parseParserProfileConfig(kbDetail.parser_profile);
@@ -289,6 +306,7 @@ const KnowledgeBasePage: React.FC = () => {
         }
       } else {
         setPubSummary(null);
+        setCurrentKbDetail(null);
       }
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('kbGov.loadFailed')));
@@ -304,6 +322,92 @@ const KnowledgeBasePage: React.FC = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const currentIndexMode = useMemo(
+    () => resolveKBIndexMode(currentKbDetail?.retrieval_profile),
+    [currentKbDetail]
+  );
+
+  const indexModeLabel =
+    currentIndexMode === 'graph_only'
+      ? '仅知识图谱（Neo4j）'
+      : currentIndexMode === 'vector_only'
+        ? '仅向量检索（Milvus）'
+        : '图谱 + 向量双引擎（Neo4j + Milvus）';
+
+  const openCreateKbDialog = () => {
+    setKbDialogError('');
+    setKbFormName('');
+    setKbFormSlug('');
+    setKbFormDesc('');
+    setKbFormIndexMode('hybrid');
+    setKbDialogMode('create');
+  };
+
+  const openEditKbDialog = () => {
+    if (!selectedKbId) return;
+    const summary = knowledgeBases.find((item) => item.kb_id === selectedKbId);
+    setKbDialogError('');
+    setKbFormName(currentKbDetail?.name || summary?.name || selectedKbId);
+    setKbFormSlug(currentKbDetail?.slug || '');
+    setKbFormDesc(currentKbDetail?.description || '');
+    setKbFormIndexMode(currentIndexMode);
+    setKbDialogMode('edit');
+  };
+
+  const handleSaveKbDialog = async () => {
+    const cleanName = kbFormName.trim();
+    if (!cleanName || cleanName.length > 200) {
+      setKbDialogError('知识库名称不能为空且不能超过 200 个字符');
+      return;
+    }
+    if (kbFormSlug.trim().length > 100) {
+      setKbDialogError('英文标识 Slug 不能超过 100 个字符');
+      return;
+    }
+    setSavingKbMeta(true);
+    setKbDialogError('');
+    setError('');
+    setMessage('');
+    try {
+      const retrievalProfile = {
+        ...(kbDialogMode === 'edit' ? (currentKbDetail?.retrieval_profile || {}) : {}),
+        ...buildRetrievalProfileForIndexMode(kbFormIndexMode),
+      };
+      if (kbDialogMode === 'create') {
+        const activeMeta = knowledgeBases.find((item) => item.kb_id === selectedKbId);
+        const created = await createAdminKnowledgeBase({
+          tenant_id: currentKbDetail?.tenant_id || activeMeta?.tenant_id || 'default',
+          project_id: currentKbDetail?.project_id || activeMeta?.project_id || 'default',
+          name: cleanName,
+          slug: kbFormSlug.trim() || undefined,
+          description: kbFormDesc.trim() || undefined,
+          retrieval_profile: retrievalProfile,
+        });
+        await loadKbCatalog();
+        setSelectedKbId(created.id);
+        setStoreKbId(created.id);
+        setCurrentKbDetail(created);
+        setKbDialogMode(null);
+        setMessage(`已创建知识库「${created.name}」（${created.id}）`);
+      } else if (kbDialogMode === 'edit' && selectedKbId) {
+        const updated = await updateAdminKnowledgeBase(selectedKbId, {
+          name: cleanName,
+          slug: kbFormSlug.trim(),
+          description: kbFormDesc.trim(),
+          retrieval_profile: retrievalProfile,
+        });
+        setCurrentKbDetail(updated);
+        await Promise.all([loadKbCatalog(), loadData(false)]);
+        setKbDialogMode(null);
+        setMessage(`已更新知识库「${updated.name}」`);
+      }
+    } catch (err: unknown) {
+      setKbDialogError(getErrorMessage(err, '保存知识库失败'));
+    } finally {
+      setSavingKbMeta(false);
+    }
+  };
 
   const startEditingChunk = (chunk: DocumentChunkItem) => {
     setEditingChunkId(chunk.chunk_id);
@@ -643,6 +747,17 @@ const KnowledgeBasePage: React.FC = () => {
           </Select>
         </FormControl>
       )}
+      <Button variant="outlined" startIcon={<Add />} onClick={openCreateKbDialog}>
+        新建知识库
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<EditIcon />}
+        disabled={!selectedKbId}
+        onClick={openEditKbDialog}
+      >
+        编辑知识库
+      </Button>
       <AdminLoadingButton
         variant="contained"
         startIcon={<AutoGraph />}
@@ -739,7 +854,15 @@ const KnowledgeBasePage: React.FC = () => {
                     {t('kbGov.activeDocsSubtitle')}
                   </Typography>
                 </Box>
-                <Chip icon={<Shield />} color="primary" variant="outlined" label={t('kbGov.rbacBoundBadge')} />
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Chip
+                    size="small"
+                    color={currentIndexMode === 'hybrid' ? 'secondary' : 'default'}
+                    variant="outlined"
+                    label={indexModeLabel}
+                  />
+                  <Chip icon={<Shield />} color="primary" variant="outlined" label={t('kbGov.rbacBoundBadge')} />
+                </Stack>
               </Stack>
               <Divider sx={{ mb: 2 }} />
               {loading ? (
@@ -1498,6 +1621,75 @@ const KnowledgeBasePage: React.FC = () => {
             onClick={() => void handleClearAll()}
             label="确认清空"
             loadingLabel="清空中..."
+          />
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={kbDialogMode !== null}
+        onClose={() => {
+          if (!savingKbMeta) setKbDialogMode(null);
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>{kbDialogMode === 'create' ? '新建知识库' : '编辑知识库配置'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {kbDialogError && <Alert severity="error">{kbDialogError}</Alert>}
+            <TextField
+              autoFocus
+              required
+              fullWidth
+              size="small"
+              label="知识库名称"
+              placeholder="例如：传统农耕器具研究库"
+              value={kbFormName}
+              onChange={(e) => setKbFormName(e.target.value)}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              label="英文标识 Slug（选填）"
+              placeholder="例如：agri-tools-kb"
+              value={kbFormSlug}
+              onChange={(e) => setKbFormSlug(e.target.value)}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              multiline
+              minRows={2}
+              label="知识库说明（选填）"
+              value={kbFormDesc}
+              onChange={(e) => setKbFormDesc(e.target.value)}
+            />
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="底层索引引擎模式"
+              value={kbFormIndexMode}
+              onChange={(e) => setKbFormIndexMode(e.target.value as KBIndexMode)}
+              helperText="每个知识库统一管理文档、切片及检索策略：支持 Neo4j 知识图谱与 Milvus 向量库双投影隔离，也可按库限定单引擎模式。"
+            >
+              <MenuItem value="hybrid">图谱 + 向量混合双引擎（Neo4j + Milvus，默认推荐）</MenuItem>
+              <MenuItem value="graph_only">仅知识图谱（Neo4j 实体/关系/事件图谱）</MenuItem>
+              <MenuItem value="vector_only">仅向量检索（Milvus 语义切片召回）</MenuItem>
+            </TextField>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={savingKbMeta} onClick={() => setKbDialogMode(null)}>
+            取消
+          </Button>
+          <AdminLoadingButton
+            variant="contained"
+            loading={savingKbMeta}
+            disabled={savingKbMeta || !kbFormName.trim()}
+            onClick={() => void handleSaveKbDialog()}
+            label={kbDialogMode === 'create' ? '创建知识库' : '保存修改'}
+            loadingLabel="保存中..."
           />
         </DialogActions>
       </Dialog>

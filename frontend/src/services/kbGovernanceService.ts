@@ -65,13 +65,54 @@ export interface KBPublicationsSummary {
   publications: KBPublicationSummaryItem[];
 }
 
+export type KBIndexMode = 'hybrid' | 'graph_only' | 'vector_only';
+
 export interface AdminKBRecord {
   id: string;
   tenant_id: string;
   project_id: string;
   name: string;
+  slug?: string | null;
+  description?: string | null;
   status: string;
   parser_profile?: Record<string, unknown>;
+  retrieval_profile?: Record<string, unknown>;
+}
+
+export interface CreateAdminKBInput {
+  tenant_id: string;
+  project_id: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  retrieval_profile?: Record<string, unknown>;
+}
+
+export interface UpdateAdminKBInput {
+  name?: string;
+  slug?: string;
+  description?: string;
+  retrieval_profile?: Record<string, unknown>;
+}
+
+export function buildRetrievalProfileForIndexMode(mode: KBIndexMode): Record<string, unknown> {
+  return {
+    index_mode: mode,
+    enable_graph: mode !== 'vector_only',
+    enable_vector: mode !== 'graph_only',
+  };
+}
+
+export function resolveKBIndexMode(retrievalProfile?: Record<string, unknown> | null): KBIndexMode {
+  const raw = typeof retrievalProfile?.index_mode === 'string' ? retrievalProfile.index_mode : '';
+  if (raw === 'graph_only' || raw === 'vector_only' || raw === 'hybrid') {
+    return raw;
+  }
+  const graphOn = retrievalProfile?.enable_graph !== false;
+  const vectorOn = retrievalProfile?.enable_vector !== false;
+  if (graphOn && !vectorOn) return 'graph_only';
+  if (!graphOn && vectorOn) return 'vector_only';
+  return 'hybrid';
 }
 
 async function govFetch<T>(
@@ -225,6 +266,47 @@ export async function updateKBParserProfile(
     {
       method: 'PATCH',
       body: JSON.stringify({ parser_profile: parserProfile }),
+    },
+    kbId
+  );
+}
+
+export async function createAdminKnowledgeBase(
+  input: CreateAdminKBInput
+): Promise<AdminKBRecord> {
+  const tenantId = input.tenant_id.trim() || 'default';
+  const projectId = input.project_id.trim() || 'default';
+  return govFetch<AdminKBRecord>('/api/v1/admin/knowledge-bases', {
+    method: 'POST',
+    headers: {
+      'X-Tenant-ID': tenantId,
+      'X-Project-ID': projectId,
+    },
+    body: JSON.stringify({
+      tenant_id: tenantId,
+      project_id: projectId,
+      name: input.name.trim(),
+      slug: input.slug?.trim() || undefined,
+      description: input.description?.trim() || undefined,
+      retrieval_profile: input.retrieval_profile,
+    }),
+  });
+}
+
+export async function updateAdminKnowledgeBase(
+  kbId: string,
+  input: UpdateAdminKBInput
+): Promise<AdminKBRecord> {
+  return govFetch<AdminKBRecord>(
+    `/api/v1/admin/knowledge-bases/${encodeURIComponent(kbId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.slug !== undefined ? { slug: input.slug.trim() } : {}),
+        ...(input.description !== undefined ? { description: input.description.trim() } : {}),
+        ...(input.retrieval_profile !== undefined ? { retrieval_profile: input.retrieval_profile } : {}),
+      }),
     },
     kbId
   );
