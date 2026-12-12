@@ -46,10 +46,12 @@ import {
   type GeneratedArtifactItem,
 } from '../../services/stage21WorkspaceUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const ARTIFACT_TYPES = ['html', 'svg', 'mermaid', 'markdown', 'json'] as const;
 
 export default function ArtifactsCenterPage() {
+  const { notifySuccess } = useNotification();
   const [items, setItems] = useState<GeneratedArtifactItem[]>([]);
   const [typeFilter, setTypeFilter] = useState<string>('');
   const [selectedUid, setSelectedUid] = useState<string>('');
@@ -57,7 +59,6 @@ export default function ArtifactsCenterPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUid, setEditingUid] = useState<string | undefined>(undefined);
@@ -135,7 +136,7 @@ export default function ArtifactsCenterPage() {
       setDialogOpen(false);
       await loadList();
       setSelectedUid(saved.artifact_uid);
-      setNotice(editingUid ? `产物已更新至版本 v${saved.version}` : '新产物已创建');
+      notifySuccess(editingUid ? `产物已更新至版本 v${saved.version}` : '新产物已创建');
     } catch (err) {
       setError(getErrorMessage(err, '保存产物失败'));
     } finally {
@@ -148,7 +149,7 @@ export default function ArtifactsCenterPage() {
     try {
       await deleteArtifact(item.artifact_uid);
       await loadList();
-      setNotice(`已删除产物「${item.title}」`);
+      notifySuccess(`已删除产物「${item.title}」`);
     } catch (err) {
       setError(getErrorMessage(err, '删除产物失败'));
     }
@@ -190,7 +191,6 @@ export default function ArtifactsCenterPage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '320px 1fr' }, gap: 2 }}>
             <Card variant="outlined">

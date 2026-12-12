@@ -38,17 +38,18 @@ import {
   validateBrandUploadFile,
 } from '../../services/brandingUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function BrandingPage() {
   const navigate = useNavigate();
   const { refreshBranding } = useBranding();
+  const { notifySuccess } = useNotification();
 
   const [licensed, setLicensed] = useState(false);
   const [edition, setEdition] = useState('community');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [brandName, setBrandName] = useState(DEFAULT_BRANDING.brand_name);
   const [brandSubtitle, setBrandSubtitle] = useState(DEFAULT_BRANDING.brand_subtitle);
@@ -97,7 +98,6 @@ export default function BrandingPage() {
   const handleSave = async () => {
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       await updateAdminBranding({
         brand_name: brandName.trim(),
@@ -111,7 +111,7 @@ export default function BrandingPage() {
         accent_color: normalizeHexColor(accentColor, DEFAULT_BRANDING.accent_color),
       });
       await Promise.all([loadConfig(), refreshBranding()]);
-      setNotice('品牌外观配置已保存并立即生效');
+      notifySuccess('品牌外观配置已保存并立即生效');
     } catch (err) {
       setError(getErrorMessage(err, '保存品牌外观配置失败'));
     } finally {
@@ -129,7 +129,6 @@ export default function BrandingPage() {
       return;
     }
     setError(null);
-    setNotice(null);
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -146,7 +145,7 @@ export default function BrandingPage() {
         content_base64: base64,
       });
       await Promise.all([loadConfig(), refreshBranding()]);
-      setNotice(`已更新 ${slot} 品牌资源`);
+      notifySuccess(`已更新 ${slot} 品牌资源`);
     } catch (err) {
       setError(getErrorMessage(err, '上传品牌资源失败'));
     }
@@ -157,7 +156,7 @@ export default function BrandingPage() {
     try {
       await resetAdminBranding();
       await Promise.all([loadConfig(), refreshBranding()]);
-      setNotice('已重置为系统默认品牌外观');
+      notifySuccess('已重置为系统默认品牌外观');
     } catch (err) {
       setError(getErrorMessage(err, '重置品牌外观失败'));
     }
@@ -203,7 +202,6 @@ export default function BrandingPage() {
             </Alert>
           )}
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.2fr 0.8fr' }, gap: 2.5 }}>
             <Card variant="outlined">

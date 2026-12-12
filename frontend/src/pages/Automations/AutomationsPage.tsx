@@ -56,8 +56,10 @@ import {
 } from '../../services/stage21WorkspaceUtils';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function AutomationsPage() {
+  const { notifySuccess } = useNotification();
   const [kbs, setKbs] = useState<WorkspaceKnowledgeBase[]>([]);
   const [automations, setAutomations] = useState<AIAutomationItem[]>([]);
   const [pendingRuns, setPendingRuns] = useState<AutomationRunItem[]>([]);
@@ -66,7 +68,6 @@ export default function AutomationsPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [nameInput, setNameInput] = useState('');
@@ -152,7 +153,7 @@ export default function AutomationsPage() {
       setCreateOpen(false);
       setNameInput('');
       await loadAll();
-      setNotice('已创建自动化任务');
+      notifySuccess('已创建自动化任务');
     } catch (err) {
       setError(getErrorMessage(err, '创建自动化任务失败'));
     } finally {
@@ -162,11 +163,10 @@ export default function AutomationsPage() {
 
   const handleTrigger = async (item: AIAutomationItem) => {
     setError(null);
-    setNotice(null);
     try {
       const res = await triggerAutomation(item.automation_uid, item.kb_id);
       const statusMeta = formatAutomationStatusMeta(res.run.status);
-      setNotice(`已触发「${item.name}」: ${statusMeta.label} (epoch=${res.run.fencing_epoch})`);
+      notifySuccess(`已触发「${item.name}」: ${statusMeta.label} (epoch=${res.run.fencing_epoch})`);
       await loadAll();
     } catch (err) {
       setError(getErrorMessage(err, '触发自动化任务失败'));
@@ -177,7 +177,7 @@ export default function AutomationsPage() {
     setError(null);
     try {
       await resolveAutomationRunApproval(run.run_uid, approve, run.kb_id, approve ? undefined : '人工审批驳回');
-      setNotice(approve ? `已批准执行 ${run.run_uid}` : `已驳回执行 ${run.run_uid}`);
+      notifySuccess(approve ? `已批准执行 ${run.run_uid}` : `已驳回执行 ${run.run_uid}`);
       await loadAll();
     } catch (err) {
       setError(getErrorMessage(err, '审批操作失败'));
@@ -188,7 +188,7 @@ export default function AutomationsPage() {
     setError(null);
     try {
       await deleteAutomation(item.automation_uid, item.kb_id);
-      setNotice(`已删除任务「${item.name}」`);
+      notifySuccess(`已删除任务「${item.name}」`);
       await loadAll();
     } catch (err) {
       setError(getErrorMessage(err, '删除任务失败'));
@@ -218,7 +218,6 @@ export default function AutomationsPage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           {/* Pending Human Approval Inbox */}
           <Card variant="outlined" sx={{ borderColor: pendingRuns.length > 0 ? '#f59e0b' : undefined }}>

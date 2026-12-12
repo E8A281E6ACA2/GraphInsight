@@ -22,9 +22,10 @@ import (
 const (
 	modelsCanonicalPath = "/api/v1/admin/models"
 	modelsRoutePrefix   = "/api/v1/admin/models/"
-	modelProbeTimeout   = 10 * time.Second
-	modelProbeBodyLimit = 1 << 20 // 1 MiB
-	modelJSONBodyLimit  = 64 * 1024
+	modelProbeTimeout         = 10 * time.Second
+	modelProbeBodyLimit       = 1 << 20 // 1 MiB
+	modelProbeCatalogMaxItems = 1000
+	modelJSONBodyLimit        = 64 * 1024
 )
 
 type modelConfigAuthzStore interface {
@@ -732,7 +733,7 @@ func parseProbeCatalogIDs(body []byte) []string {
 			return
 		}
 		seen[trimmed] = struct{}{}
-		if len(out) < 50 {
+		if len(out) < modelProbeCatalogMaxItems {
 			out = append(out, trimmed)
 		}
 	}
@@ -1441,7 +1442,7 @@ func buildAdminModelsHandler(
 				return
 			}
 			WriteJSON(w, http.StatusOK, "获取成功", item)
-		case http.MethodPut:
+		case http.MethodPut, http.MethodPatch:
 			actor, ok := authorizeModelConfigRequest(w, r, cfg, logger, authzStore, modelStore, rawStore, "config:write", "model_config_write_rejected", modelUID)
 			if !ok {
 				return

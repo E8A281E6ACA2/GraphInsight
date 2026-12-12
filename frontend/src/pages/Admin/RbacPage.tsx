@@ -13,7 +13,6 @@ import {
   InputLabel,
   MenuItem,
   Select,
-  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -37,6 +36,7 @@ import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { getAdminSessionEpoch, useAdminSessionEpoch } from '../../utils/adminAuth';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const scopeOptions: ScopeType[] = ['global', 'tenant', 'project', 'kb'];
 
@@ -57,13 +57,13 @@ const RbacEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  const [bindingLoading, setBindingLoading] = useState(false);
  const [bindingError, setBindingError] = useState('');
  const alive = () => mounted.current && epoch === getAdminSessionEpoch();
+  const { notifyInfo, notifySuccess, notifyWarning } = useNotification();
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [bindings, setBindings] = useState<BindingItem[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<number | ''>('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
@@ -141,7 +141,7 @@ const RbacEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  setSelectedUserId('');
  setBindings([]);
  setBindingError('');
- setMessage('用户已不在目录中，请重新选择用户');
+ notifyWarning('用户已不在目录中，请重新选择用户');
  } else if (userId) {
  await loadBindings(userId);
  }
@@ -160,7 +160,6 @@ const RbacEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  setBindingError('');
  setBindingReady(false);
  setBindingLoading(false);
- setMessage('');
  if (value) void loadBindings(value);
  };
 
@@ -173,17 +172,17 @@ const RbacEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  setSaving(true);
  setBindingReady(false);
  setBindingError('');
- setMessage('');
  const valid = () => alive() && selection.current === userId;
  try {
  await operation();
  if (!valid()) return;
- setMessage('操作响应成功；正在读取权威绑定列表');
+ notifyInfo('操作响应成功；正在读取权威绑定列表');
  const confirmed = await loadBindings(userId);
- if (valid() && !confirmed) setMessage('操作响应成功；列表未确认，请重试读取（不会重放写入）');
+ if (valid() && confirmed) notifySuccess('权限绑定已更新');
+ if (valid() && !confirmed) notifyWarning('操作响应成功；列表未确认，请重试读取（不会重放写入）');
  } catch (err: unknown) {
  if (!valid()) return;
- setMessage('操作失败或结果未知；未自动重放写入，请核对权威列表');
+ notifyWarning('操作失败或结果未知；未自动重放写入，请核对权威列表');
  setBindingError(getErrorMessage(err, '绑定操作失败'));
  await loadBindings(userId);
  } finally {
@@ -385,13 +384,6 @@ const RbacEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
           </Card>
         </Stack>
       </Container>
-
-      <Snackbar
-        open={!!message}
-        autoHideDuration={3000}
-        onClose={() => setMessage('')}
-        message={message}
-      />
     </AdminLayout>
   );
 };

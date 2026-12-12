@@ -67,13 +67,14 @@ import {
   type WebSearchProviderType,
 } from '../../services/webSearchUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const ToolboxPage: React.FC = () => {
   const { t } = useI18n();
+  const { notifySuccess } = useNotification();
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
 
   // MCP State
   const [servers, setServers] = useState<MCPServer[]>([]);
@@ -189,7 +190,6 @@ const ToolboxPage: React.FC = () => {
 
   const handleSaveMcp = async () => {
     setError('');
-    setMessage('');
     const urlCheck = validateMCPEndpointUrl(mcpEndpoint, mcpTransport, mcpAllowPrivate);
     if (!urlCheck.ok) {
       setError(urlCheck.error || t('toolbox.invalidConfig'));
@@ -224,7 +224,7 @@ const ToolboxPage: React.FC = () => {
         setServers((prev) =>
           prev.map((s) => (s.server_uid === updated.server_uid ? updated : s))
         );
-        setMessage(t('toolbox.mcpSaved'));
+        notifySuccess(t('toolbox.mcpSaved'));
       } else {
         const created = await mcpService.createServer({
           server_uid: mcpUid.trim() || undefined,
@@ -239,7 +239,7 @@ const ToolboxPage: React.FC = () => {
         });
         setServers((prev) => [...prev, created]);
         setSelectedServerUid(created.server_uid);
-        setMessage(t('toolbox.mcpSaved'));
+        notifySuccess(t('toolbox.mcpSaved'));
       }
       setMcpDialogOpen(false);
     } catch (err: unknown) {
@@ -251,7 +251,6 @@ const ToolboxPage: React.FC = () => {
 
   const handleDeleteMcp = async (srv: MCPServer) => {
     setError('');
-    setMessage('');
     try {
       await mcpService.deleteServer(srv.server_uid);
       const next = servers.filter((s) => s.server_uid !== srv.server_uid);
@@ -259,7 +258,7 @@ const ToolboxPage: React.FC = () => {
       if (selectedServerUid === srv.server_uid) {
         setSelectedServerUid(next[0]?.server_uid || null);
       }
-      setMessage(t('toolbox.mcpDeleted'));
+      notifySuccess(t('toolbox.mcpDeleted'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('toolbox.deleteFailed')));
     }
@@ -268,7 +267,6 @@ const ToolboxPage: React.FC = () => {
   const handleDiscoverTools = async (srv: MCPServer) => {
     setDiscoveringUid(srv.server_uid);
     setError('');
-    setMessage('');
     try {
       const res = await mcpService.discoverTools(srv.server_uid);
       setServers((prev) =>
@@ -276,7 +274,7 @@ const ToolboxPage: React.FC = () => {
       );
       setToolsByServer((prev) => ({ ...prev, [srv.server_uid]: res.tools || [] }));
       setSelectedServerUid(srv.server_uid);
-      setMessage(`${t('toolbox.discoverSuccess')} (${res.sync_status})`);
+      notifySuccess(`${t('toolbox.discoverSuccess')} (${res.sync_status})`);
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('toolbox.discoverFailed')));
     } finally {
@@ -330,7 +328,6 @@ const ToolboxPage: React.FC = () => {
 
   const handleSaveWs = async () => {
     setError('');
-    setMessage('');
     const check = validateWebSearchProviderInput({
       name: wsName,
       provider_type: wsType,
@@ -365,7 +362,7 @@ const ToolboxPage: React.FC = () => {
                 : p
           )
         );
-        setMessage(t('toolbox.wsSaved'));
+        notifySuccess(t('toolbox.wsSaved'));
       } else {
         const created = await webSearchService.createProvider({
           provider_uid: wsUid.trim() || undefined,
@@ -380,7 +377,7 @@ const ToolboxPage: React.FC = () => {
           ...prev.map((p) => (created.is_default ? { ...p, is_default: false } : p)),
           created,
         ]);
-        setMessage(t('toolbox.wsSaved'));
+        notifySuccess(t('toolbox.wsSaved'));
       }
       setWsDialogOpen(false);
     } catch (err: unknown) {
@@ -392,11 +389,10 @@ const ToolboxPage: React.FC = () => {
 
   const handleDeleteWs = async (item: WebSearchProviderItem) => {
     setError('');
-    setMessage('');
     try {
       await webSearchService.deleteProvider(item.provider_uid);
       setProviders((prev) => prev.filter((p) => p.provider_uid !== item.provider_uid));
-      setMessage(t('toolbox.wsDeleted'));
+      notifySuccess(t('toolbox.wsDeleted'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('toolbox.deleteFailed')));
     }
@@ -405,13 +401,12 @@ const ToolboxPage: React.FC = () => {
   const handleProbeWs = async (item: WebSearchProviderItem) => {
     setProbingUid(item.provider_uid);
     setError('');
-    setMessage('');
     try {
       const res = await webSearchService.testProvider(item.provider_uid);
       setProviders((prev) =>
         prev.map((p) => (p.provider_uid === res.provider.provider_uid ? res.provider : p))
       );
-      setMessage(`${item.name}: ${res.test_status} (${res.latency_ms} ms) — ${res.message}`);
+      notifySuccess(`${item.name}: ${res.test_status} (${res.latency_ms} ms) — ${res.message}`);
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('toolbox.probeFailed')));
     } finally {
@@ -431,11 +426,6 @@ const ToolboxPage: React.FC = () => {
         {error && (
           <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2 }}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" onClose={() => setMessage('')} sx={{ mb: 2 }}>
-            {message}
           </Alert>
         )}
 

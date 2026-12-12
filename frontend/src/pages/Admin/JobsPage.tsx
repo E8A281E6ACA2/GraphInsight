@@ -40,6 +40,7 @@ import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { usePageVisible } from '../../hooks/usePageVisible';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 type JobTypeFilter = JobType | '';
 type JobStatusFilter = JobStatus | '';
@@ -120,6 +121,7 @@ const formatDate = (value?: string) => {
 };
 
 const JobsPage: React.FC = () => {
+  const { notifySuccess } = useNotification();
   const pageVisible = usePageVisible();
   const [searchParams] = useSearchParams();
   const [jobs, setJobs] = useState<JobItem[]>([]);
@@ -133,7 +135,6 @@ const JobsPage: React.FC = () => {
   const [kbId, setKbId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [operatingJobId, setOperatingJobId] = useState<number | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState<JobItem | null>(null);
@@ -212,7 +213,7 @@ const JobsPage: React.FC = () => {
         payload: { source: 'admin_jobs_page', force: false },
         max_retries: 3,
       });
-      setMessage('建图任务已创建');
+      notifySuccess('建图任务已创建');
       await loadJobs(false);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '创建建图任务失败'));
@@ -232,7 +233,7 @@ const JobsPage: React.FC = () => {
         payload: { purge_graph: clearKbPurgeGraph },
         max_retries: 1,
       });
-      setMessage('清库任务已创建');
+      notifySuccess('清库任务已创建');
       setClearKbDialogOpen(false);
       setClearKbConfirmText('');
       await loadJobs(false);
@@ -254,7 +255,7 @@ const JobsPage: React.FC = () => {
         payload: {},
         max_retries: 1,
       });
-      setMessage('重建索引任务已创建');
+      notifySuccess('重建索引任务已创建');
       await loadJobs(false);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '创建重建索引任务失败'));
@@ -268,7 +269,7 @@ const JobsPage: React.FC = () => {
       setOperatingJobId(jobId);
       setError('');
       await jobsApi.retryJob(jobId);
-      setMessage(`任务 #${jobId} 已提交重试`);
+      notifySuccess(`任务 #${jobId} 已提交重试`);
       await loadJobs(false);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '重试任务失败'));
@@ -282,7 +283,7 @@ const JobsPage: React.FC = () => {
       setOperatingJobId(jobId);
       setError('');
       await jobsApi.cancelJob(jobId);
-      setMessage(`任务 #${jobId} 已取消`);
+      notifySuccess(`任务 #${jobId} 已取消`);
       await loadJobs(false);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '取消任务失败'));
@@ -349,11 +350,6 @@ const JobsPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>
-            {message}
           </Alert>
         )}
 

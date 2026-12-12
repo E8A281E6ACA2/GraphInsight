@@ -55,12 +55,13 @@ import {
   validateChannelForm,
 } from '../../services/integrationsUtils';
 import type { IMProviderType, IMWebhookChannelItem } from '../../services/integrationsUtils';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export const IntegrationsPage: React.FC = () => {
+  const { notifySuccess } = useNotification();
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   // IM channels state
   const [channels, setChannels] = useState<IMWebhookChannelItem[]>([]);
@@ -109,7 +110,7 @@ export const IntegrationsPage: React.FC = () => {
   const handleCopy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setNoticeMsg(`${label}已复制到剪贴板`);
+      notifySuccess(`${label}已复制到剪贴板`);
     } catch {
       setErrorMsg('无法访问剪贴板，请手动复制');
     }
@@ -161,7 +162,7 @@ export const IntegrationsPage: React.FC = () => {
           clear_agent_uid: !agentUid.trim(),
           is_enabled: isEnabled,
         });
-        setNoticeMsg('IM 渠道配置已更新');
+        notifySuccess('IM 渠道配置已更新');
       } else {
         const res = await integrationsService.createChannel({
           provider,
@@ -200,7 +201,7 @@ export const IntegrationsPage: React.FC = () => {
     setErrorMsg(null);
     try {
       await integrationsService.deleteChannel(channelUid);
-      setNoticeMsg('IM 渠道已移除');
+      notifySuccess('IM 渠道已移除');
       await loadChannels();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : '删除 IM 渠道失败');
@@ -217,11 +218,6 @@ export const IntegrationsPage: React.FC = () => {
           {errorMsg && (
             <Alert severity="error" onClose={() => setErrorMsg(null)}>
               {errorMsg}
-            </Alert>
-          )}
-          {noticeMsg && (
-            <Alert severity="success" onClose={() => setNoticeMsg(null)}>
-              {noticeMsg}
             </Alert>
           )}
 

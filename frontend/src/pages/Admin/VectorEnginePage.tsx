@@ -36,13 +36,14 @@ import {
   type VectorEngineHealth,
 } from '../../services/infraEngineUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function VectorEnginePage() {
+  const { notifySuccess } = useNotification();
   const [loading, setLoading] = useState(false);
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [config, setConfig] = useState<VectorEngineConfig | null>(null);
   const [health, setHealth] = useState<VectorEngineHealth | null>(null);
@@ -100,7 +101,7 @@ export default function VectorEnginePage() {
         clear_token: clearToken,
       });
       setHealth(res);
-      setNotice(`Milvus 探测完成：${res.message}`);
+      notifySuccess(`Milvus 探测完成：${res.message}`);
     } catch (err) {
       setError(getErrorMessage(err, 'Milvus 集合健康探测失败'));
     } finally {
@@ -131,7 +132,7 @@ export default function VectorEnginePage() {
       setConfig(updated);
       setToken('');
       setClearToken(false);
-      setNotice('向量引擎配置已保存');
+      notifySuccess('向量引擎配置已保存');
       await handleProbe();
     } catch (err) {
       setError(getErrorMessage(err, '保存向量引擎配置失败'));
@@ -174,7 +175,6 @@ export default function VectorEnginePage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           {/* KPI Summary Cards */}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>

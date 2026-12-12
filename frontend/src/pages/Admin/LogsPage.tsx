@@ -35,6 +35,7 @@ import AdminLayout from '../../components/Admin/AdminLayout';
 import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 type LogStatusFilter = 'success' | 'failed' | '';
 
@@ -67,6 +68,7 @@ function formatDetailsPretty(raw?: string): string {
 
 const LogsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { notifySuccess } = useNotification();
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -80,7 +82,6 @@ const LogsPage: React.FC = () => {
   const [cleanDays, setCleanDays] = useState(90);
   const [cleanPreview, setCleanPreview] = useState<{ deleted_count: number; days?: number; dry_run?: boolean; cutoff_at?: string } | null>(null);
   const [cleaning, setCleaning] = useState(false);
-  const [message, setMessage] = useState('');
   const [selectedLog, setSelectedLog] = useState<LogItem | null>(null);
 
   const loadLogs = useCallback(async () => {
@@ -132,7 +133,6 @@ const LogsPage: React.FC = () => {
     setCleanDialogOpen(true);
     setCleanPreview(null);
     setError('');
-    setMessage('');
     try {
       setCleaning(true);
       const preview = await logApi.cleanup(cleanDays, true);
@@ -161,10 +161,9 @@ const LogsPage: React.FC = () => {
   const handleCleanLogs = async () => {
     setCleaning(true);
     setError('');
-    setMessage('');
     try {
       const result = await logApi.cleanup(cleanDays, false);
-      setMessage(`已清理 ${result.deleted_count} 条 ${cleanDays} 天前的日志`);
+      notifySuccess(`已清理 ${result.deleted_count} 条 ${cleanDays} 天前的日志`);
       setCleanDialogOpen(false);
       setCleanPreview(null);
       await loadLogs();
@@ -199,11 +198,6 @@ const LogsPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 3 }}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" sx={{ mb: 3 }} onClose={() => setMessage('')}>
-            {message}
           </Alert>
         )}
 

@@ -51,6 +51,7 @@ import {
   type AuditSpillStatus,
 } from '../../services/auditOpsUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   login: '管理员登录',
@@ -112,6 +113,7 @@ function formatAuditOutcome(outcome: string, errorCode?: string | null): string 
 const AuditLedgerPage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { notifySuccess } = useNotification();
 
   const [items, setItems] = useState<AuditEventItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -125,7 +127,6 @@ const AuditLedgerPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
 
   const [spillStatus, setSpillStatus] = useState<AuditSpillStatus | null>(null);
   const [spillDenied, setSpillDenied] = useState(false);
@@ -175,11 +176,10 @@ const AuditLedgerPage: React.FC = () => {
   const handleReplaySpill = async () => {
     setReplaying(true);
     setError('');
-    setMessage('');
     try {
       const res = await auditOpsService.replayAuditSpill();
       setReplaySummary(res);
-      setMessage(
+      notifySuccess(
         `${t('auditLedger.replaySuccess')} (replayed=${res.replayed_count}, duplicate=${res.duplicate_skipped}, torn=${res.torn_skipped}, remaining=${res.remaining_lines})`
       );
       await loadEventsAndSpill();
@@ -216,11 +216,6 @@ const AuditLedgerPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setError('')}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" sx={{ mb: 2.5 }} onClose={() => setMessage('')}>
-            {message}
           </Alert>
         )}
 

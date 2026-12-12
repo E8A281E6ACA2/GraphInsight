@@ -40,13 +40,14 @@ import {
   type StorageProviderId,
 } from '../../services/infraEngineUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function StorageEnginePage() {
+  const { notifySuccess } = useNotification();
   const [loading, setLoading] = useState(false);
   const [probing, setProbing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [activeProvider, setActiveProvider] = useState<StorageProviderId>('local');
   const [diskStats, setDiskStats] = useState<LocalStorageDiskStats | null>(null);
@@ -144,7 +145,7 @@ export default function StorageEnginePage() {
         setDiskStats(res.disk_stats);
       }
       if (res.success) {
-        setNotice(res.message);
+        notifySuccess(res.message);
       } else {
         setError(res.message);
       }
@@ -185,7 +186,7 @@ export default function StorageEnginePage() {
       setSecretPreview(updated.object_storage.secret_preview || '');
       setSecretAccessKey('');
       setClearSecret(false);
-      setNotice(`存储引擎配置已保存并激活「${activeProvider}」`);
+      notifySuccess(`存储引擎配置已保存并激活「${activeProvider}」`);
     } catch (err) {
       setError(getErrorMessage(err, '保存存储引擎配置失败'));
     } finally {
@@ -230,7 +231,6 @@ export default function StorageEnginePage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           {/* Provider Selector Card Matrix */}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', xl: 'repeat(4, 1fr)' }, gap: 2 }}>

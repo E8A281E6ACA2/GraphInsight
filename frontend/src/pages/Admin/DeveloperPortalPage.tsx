@@ -65,12 +65,13 @@ import type {
   PlaygroundResponse,
   ScopedAPIKeyItem,
 } from '../../services/developerPortalUtils';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export const DeveloperPortalPage: React.FC = () => {
+  const { notifySuccess } = useNotification();
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   // API Keys state
   const [apiKeys, setApiKeys] = useState<ScopedAPIKeyItem[]>([]);
@@ -170,7 +171,7 @@ export const DeveloperPortalPage: React.FC = () => {
   const handleCopyText = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      setNoticeMsg(`${label}已复制到剪贴板`);
+      notifySuccess(`${label}已复制到剪贴板`);
     } catch {
       setErrorMsg('无法访问剪贴板，请手动复制');
     }
@@ -218,7 +219,7 @@ export const DeveloperPortalPage: React.FC = () => {
     setErrorMsg(null);
     try {
       await developerPortalService.revokeApiKey(keyUid);
-      setNoticeMsg(`密钥 ${keyUid} 已立即吊销`);
+      notifySuccess(`密钥 ${keyUid} 已立即吊销`);
       await loadAll();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : '吊销密钥失败');
@@ -313,7 +314,7 @@ export const DeveloperPortalPage: React.FC = () => {
           allowed_origins: normalizedOrigins,
           is_enabled: wEnabled,
         });
-        setNoticeMsg('嵌入组件配置已更新');
+        notifySuccess('嵌入组件配置已更新');
       } else {
         await developerPortalService.createEmbedWidget({
           name: wName.trim(),
@@ -327,7 +328,7 @@ export const DeveloperPortalPage: React.FC = () => {
           allowed_origins: normalizedOrigins,
           is_enabled: wEnabled,
         });
-        setNoticeMsg('嵌入组件已创建');
+        notifySuccess('嵌入组件已创建');
       }
       setWidgetDialogOpen(false);
       await loadAll();
@@ -342,7 +343,7 @@ export const DeveloperPortalPage: React.FC = () => {
     setErrorMsg(null);
     try {
       await developerPortalService.deleteEmbedWidget(widgetUid);
-      setNoticeMsg('嵌入组件已删除');
+      notifySuccess('嵌入组件已删除');
       await loadAll();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : '删除嵌入组件失败');
@@ -359,11 +360,6 @@ export const DeveloperPortalPage: React.FC = () => {
           {errorMsg && (
             <Alert severity="error" onClose={() => setErrorMsg(null)}>
               {errorMsg}
-            </Alert>
-          )}
-          {noticeMsg && (
-            <Alert severity="success" onClose={() => setNoticeMsg(null)}>
-              {noticeMsg}
             </Alert>
           )}
 

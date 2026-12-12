@@ -31,6 +31,7 @@ import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { getErrorMessage } from '../../utils/errorMessage';
 import { clearAdminSession, getAdminSessionEpoch, useAdminSessionEpoch, syncPreferredAdminHome, getPreferredAdminHome, type AdminHomePath } from '../../utils/adminAuth';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const ProfilePage: React.FC = () => {
  const epoch = useAdminSessionEpoch();
@@ -47,6 +48,7 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  const [confirmDraft, setConfirmDraft] = useState(false);
  const current = (id: number) => mounted.current && epoch === getAdminSessionEpoch() && id === generation.current;
   const navigate = useNavigate();
+  const { notifySuccess } = useNotification();
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
   const [formData, setFormData] = useState({
     email: '',
@@ -56,7 +58,6 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [preferredHome, setPreferredHomeState] = useState<AdminHomePath>(getPreferredAdminHome());
 
@@ -85,7 +86,6 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
  setLoading(true);
  setStale(true);
  setError('');
- setSuccess('');
  try {
  const data = await profileApi.getProfile();
  if (!current(id)) return;
@@ -106,7 +106,6 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
     try {
       setSaving(true);
       setError('');
-      setSuccess('');
 
       // 验证邮箱格式
       if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
@@ -127,7 +126,7 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
       if (!current(id)) return;
  dirty.current.clear();
  applyProfile(updated, false);
-      setSuccess('保存成功！');
+      notifySuccess('保存成功！');
     } catch (err: unknown) {
       if (current(id)) setError(getErrorMessage(err, '保存失败'));
     } finally {
@@ -176,12 +175,6 @@ const ProfileEditor: React.FC<{ epoch: number }> = ({ epoch }) => {
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
             {error}
-          </Alert>
-        )}
-
-        {success && (
-          <Alert severity="success" sx={{ mb: 3 }} onClose={() => setSuccess('')}>
-            {success}
           </Alert>
         )}
 

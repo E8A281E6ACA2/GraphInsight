@@ -42,8 +42,10 @@ import {
   type LicenseUsageCounters,
 } from '../../services/licenseUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function LicensePage() {
+  const { notifySuccess } = useNotification();
   const [license, setLicense] = useState<EffectiveLicenseInfo | null>(null);
   const [usage, setUsage] = useState<LicenseUsageCounters>({ users: 0, knowledge_bases: 0, documents: 0 });
   const [tokenInput, setTokenInput] = useState('');
@@ -52,7 +54,6 @@ export default function LicensePage() {
   const [activating, setActivating] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadLicense = useCallback(async () => {
     setLoading(true);
@@ -85,7 +86,7 @@ export default function LicensePage() {
   const handleCopyFingerprint = async () => {
     if (license?.machine_fingerprint && navigator.clipboard) {
       await navigator.clipboard.writeText(license.machine_fingerprint);
-      setNotice('设备指纹已复制到剪贴板');
+      notifySuccess('设备指纹已复制到剪贴板');
     }
   };
 
@@ -101,7 +102,7 @@ export default function LicensePage() {
     try {
       const res = await verifyPreviewLicense(tokenInput.trim());
       setPreviewResult(res);
-      setNotice('离线令牌签名与设备指纹校验通过（尚未写入激活）');
+      notifySuccess('离线令牌签名与设备指纹校验通过（尚未写入激活）');
     } catch (err) {
       setError(getErrorMessage(err, '离线验签失败'));
     } finally {
@@ -123,7 +124,7 @@ export default function LicensePage() {
       setUsage(res.usage);
       setPreviewResult(null);
       setTokenInput('');
-      setNotice(`已成功激活 ${res.license.edition.toUpperCase()} 授权`);
+      notifySuccess(`已成功激活 ${res.license.edition.toUpperCase()} 授权`);
     } catch (err) {
       setError(getErrorMessage(err, '激活离线授权失败'));
     } finally {
@@ -137,7 +138,7 @@ export default function LicensePage() {
       const res = await resetAdminLicense();
       setLicense(res);
       setPreviewResult(null);
-      setNotice('已重置为社区基础版默认授权');
+      notifySuccess('已重置为社区基础版默认授权');
     } catch (err) {
       setError(getErrorMessage(err, '重置授权状态失败'));
     }
@@ -172,7 +173,6 @@ export default function LicensePage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
           {license?.readonly_grace && (
             <Alert severity="warning">
               当前处于「{statusBadge.label}」模式：核心查询保持可用，请尽快在下方激活新授权以恢复完整写操作权限。

@@ -70,6 +70,7 @@ import { webSearchService } from '../../services/webSearchService';
 import type { WebSearchProviderItem } from '../../services/webSearchUtils';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 interface AgentDraftState {
   isNew: boolean;
@@ -150,6 +151,7 @@ function createEmptyDraft(): AgentDraftState {
 
 const AgentStudioPage: React.FC = () => {
   const { t } = useI18n();
+  const { notifySuccess } = useNotification();
   const [agents, setAgents] = useState<AgentProfileItem[]>([]);
   const [models, setModels] = useState<ModelConfigItem[]>([]);
   const [knowledgeBases, setKnowledgeBases] = useState<WorkspaceKnowledgeBase[]>([]);
@@ -165,7 +167,6 @@ const AgentStudioPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -218,14 +219,12 @@ const AgentStudioPage: React.FC = () => {
   const handleSelectAgent = (item: AgentProfileItem) => {
     setSelectedUid(item.agent_uid);
     setDraft(draftFromProfile(item));
-    setMessage('');
     setError('');
   };
 
   const handleNewDraft = () => {
     setSelectedUid(null);
     setDraft(createEmptyDraft());
-    setMessage('');
     setError('');
   };
 
@@ -258,7 +257,7 @@ const AgentStudioPage: React.FC = () => {
           ? { ...cloned.extra_config }
           : {},
     });
-    setMessage(t('agents.clonePrepared'));
+    notifySuccess(t('agents.clonePrepared'));
     setError('');
   };
 
@@ -301,7 +300,6 @@ const AgentStudioPage: React.FC = () => {
 
   const handleSave = async () => {
     setError('');
-    setMessage('');
     const check = validateAgentProfileInput({
       name: draft.name,
       mode: draft.mode,
@@ -343,7 +341,7 @@ const AgentStudioPage: React.FC = () => {
         setAgents((prev) => [...prev, created]);
         setSelectedUid(created.agent_uid);
         setDraft(draftFromProfile(created));
-        setMessage(t('agents.createdSuccess'));
+        notifySuccess(t('agents.createdSuccess'));
       } else {
         const updated = await agentService.updateAgent(draft.agentUid, {
           name: draft.name.trim(),
@@ -363,7 +361,7 @@ const AgentStudioPage: React.FC = () => {
           prev.map((a) => (a.agent_uid === updated.agent_uid ? updated : a))
         );
         setDraft(draftFromProfile(updated));
-        setMessage(t('agents.savedSuccess'));
+        notifySuccess(t('agents.savedSuccess'));
       }
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('agents.saveFailed')));
@@ -375,7 +373,6 @@ const AgentStudioPage: React.FC = () => {
   const handleDelete = async () => {
     if (draft.isNew || draft.isBuiltin || !draft.agentUid) return;
     setError('');
-    setMessage('');
     setSaving(true);
     try {
       await agentService.deleteAgent(draft.agentUid);
@@ -387,7 +384,7 @@ const AgentStudioPage: React.FC = () => {
       } else {
         handleNewDraft();
       }
-      setMessage(t('agents.deletedSuccess'));
+      notifySuccess(t('agents.deletedSuccess'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('agents.deleteFailed')));
     } finally {
@@ -421,11 +418,6 @@ const AgentStudioPage: React.FC = () => {
         {error && (
           <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2 }}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" onClose={() => setMessage('')} sx={{ mb: 2 }}>
-            {message}
           </Alert>
         )}
 

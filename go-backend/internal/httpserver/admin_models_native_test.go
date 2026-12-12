@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -732,5 +733,53 @@ func TestPhase2OllamaDiscoverAndSync(t *testing.T) {
 	handler(recSync2, reqSync2)
 	if recSync2.Code != http.StatusOK || !strings.Contains(recSync2.Body.String(), `"skipped_count":3`) {
 		t.Fatalf("expected skipped_count:3 on second sync, got %d body=%s", recSync2.Code, recSync2.Body.String())
+	}
+}
+
+func TestModelCatalogRetainsOver50AndSupportsPatchUpdate(t *testing.T) {
+	// 1. parseProbeCatalogIDs retains > 50 models (up to modelProbeCatalogMaxItems) and matches tail item
+	items := make([]string, 0, 80)
+	for i := 0; i < 79; i++ {
+		items = append(items, fmt.Sprintf(`{"id":"chat-model-%03d"}`, i))
+	}
+	items = append(items, `{"id":"text-embedding-v4"}`)
+	catalogBody := []byte(`{"data":[` + strings.Join(items, ",") + `]}`)
+
+	ids := parseProbeCatalogIDs(catalogBody)
+	if len(ids) != 80 {
+		t.Fatalf("expected 80 probed model IDs retained, got %d", len(ids))
+	}
+	if !catalogContainsModelID(catalogBody, "text-embedding-v4") {
+		t.Fatalf("expected catalogContainsModelID to match text-embedding-v4 beyond index 50")
+	}
+
+	// 2. PATCH /api/v1/admin/models/{model_uid} updates a model identically to PUT
+	cfg := modelTestConfig("patch-update-secret")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := newFakeModelAuthzAndStore()
+	tok := issueVersionedTestJWT(t, "admin@example.invalid", store.authUserID, 1, cfg.AdminSecretKey)
+	handler := buildAdminModelsHandler(cfg, logger, store, store, store)
+
+	createBody := `{"model_uid":"patch-test-emb","name":"Old Name","category":"embedding","provider":"openai_compatible","base_url":"https://api.example.invalid/v1","model_name":"text-embedding-v3"}`
+	reqCreate := httptest.NewRequest(http.MethodPost, modelsCanonicalPath, strings.NewReader(createBody))
+	reqCreate.Header.Set("Authorization", "Bearer "+tok)
+	reqCreate.Header.Set("Content-Type", "application/json")
+	recCreate := httptest.NewRecorder()
+	handler(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on create, got %d body=%s", recCreate.Code, recCreate.Body.String())
+	}
+
+	patchBody := `{"name":"Updated Embedding","category":"embedding","provider":"openai_compatible","base_url":"https://api.example.invalid/v1","model_name":"text-embedding-v4"}`
+	reqPatch := httptest.NewRequest(http.MethodPatch, modelsRoutePrefix+"patch-test-emb", strings.NewReader(patchBody))
+	reqPatch.Header.Set("Authorization", "Bearer "+tok)
+	reqPatch.Header.Set("Content-Type", "application/json")
+	recPatch := httptest.NewRecorder()
+	handler(recPatch, reqPatch)
+	if recPatch.Code != http.StatusOK {
+		t.Fatalf("expected 200 on PATCH update, got %d body=%s", recPatch.Code, recPatch.Body.String())
+	}
+	if !strings.Contains(recPatch.Body.String(), `"Updated Embedding"`) {
+		t.Fatalf("expected PATCH response to contain updated name, got %s", recPatch.Body.String())
 	}
 }

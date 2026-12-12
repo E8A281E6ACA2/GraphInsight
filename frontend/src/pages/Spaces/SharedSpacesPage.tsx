@@ -66,8 +66,10 @@ import {
 } from '../../services/stage22CollaborationUtils';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function SharedSpacesPage() {
+  const { notifySuccess } = useNotification();
   const [spaces, setSpaces] = useState<SharedSpaceItem[]>([]);
   const [selectedSpaceUid, setSelectedSpaceUid] = useState('');
   const [detail, setDetail] = useState<SharedSpaceDetailResponse | null>(null);
@@ -76,7 +78,6 @@ export default function SharedSpacesPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [spaceName, setSpaceName] = useState('');
@@ -164,7 +165,7 @@ export default function SharedSpacesPage() {
       setSpaceName('');
       setSpaceDesc('');
       setSelectedSpaceUid(sp.space_uid);
-      setNotice(`已创建协作空间「${sp.name}」`);
+      notifySuccess(`已创建协作空间「${sp.name}」`);
       await loadSpaces();
     } catch (err) {
       setError(getErrorMessage(err, '创建协作空间失败'));
@@ -186,7 +187,7 @@ export default function SharedSpacesPage() {
       setJoinOpen(false);
       setJoinCode('');
       setSelectedSpaceUid(sp.space_uid);
-      setNotice(`已加入协作空间「${sp.name}」`);
+      notifySuccess(`已加入协作空间「${sp.name}」`);
       await loadSpaces();
     } catch (err) {
       setError(getErrorMessage(err, '兑换邀请码失败'));
@@ -217,7 +218,7 @@ export default function SharedSpacesPage() {
   const handleCopyInvite = async () => {
     if (issuedCodeOnce && navigator.clipboard) {
       await navigator.clipboard.writeText(issuedCodeOnce);
-      setNotice('邀请码已复制到剪贴板');
+      notifySuccess('邀请码已复制到剪贴板');
     }
   };
 
@@ -226,7 +227,7 @@ export default function SharedSpacesPage() {
     setError(null);
     try {
       await revokeSpaceMember(selectedSpaceUid, userId);
-      setNotice('已立即收回成员访问权限');
+      notifySuccess('已立即收回成员访问权限');
       await selectSpace(selectedSpaceUid);
     } catch (err) {
       setError(getErrorMessage(err, '移除成员失败'));
@@ -238,7 +239,7 @@ export default function SharedSpacesPage() {
     setError(null);
     try {
       await revokeSpaceInvite(selectedSpaceUid, inviteUid);
-      setNotice('已撤销邀请码');
+      notifySuccess('已撤销邀请码');
       setInvites(await listSpaceInvites(selectedSpaceUid));
     } catch (err) {
       setError(getErrorMessage(err, '撤销邀请码失败'));
@@ -256,7 +257,7 @@ export default function SharedSpacesPage() {
         access_level: shareAccess,
       });
       setShareOpen(false);
-      setNotice('已共享资源到当前空间');
+      notifySuccess('已共享资源到当前空间');
       await selectSpace(selectedSpaceUid);
     } catch (err) {
       setError(getErrorMessage(err, '共享资源失败'));
@@ -270,7 +271,7 @@ export default function SharedSpacesPage() {
     setError(null);
     try {
       await removeSpaceResource(selectedSpaceUid, resourceUid);
-      setNotice('已取消资源共享');
+      notifySuccess('已取消资源共享');
       await selectSpace(selectedSpaceUid);
     } catch (err) {
       setError(getErrorMessage(err, '取消共享失败'));
@@ -300,7 +301,6 @@ export default function SharedSpacesPage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '300px 1fr' }, gap: 2 }}>
             <Card variant="outlined">
               <CardContent sx={{ p: 1.5 }}>

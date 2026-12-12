@@ -10,6 +10,7 @@ import { LoadingState } from './components/Loading/AppleSpinner';
 import { CommandPalette } from './components/Layout/CommandPalette';
 import { LocaleProvider } from './i18n';
 import { BrandingProvider } from './contexts/BrandingContext';
+import { NotificationProvider } from './contexts/NotificationContext';
 
 const DocChatPanel = lazy(() => import('./components/ChatPanel/DocChatPanel').then((mod) => ({ default: mod.DocChatPanel })));
 const MainWorkspace = lazy(() => import('./components/Workspace/MainWorkspace').then((mod) => ({ default: mod.MainWorkspace })));
@@ -236,8 +237,9 @@ function App() {
   return (
     <LocaleProvider>
       <BrandingProvider>
-        {isAuthenticated && <CommandPalette />}
-        <Routes>
+        <NotificationProvider>
+          {isAuthenticated && <CommandPalette />}
+          <Routes>
       <Route path="/" element={<HomeRedirect session={session} />} />
       <Route path="/login" element={<Navigate to="/admin/login" replace />} />
       <Route path="/register" element={<Navigate to="/admin/register" replace />} />
@@ -321,6 +323,7 @@ function App() {
       </Route>
       <Route path="*" element={<HomeRedirect session={session} />} />
         </Routes>
+        </NotificationProvider>
       </BrandingProvider>
     </LocaleProvider>
   );

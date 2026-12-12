@@ -16,7 +16,6 @@ import {
   DialogTitle,
   InputAdornment,
   MenuItem,
-  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -40,6 +39,7 @@ import type {
   AdminUserItem,
 } from '../../types/admin';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 type BatchResultView = {
   actionLabel: string;
@@ -51,6 +51,7 @@ type BatchResultView = {
 };
 
 const UsersPage: React.FC = () => {
+  const { notifySuccess } = useNotification();
   const [items, setItems] = useState<AdminUserItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -59,7 +60,6 @@ const UsersPage: React.FC = () => {
   const [isActive, setIsActive] = useState<'all' | 'active' | 'inactive'>('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null);
@@ -158,7 +158,7 @@ const UsersPage: React.FC = () => {
         phone: '',
         department: '',
       });
-      setNotice('用户创建成功');
+      notifySuccess('用户创建成功');
       await loadUsers();
     } catch (err: unknown) {
       setError(getErrorMessage(err, '创建用户失败'));
@@ -171,7 +171,7 @@ const UsersPage: React.FC = () => {
     try {
       setActionLoadingUserId(user.id);
       await usersApi.toggleUserStatus(user.id);
-      setNotice(`已${user.is_active ? '停用' : '启用'}用户 ${user.username}`);
+      notifySuccess(`已${user.is_active ? '停用' : '启用'}用户 ${user.username}`);
       await loadUsers();
     } catch (err: unknown) {
       setError(getErrorMessage(err, '更新状态失败'));
@@ -195,7 +195,7 @@ const UsersPage: React.FC = () => {
       setDeleteSubmitting(true);
       setActionLoadingUserId(deleteTarget.id);
       await usersApi.deleteUser(deleteTarget.id, true);
-      setNotice(`用户 ${deleteTarget.username} 已删除`);
+      notifySuccess(`用户 ${deleteTarget.username} 已删除`);
       setDeleteTarget(null);
       setDeleteConfirmText('');
       await loadUsers();
@@ -238,7 +238,7 @@ const UsersPage: React.FC = () => {
         department: editForm.department.trim() || undefined,
       });
       setEditTarget(null);
-      setNotice(`用户 ${editTarget.username} 信息已更新`);
+      notifySuccess(`用户 ${editTarget.username} 信息已更新`);
       await loadUsers();
     } catch (err: unknown) {
       setError(getErrorMessage(err, '更新用户失败'));
@@ -275,7 +275,7 @@ const UsersPage: React.FC = () => {
         user_ids: selectedIds,
         is_active: isActiveTarget,
       });
-      setNotice(`已批量${isActiveTarget ? '启用' : '停用'} ${selectedIds.length} 个用户`);
+      notifySuccess(`已批量${isActiveTarget ? '启用' : '停用'} ${selectedIds.length} 个用户`);
       setBatchResult({
         actionLabel: isActiveTarget ? '批量启用' : '批量停用',
         successCount: result.updated_count || 0,
@@ -312,7 +312,7 @@ const UsersPage: React.FC = () => {
         user_ids: selectedIds,
         soft_delete: true,
       });
-      setNotice(`已批量删除 ${selectedIds.length} 个用户`);
+      notifySuccess(`已批量删除 ${selectedIds.length} 个用户`);
       setBatchResult({
         actionLabel: '批量删除',
         successCount: result.deleted_count || 0,
@@ -348,7 +348,7 @@ const UsersPage: React.FC = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      setNotice('用户 CSV 导出完成');
+      notifySuccess('用户 CSV 导出完成');
     } catch (err: unknown) {
       setError(getErrorMessage(err, '导出失败'));
     } finally {
@@ -369,7 +369,7 @@ const UsersPage: React.FC = () => {
     try {
       setResetSubmitting(true);
       await usersApi.resetUserPassword(resetTarget.id, { new_password: resetPassword });
-      setNotice(`已重置用户 ${resetTarget.username} 密码`);
+      notifySuccess(`已重置用户 ${resetTarget.username} 密码`);
       setResetTarget(null);
       setResetPassword('');
       setResetConfirmText('');
@@ -403,7 +403,7 @@ const UsersPage: React.FC = () => {
         user_ids: selectedIds,
         new_password: batchResetPassword,
       });
-      setNotice(`已批量重置 ${selectedIds.length} 个用户密码`);
+      notifySuccess(`已批量重置 ${selectedIds.length} 个用户密码`);
       setBatchResult({
         actionLabel: '批量重置密码',
         successCount: result.reset_count || 0,
@@ -966,12 +966,6 @@ const UsersPage: React.FC = () => {
           />
         </DialogActions>
       </Dialog>
-
-      <Snackbar open={Boolean(notice)} autoHideDuration={2600} onClose={() => setNotice('')}>
-        <Alert onClose={() => setNotice('')} severity="success" sx={{ width: '100%' }}>
-          {notice}
-        </Alert>
-      </Snackbar>
     </AdminLayout>
   );
 };

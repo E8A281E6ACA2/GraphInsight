@@ -17,6 +17,10 @@ import {
   IconButton,
   InputAdornment,
   InputLabel,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
   MenuItem,
   Select,
   Stack,
@@ -35,25 +39,31 @@ import {
 } from '@mui/material';
 import {
   Add as AddIcon,
+  Check as CheckIcon,
   CloudSync as OllamaSyncIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
   NetworkCheck as ProbeIcon,
   Refresh as RefreshIcon,
+  Search as SearchIcon,
   Star as DefaultStarIcon,
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
 import AdminLayout from '../../components/Admin/AdminLayout';
+import { useNotification } from '../../contexts/NotificationContext';
 import { useI18n } from '../../i18n';
 import { modelService } from '../../services/modelService';
 import {
   MODEL_CATEGORIES,
   MODEL_PROVIDER_PRESETS,
   buildModelUpdatePayload,
+  filterAvailableModelsByCategory,
+  formatModelCategoryTag,
   formatModelErrorMessage,
   formatModelSizeBytes,
   hasStoredKeyBadge,
+  inferModelCategory,
   sanitizeExtraConfigObject,
   validateModelUidInput,
   validateOllamaBaseUrl,
@@ -131,13 +141,13 @@ function hostDisplay(rawUrl: string): string {
 
 const ModelsPage: React.FC = () => {
   const { locale, t } = useI18n();
+  const { notifySuccess, notifyError, notifyWarning } = useNotification();
   const [selectedTab, setSelectedTab] = useState<CategoryTabValue>('all');
   const [items, setItems] = useState<ModelConfigItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingUid, setTestingUid] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [noticeMsg, setNoticeMsg] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [formState, setFormState] = useState<ModelDialogFormState>(DEFAULT_FORM_STATE);
@@ -145,6 +155,9 @@ const ModelsPage: React.FC = () => {
   const [formError, setFormError] = useState('');
   const [dialogTesting, setDialogTesting] = useState(false);
   const [dialogTestResult, setDialogTestResult] = useState<ModelTestResult | null>(null);
+  const [selectedModelNames, setSelectedModelNames] = useState<string[]>([]);
+  const [modelSearch, setModelSearch] = useState('');
+  const [onlyMatchedCategory, setOnlyMatchedCategory] = useState(true);
 
   const [deleteTarget, setDeleteTarget] = useState<ModelConfigItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -162,12 +175,12 @@ const ModelsPage: React.FC = () => {
 
   const loadModels = useCallback(async (tab: CategoryTabValue) => {
     setLoading(true);
-    setErrorMsg('');
+    setLoadError('');
     try {
       const data = await modelService.listModels(tab === 'all' ? undefined : tab);
       setItems(data);
     } catch (err) {
-      setErrorMsg(formatModelErrorMessage(err, '加载模型配置失败'));
+      setLoadError(formatModelErrorMessage(err, '加载模型配置失败'));
     } finally {
       setLoading(false);
     }
@@ -191,6 +204,33 @@ const ModelsPage: React.FC = () => {
     return counts;
   }, [items]);
 
+  const probedFilterResult = useMemo(
+    () =>
+      filterAvailableModelsByCategory(
+        dialogTestResult?.available_models ?? [],
+        formState.category,
+        {
+          onlyMatched: onlyMatchedCategory,
+          search: modelSearch,
+        }
+      ),
+    [dialogTestResult?.available_models, formState.category, onlyMatchedCategory, modelSearch]
+  );
+
+  const registeredModelKeySet = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of items) {
+      keys.add(`${item.category}:${item.model_name.trim().toLowerCase()}`);
+    }
+    return keys;
+  }, [items]);
+
+  const currentCategoryLabel = useMemo(() => {
+    const cat = MODEL_CATEGORIES.find((c) => c.value === formState.category);
+    if (!cat) return formState.category;
+    return locale === 'en-US' ? cat.labelEn : cat.labelZh;
+  }, [formState.category, locale]);
+
   const openCreateDialog = () => {
     const initialCat: ModelCategory = selectedTab === 'all' ? 'llm' : selectedTab;
     setFormState({
@@ -201,6 +241,9 @@ const ModelsPage: React.FC = () => {
     setShowApiKey(false);
     setFormError('');
     setDialogTestResult(null);
+    setSelectedModelNames([]);
+    setModelSearch('');
+    setOnlyMatchedCategory(true);
     setDialogOpen(true);
   };
 
@@ -230,7 +273,58 @@ const ModelsPage: React.FC = () => {
     setShowApiKey(false);
     setFormError('');
     setDialogTestResult(null);
+    setSelectedModelNames([]);
+    setModelSearch('');
+    setOnlyMatchedCategory(true);
     setDialogOpen(true);
+  };
+
+  const handleToggleCreateModelSelect = (mid: string) => {
+    setSelectedModelNames((prev) => {
+      const exists = prev.includes(mid);
+      const next = exists ? prev.filter((item) => item !== mid) : [...prev, mid];
+      setFormState((prevForm) => {
+        if (next.length === 1) {
+          return {
+            ...prevForm,
+            model_name: next[0],
+            name: prevForm.name.trim() ? prevForm.name : next[0],
+          };
+        }
+        if (next.length === 0 && exists && prevForm.model_name === mid) {
+          return {
+            ...prevForm,
+            model_name: '',
+          };
+        }
+        return prevForm;
+      });
+      return next;
+    });
+  };
+
+  const handleSelectAllFiltered = () => {
+    const candidates = probedFilterResult.filtered.filter(
+      (mid) => !registeredModelKeySet.has(`${formState.category}:${mid.trim().toLowerCase()}`)
+    );
+    const nextList = candidates.length > 0 ? candidates : probedFilterResult.filtered;
+    const merged = Array.from(new Set([...selectedModelNames, ...nextList]));
+    setSelectedModelNames(merged);
+    if (merged.length === 1) {
+      setFormState((prev) => ({
+        ...prev,
+        model_name: merged[0],
+        name: prev.name.trim() ? prev.name : merged[0],
+      }));
+    }
+  };
+
+  const handleClearSelectedModels = () => {
+    setSelectedModelNames([]);
+    setFormState((prev) => ({
+      ...prev,
+      model_name: selectedModelNames.includes(prev.model_name) ? '' : prev.model_name,
+    }));
   };
 
   const handleTestDraft = async () => {
@@ -252,6 +346,16 @@ const ModelsPage: React.FC = () => {
         clear_api_key: formState.clear_api_key,
       });
       setDialogTestResult(res);
+      if (res.test_status === 'success') {
+        const count = Array.isArray(res.available_models) ? res.available_models.length : 0;
+        notifySuccess(
+          count > 0
+            ? `连通性测试成功 (${res.latency_ms} ms)，发现 ${count} 个可用模型`
+            : `连通性测试成功 (${res.latency_ms} ms)`
+        );
+      } else {
+        notifyError(`测试未通过 (${res.test_status})：${res.message}`);
+      }
     } catch (err) {
       setFormError(formatModelErrorMessage(err, '测试模型连接失败'));
     } finally {
@@ -261,11 +365,25 @@ const ModelsPage: React.FC = () => {
 
   const handleSave = async () => {
     setFormError('');
-    if (!formState.name.trim() || !formState.provider.trim() || !formState.model_name.trim()) {
+    const providerClean = formState.provider.trim().toLowerCase();
+    const targets =
+      formState.mode === 'create'
+        ? selectedModelNames.length > 0
+          ? selectedModelNames
+          : formState.model_name.trim()
+            ? [formState.model_name.trim()]
+            : []
+        : [formState.model_name.trim()];
+
+    if (!providerClean || targets.length === 0) {
+      setFormError('请填写供应商并选择或输入至少一个上游模型 ID');
+      return;
+    }
+    if (targets.length === 1 && !formState.name.trim()) {
       setFormError('显示名称、供应商和模型 ID 为必填项');
       return;
     }
-    if (formState.mode === 'create') {
+    if (formState.mode === 'create' && targets.length === 1) {
       const uidErr = validateModelUidInput(formState.model_uid);
       if (uidErr) {
         setFormError(uidErr);
@@ -279,22 +397,56 @@ const ModelsPage: React.FC = () => {
     }
 
     setSaving(true);
-    setNoticeMsg('');
     try {
       if (formState.mode === 'create') {
-        await modelService.createModel({
-          model_uid: formState.model_uid.trim() || undefined,
-          name: formState.name.trim(),
-          category: formState.category,
-          provider: formState.provider.trim().toLowerCase(),
-          base_url: formState.base_url.trim(),
-          model_name: formState.model_name.trim(),
-          api_key: formState.api_key.trim() || undefined,
-          is_default: formState.is_default,
-          is_enabled: formState.is_enabled,
-          extra_config: extraResult.value,
-        });
-        setNoticeMsg(`已创建模型配置「${formState.name.trim()}」`);
+        if (targets.length === 1) {
+          await modelService.createModel({
+            model_uid: formState.model_uid.trim() || undefined,
+            name: formState.name.trim(),
+            category: formState.category,
+            provider: providerClean,
+            base_url: formState.base_url.trim(),
+            model_name: targets[0],
+            api_key: formState.api_key.trim() || undefined,
+            is_default: formState.is_default,
+            is_enabled: formState.is_enabled,
+            extra_config: extraResult.value,
+          });
+          notifySuccess(`已创建模型配置「${formState.name.trim()}」`);
+        } else {
+          const namePrefix = formState.name.trim();
+          let createdCount = 0;
+          const failedReasons: string[] = [];
+          for (let idx = 0; idx < targets.length; idx++) {
+            const mid = targets[idx];
+            const displayName = namePrefix ? `${namePrefix} · ${mid}` : mid;
+            try {
+              await modelService.createModel({
+                name: displayName,
+                category: formState.category,
+                provider: providerClean,
+                base_url: formState.base_url.trim(),
+                model_name: mid,
+                api_key: formState.api_key.trim() || undefined,
+                is_default: formState.is_default && idx === 0,
+                is_enabled: formState.is_enabled,
+                extra_config: extraResult.value,
+              });
+              createdCount++;
+            } catch (err) {
+              failedReasons.push(`${mid}: ${formatModelErrorMessage(err, '创建失败')}`);
+            }
+          }
+          if (createdCount === 0) {
+            setFormError(`批量创建失败：${failedReasons[0] || '请检查参数或认证信息'}`);
+            return;
+          }
+          if (failedReasons.length > 0) {
+            notifyWarning(`已批量创建 ${createdCount} 个模型，失败 ${failedReasons.length} 个（${failedReasons[0]}）`);
+          } else {
+            notifySuccess(`已批量创建 ${createdCount} 个模型配置`);
+          }
+        }
       } else {
         const updatePayload = buildModelUpdatePayload({
           name: formState.name,
@@ -309,7 +461,7 @@ const ModelsPage: React.FC = () => {
           extra_config: extraResult.value,
         });
         await modelService.updateModel(formState.model_uid, updatePayload);
-        setNoticeMsg(`已更新模型配置「${formState.name.trim()}」`);
+        notifySuccess(`已更新模型配置「${formState.name.trim()}」`);
       }
       setDialogOpen(false);
       await loadModels(selectedTab);
@@ -322,20 +474,18 @@ const ModelsPage: React.FC = () => {
 
   const handleTestConnectivity = async (item: ModelConfigItem) => {
     setTestingUid(item.model_uid);
-    setErrorMsg('');
-    setNoticeMsg('');
     try {
       const res = await modelService.testModelConnection(item.model_uid);
       if (res.test_status === 'success') {
-        setNoticeMsg(
+        notifySuccess(
           `${item.name}: 连通性探测成功 (${res.latency_ms} ms${res.model_matched ? ', 模型目录已匹配' : ''})`
         );
       } else {
-        setErrorMsg(`${item.name}: 探测状态=${res.test_status} (${res.latency_ms} ms) — ${res.message}`);
+        notifyError(`${item.name}: 探测状态=${res.test_status} (${res.latency_ms} ms) — ${res.message}`);
       }
       await loadModels(selectedTab);
     } catch (err) {
-      setErrorMsg(formatModelErrorMessage(err, `模型 ${item.name} 连通性探测失败`));
+      notifyError(formatModelErrorMessage(err, `模型 ${item.name} 连通性探测失败`));
     } finally {
       setTestingUid(null);
     }
@@ -346,14 +496,13 @@ const ModelsPage: React.FC = () => {
       return;
     }
     setDeleting(true);
-    setErrorMsg('');
     try {
       await modelService.deleteModel(deleteTarget.model_uid);
-      setNoticeMsg(`已删除模型配置「${deleteTarget.name}」`);
+      notifySuccess(`已删除模型配置「${deleteTarget.name}」`);
       setDeleteTarget(null);
       await loadModels(selectedTab);
     } catch (err) {
-      setErrorMsg(formatModelErrorMessage(err, '删除模型配置失败'));
+      notifyError(formatModelErrorMessage(err, '删除模型配置失败'));
     } finally {
       setDeleting(false);
     }
@@ -415,7 +564,7 @@ const ModelsPage: React.FC = () => {
           model_uid: m.suggested_uid,
         })),
       });
-      setNoticeMsg(
+      notifySuccess(
         `Ollama 模型同步完成：新增 ${res.created_count} 个，跳过已存在 ${res.skipped_count} 个${res.failed_count > 0 ? `，失败 ${res.failed_count} 个` : ''}`
       );
       setOllamaOpen(false);
@@ -462,14 +611,9 @@ const ModelsPage: React.FC = () => {
       }
     >
       <Stack spacing={2.5}>
-        {errorMsg && (
-          <Alert severity="error" onClose={() => setErrorMsg('')}>
-            {errorMsg}
-          </Alert>
-        )}
-        {noticeMsg && (
-          <Alert severity="success" onClose={() => setNoticeMsg('')}>
-            {noticeMsg}
+        {loadError && (
+          <Alert severity="error" onClose={() => setLoadError('')}>
+            {loadError}
           </Alert>
         )}
 
@@ -661,7 +805,7 @@ const ModelsPage: React.FC = () => {
         </Card>
       </Stack>
 
-      <Dialog open={dialogOpen} onClose={() => !saving && setDialogOpen(false)} fullWidth maxWidth="sm">
+      <Dialog open={dialogOpen} onClose={() => !saving && setDialogOpen(false)} fullWidth maxWidth="md">
         <DialogTitle>
           {formState.mode === 'create' ? t('models.action.create') : `${t('models.action.edit')}: ${formState.model_uid}`}
         </DialogTitle>
@@ -669,40 +813,189 @@ const ModelsPage: React.FC = () => {
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
             {dialogTestResult && (
-              <Alert severity={dialogTestResult.test_status === 'success' ? 'success' : 'error'}>
-                <Stack spacing={0.75}>
-                  <Typography variant="body2" fontWeight={600}>
-                    {dialogTestResult.test_status === 'success'
-                      ? `连通性测试成功 (${dialogTestResult.latency_ms} ms${dialogTestResult.model_matched ? '，已匹配模型 ID' : ''})`
-                      : `测试状态: ${dialogTestResult.test_status} (${dialogTestResult.latency_ms} ms) — ${dialogTestResult.message}`}
-                  </Typography>
-                  {Array.isArray(dialogTestResult.available_models) && dialogTestResult.available_models.length > 0 && (
-                    <Box>
-                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-                        检测到上游可用模型（点击可直接填入上游模型 ID）：
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: dialogTestResult.test_status === 'success' ? 'success.light' : 'error.light',
+                  bgcolor: dialogTestResult.test_status === 'success' ? 'rgba(15, 81, 50, 0.04)' : 'rgba(211, 47, 47, 0.04)',
+                }}
+              >
+                <Stack spacing={1.25}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      color={dialogTestResult.test_status === 'success' ? 'success.dark' : 'error.dark'}
+                    >
+                      {dialogTestResult.test_status === 'success'
+                        ? `连通性测试成功 (${dialogTestResult.latency_ms} ms${dialogTestResult.model_matched ? '，已匹配模型 ID' : ''})`
+                        : `测试状态: ${dialogTestResult.test_status} (${dialogTestResult.latency_ms} ms) — ${dialogTestResult.message}`}
+                    </Typography>
+                    {Array.isArray(dialogTestResult.available_models) && dialogTestResult.available_models.length > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        匹配 {probedFilterResult.matchedCount} 个 {currentCategoryLabel} / 共 {probedFilterResult.totalCount} 个上游模型
                       </Typography>
-                      <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ maxHeight: 96, overflowY: 'auto' }}>
-                        {dialogTestResult.available_models.slice(0, 24).map((mid) => (
-                          <Chip
-                            key={mid}
-                            size="small"
-                            label={mid}
-                            color={formState.model_name.trim() === mid ? 'primary' : 'default'}
-                            variant={formState.model_name.trim() === mid ? 'filled' : 'outlined'}
-                            onClick={() =>
-                              setFormState((prev) => ({
-                                ...prev,
-                                model_name: mid,
-                                name: prev.name.trim() ? prev.name : mid,
-                              }))
-                            }
-                          />
-                        ))}
+                    )}
+                  </Stack>
+
+                  {Array.isArray(dialogTestResult.available_models) && dialogTestResult.available_models.length > 0 && (
+                    <Stack spacing={1}>
+                      <Stack
+                        direction={{ xs: 'column', sm: 'row' }}
+                        spacing={1}
+                        alignItems={{ sm: 'center' }}
+                        justifyContent="space-between"
+                      >
+                        <TextField
+                          size="small"
+                          value={modelSearch}
+                          onChange={(e) => setModelSearch(e.target.value)}
+                          placeholder="搜索上游模型 ID..."
+                          sx={{ minWidth: { sm: 240 }, flex: 1 }}
+                          InputProps={{
+                            startAdornment: (
+                              <InputAdornment position="start">
+                                <SearchIcon fontSize="small" color="action" />
+                              </InputAdornment>
+                            ),
+                          }}
+                        />
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={onlyMatchedCategory}
+                              onChange={(e) => setOnlyMatchedCategory(e.target.checked)}
+                            />
+                          }
+                          label={<Typography variant="caption">仅显示匹配「{currentCategoryLabel}」</Typography>}
+                          sx={{ mr: 0 }}
+                        />
+                        {formState.mode === 'create' && (
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={handleSelectAllFiltered}
+                              disabled={probedFilterResult.filtered.length === 0}
+                            >
+                              全选当前 ({probedFilterResult.filtered.length})
+                            </Button>
+                            {selectedModelNames.length > 0 && (
+                              <Button size="small" color="inherit" onClick={handleClearSelectedModels}>
+                                清空已选 ({selectedModelNames.length})
+                              </Button>
+                            )}
+                          </Stack>
+                        )}
                       </Stack>
-                    </Box>
+
+                      {probedFilterResult.filtered.length === 0 ? (
+                        <Box
+                          sx={{
+                            py: 2.5,
+                            px: 2,
+                            textAlign: 'center',
+                            border: '1px dashed',
+                            borderColor: 'divider',
+                            borderRadius: 1.5,
+                            bgcolor: 'background.paper',
+                          }}
+                        >
+                          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                            {onlyMatchedCategory && !modelSearch.trim()
+                              ? `当前类别「${currentCategoryLabel}」未匹配到上游模型（共有 ${probedFilterResult.totalCount} 个其他类别模型）`
+                              : '没有符合筛选条件的上游模型'}
+                          </Typography>
+                          {onlyMatchedCategory && (
+                            <Button size="small" variant="outlined" onClick={() => setOnlyMatchedCategory(false)}>
+                              显示全部 {probedFilterResult.totalCount} 个模型
+                            </Button>
+                          )}
+                        </Box>
+                      ) : (
+                        <List
+                          dense
+                          sx={{
+                            maxHeight: 240,
+                            overflowY: 'auto',
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            borderRadius: 1.5,
+                            bgcolor: 'background.paper',
+                            p: 0.5,
+                          }}
+                        >
+                          {probedFilterResult.filtered.map((mid) => {
+                            const inferred = inferModelCategory(mid);
+                            const isSelected =
+                              formState.mode === 'create'
+                                ? selectedModelNames.includes(mid)
+                                : formState.model_name.trim() === mid;
+                            const isRegistered = registeredModelKeySet.has(
+                              `${formState.category}:${mid.trim().toLowerCase()}`
+                            );
+                            return (
+                              <ListItemButton
+                                key={mid}
+                                selected={isSelected}
+                                onClick={() => {
+                                  if (formState.mode === 'create') {
+                                    handleToggleCreateModelSelect(mid);
+                                  } else {
+                                    setFormState((prev) => ({
+                                      ...prev,
+                                      model_name: mid,
+                                      name: prev.name.trim() ? prev.name : mid,
+                                    }));
+                                  }
+                                }}
+                                sx={{ borderRadius: 1, mb: 0.25, py: 0.5 }}
+                              >
+                                {formState.mode === 'create' && (
+                                  <ListItemIcon sx={{ minWidth: 34 }}>
+                                    <Checkbox edge="start" size="small" checked={isSelected} tabIndex={-1} disableRipple />
+                                  </ListItemIcon>
+                                )}
+                                <ListItemText
+                                  primary={mid}
+                                  primaryTypographyProps={{
+                                    variant: 'body2',
+                                    fontFamily: 'monospace',
+                                    fontWeight: isSelected ? 600 : 400,
+                                    noWrap: true,
+                                  }}
+                                />
+                                <Stack direction="row" spacing={0.75} alignItems="center" sx={{ ml: 1, flexShrink: 0 }}>
+                                  {isRegistered && (
+                                    <Chip size="small" label="已接入" color="success" variant="outlined" sx={{ height: 20 }} />
+                                  )}
+                                  <Chip
+                                    size="small"
+                                    label={formatModelCategoryTag(inferred)}
+                                    variant={inferred === formState.category ? 'filled' : 'outlined'}
+                                    color={inferred === formState.category ? 'primary' : 'default'}
+                                    sx={{ height: 20 }}
+                                  />
+                                  {formState.mode === 'edit' && isSelected && <CheckIcon fontSize="small" color="primary" />}
+                                </Stack>
+                              </ListItemButton>
+                            );
+                          })}
+                        </List>
+                      )}
+
+                      {formState.mode === 'create' && selectedModelNames.length > 1 && (
+                        <Typography variant="caption" color="primary.main" fontWeight={600}>
+                          已勾选 {selectedModelNames.length} 个模型，点击保存后将按当前「{currentCategoryLabel}」与供应商凭证批量创建。
+                        </Typography>
+                      )}
+                    </Stack>
                   )}
                 </Stack>
-              </Alert>
+              </Box>
             )}
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
@@ -711,9 +1004,13 @@ const ModelsPage: React.FC = () => {
                 <Select
                   label="模型类别"
                   value={formState.category}
-                  onChange={(e) =>
-                    setFormState((prev) => ({ ...prev, category: e.target.value as ModelCategory }))
-                  }
+                  onChange={(e) => {
+                    const nextCategory = e.target.value as ModelCategory;
+                    setFormState((prev) => ({ ...prev, category: nextCategory }));
+                    if (formState.mode === 'create') {
+                      setSelectedModelNames([]);
+                    }
+                  }}
                 >
                   {MODEL_CATEGORIES.map((cat) => (
                     <MenuItem key={cat.value} value={cat.value}>
@@ -753,11 +1050,20 @@ const ModelsPage: React.FC = () => {
             <TextField
               fullWidth
               size="small"
-              label="显示名称"
-              required
+              label={formState.mode === 'create' && selectedModelNames.length > 1 ? '显示名称前缀（可选）' : '显示名称'}
+              required={!(formState.mode === 'create' && selectedModelNames.length > 1)}
               value={formState.name}
               onChange={(e) => setFormState((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="例如：生产主力 Qwen-Flash"
+              placeholder={
+                formState.mode === 'create' && selectedModelNames.length > 1
+                  ? '例如：阿里云（留空则直接使用各自模型 ID）'
+                  : '例如：生产主力 Qwen-Flash'
+              }
+              helperText={
+                formState.mode === 'create' && selectedModelNames.length > 1
+                  ? '多选批量创建时将作为显示名称前缀（如：阿里云 · qwen-flash）；留空则直接使用模型 ID'
+                  : undefined
+              }
             />
 
             {formState.mode === 'create' && (
@@ -765,10 +1071,15 @@ const ModelsPage: React.FC = () => {
                 fullWidth
                 size="small"
                 label="模型标识 model_uid（可选，留空自动生成）"
-                value={formState.model_uid}
+                value={selectedModelNames.length > 1 ? '' : formState.model_uid}
+                disabled={selectedModelNames.length > 1}
                 onChange={(e) => setFormState((prev) => ({ ...prev, model_uid: e.target.value }))}
                 placeholder="例如：gpt-6.1-sol 或留空自动生成"
-                helperText="支持小写字母、数字、点(.)、中划线(-)和下划线(_)"
+                helperText={
+                  selectedModelNames.length > 1
+                    ? '批量添加模式下将自动为每个模型生成唯一 UID'
+                    : '支持小写字母、数字、点(.)、中划线(-)和下划线(_)'
+                }
               />
             )}
 
@@ -777,9 +1088,19 @@ const ModelsPage: React.FC = () => {
               size="small"
               label="上游模型 ID (model_name)"
               required
-              value={formState.model_name}
+              value={
+                formState.mode === 'create' && selectedModelNames.length > 1
+                  ? selectedModelNames.join(', ')
+                  : formState.model_name
+              }
+              disabled={formState.mode === 'create' && selectedModelNames.length > 1}
               onChange={(e) => setFormState((prev) => ({ ...prev, model_name: e.target.value }))}
               placeholder="例如：qwen-flash / text-embedding-v4 / bge-reranker-v2-m3"
+              helperText={
+                formState.mode === 'create' && selectedModelNames.length > 1
+                  ? `已从上方列表选择 ${selectedModelNames.length} 个模型`
+                  : undefined
+              }
             />
 
             <TextField
@@ -880,7 +1201,13 @@ const ModelsPage: React.FC = () => {
               {t('models.action.cancel')}
             </Button>
             <Button variant="contained" onClick={() => void handleSave()} disabled={saving || dialogTesting}>
-              {saving ? <CircularProgress size={18} color="inherit" /> : t('models.action.save')}
+              {saving ? (
+                <CircularProgress size={18} color="inherit" />
+              ) : formState.mode === 'create' && selectedModelNames.length > 1 ? (
+                `批量保存 (${selectedModelNames.length})`
+              ) : (
+                t('models.action.save')
+              )}
             </Button>
           </Stack>
         </DialogActions>

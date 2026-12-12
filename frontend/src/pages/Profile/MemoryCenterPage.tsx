@@ -51,6 +51,7 @@ import {
   type UserMemoryItem,
 } from '../../services/stage22CollaborationUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const CATEGORY_LABELS: Record<string, string> = {
   preference: '交互偏好',
@@ -60,13 +61,13 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export default function MemoryCenterPage() {
+  const { notifySuccess } = useNotification();
   const [memories, setMemories] = useState<UserMemoryItem[]>([]);
   const [statusTab, setStatusTab] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUid, setEditingUid] = useState<string | undefined>(undefined);
@@ -132,7 +133,7 @@ export default function MemoryCenterPage() {
           content: contentInput.trim(),
           confidence: confidenceInput,
         });
-        setNotice('已更新记忆条目');
+        notifySuccess('已更新记忆条目');
       } else {
         await createUserMemory({
           category: categoryInput,
@@ -141,7 +142,7 @@ export default function MemoryCenterPage() {
           confidence: confidenceInput,
           auto_approve: autoApproveInput,
         });
-        setNotice('已保存个人记忆');
+        notifySuccess('已保存个人记忆');
       }
       setDialogOpen(false);
       await loadMemories();
@@ -156,7 +157,7 @@ export default function MemoryCenterPage() {
     setError(null);
     try {
       await approveUserMemory(uid);
-      setNotice('记忆条目已审核启用');
+      notifySuccess('记忆条目已审核启用');
       await loadMemories();
     } catch (err) {
       setError(getErrorMessage(err, '启用失败'));
@@ -167,7 +168,7 @@ export default function MemoryCenterPage() {
     setError(null);
     try {
       await archiveUserMemory(uid);
-      setNotice('记忆条目已归档');
+      notifySuccess('记忆条目已归档');
       await loadMemories();
     } catch (err) {
       setError(getErrorMessage(err, '归档失败'));
@@ -178,7 +179,7 @@ export default function MemoryCenterPage() {
     setError(null);
     try {
       await deleteUserMemory(uid);
-      setNotice('已删除记忆条目');
+      notifySuccess('已删除记忆条目');
       await loadMemories();
     } catch (err) {
       setError(getErrorMessage(err, '删除失败'));
@@ -195,7 +196,7 @@ export default function MemoryCenterPage() {
       a.download = buildMemoryExportFilename();
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('已导出个人记忆备份文件');
+      notifySuccess('已导出个人记忆备份文件');
     } catch (err) {
       setError(getErrorMessage(err, '导出记忆失败'));
     }
@@ -236,7 +237,6 @@ export default function MemoryCenterPage() {
             隐私隔离声明：个人长期记忆仅归属于当前登录账号，绝不会跨协作空间或向其他成员共享。待审核条目在您确认启用前不会注入对话上下文。
           </Alert>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
           <Tabs value={statusTab} onChange={(_, val) => setStatusTab(val)}>
             <Tab value="all" label="全部" />
             <Tab value="pending_review" label="待审核" />

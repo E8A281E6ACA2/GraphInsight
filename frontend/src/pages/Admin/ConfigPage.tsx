@@ -11,7 +11,11 @@ import {
   TextField,
   Button,
   Alert,
-  Snackbar,
+  FormControlLabel,
+  List,
+  ListItemButton,
+  ListItemText,
+  Switch,
   Tabs,
   Tab,
   IconButton,
@@ -34,6 +38,7 @@ import {
   SettingsOutlined,
   PsychologyAltOutlined,
   ManageSearchOutlined,
+  SearchOutlined,
   StorageOutlined,
   DescriptionOutlined,
 	} from '@mui/icons-material';
@@ -57,6 +62,12 @@ import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
+import {
+  filterAvailableModelsByCategory,
+  formatModelCategoryTag,
+  inferModelCategory,
+} from '../../services/modelUtils';
 
 const REASONING_PROFILE_OPTIONS = ['fast', 'balanced', 'deep'] as const;
 type ModelPickerTarget = 'ai_service' | 'embedding';
@@ -291,13 +302,12 @@ const buildFormValuesFromConfigs = (configs: Record<ConfigCategory, Record<strin
 };
 
 const ConfigPage: React.FC = () => {
+  const { notifySuccess, notifyError } = useNotification();
   const [searchParams] = useSearchParams();
   const initialTab = parseInt(searchParams.get('tab') || '0', 10);
   const [tabValue, setTabValue] = useState(initialTab);
   const [configs, setConfigs] = useState<Record<ConfigCategory, Record<string, ConfigItem>> | null>(null);
   const [showPassword, setShowPassword] = useState<{ [key: string]: boolean }>({});
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [modelCatalog, setModelCatalog] = useState<ModelCatalogItem[]>([]);
   const [modelSource, setModelSource] = useState('');
@@ -314,6 +324,8 @@ const ConfigPage: React.FC = () => {
   const [editingVectorStoreToken, setEditingVectorStoreToken] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [modelPickerTarget, setModelPickerTarget] = useState<ModelPickerTarget>('ai_service');
+  const [modelPickerSearch, setModelPickerSearch] = useState('');
+  const [modelPickerOnlyMatched, setModelPickerOnlyMatched] = useState(true);
   const [loadingModels, setLoadingModels] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -418,6 +430,15 @@ const ConfigPage: React.FC = () => {
     return items;
   }, [modelCatalog]);
   const selectedModelKey = currentPickerModel.trim().toLowerCase();
+  const pickerCategory = modelPickerTarget === 'embedding' ? 'embedding' : 'llm';
+  const pickerFilterResult = useMemo(
+    () =>
+      filterAvailableModelsByCategory(modelOptions, pickerCategory, {
+        onlyMatched: modelPickerOnlyMatched,
+        search: modelPickerSearch,
+      }),
+    [modelOptions, modelPickerOnlyMatched, modelPickerSearch, pickerCategory]
+  );
   const canEditApiKey = editingApiKey || !apiKeyConfigured;
   const canEditEmbeddingApiKey = editingEmbeddingApiKey || !embeddingApiKeyConfigured;
   const canEditVectorStoreToken = editingVectorStoreToken || !vectorStoreTokenConfigured;
@@ -478,10 +499,10 @@ const ConfigPage: React.FC = () => {
       } catch (latestErr) {
         console.warn('Load latest model test skipped:', latestErr);
       }
-      setError('');
+      setModelTestResult(null);
     } catch (err: unknown) {
       console.error('Load configs error:', err);
-      setError(getErrorMessage(err, '加载配置失败'));
+      notifyError(getErrorMessage(err, '加载配置失败'));
     } finally {
       if (showLoading) {
         setLoading(false);
@@ -552,19 +573,19 @@ const ConfigPage: React.FC = () => {
         newSet.delete(field);
         return newSet;
       });
-      setMessage('配置已保存');
+      notifySuccess('配置已保存');
     } catch (err: unknown) {
       console.error('Save config error:', getErrorDebugInfo(err));
-      setError(getErrorMessage(err, '保存失败'));
+      notifyError(getErrorMessage(err, '保存失败'));
     } finally {
       setSaving(false);
     }
-  }, [applySavedSecretState, formValues, dirtyFields]);
+  }, [applySavedSecretState, formValues, dirtyFields, notifyError, notifySuccess]);
 
   // 保存所有修改过的字段
   const handleSaveAll = async () => {
     if (manualSaveDirtyCount === 0) {
-      setMessage('没有需要保存的更改');
+      notifySuccess('没有需要保存的更改');
       return;
     }
 
@@ -648,10 +669,10 @@ const ConfigPage: React.FC = () => {
         savedFields.forEach((field) => next.delete(field));
         return next;
       });
-      setMessage(`成功保存 ${savedCount} 项配置`);
+      notifySuccess(`成功保存 ${savedCount} 项配置`);
     } catch (err: unknown) {
       console.error('Save all error:', err);
-      setError(getErrorMessage(err, '保存失败'));
+      notifyError(getErrorMessage(err, '保存失败'));
     } finally {
       setSaving(false);
     }
@@ -672,7 +693,7 @@ const ConfigPage: React.FC = () => {
       setFormValues(buildFormValuesFromConfigs(configs));
     }
     setDirtyFields(new Set());
-    setMessage('已重置其他配置的未保存更改；检索模式独立保存');
+    notifySuccess('已重置其他配置的未保存更改；检索模式独立保存');
   };
 
   const handleTest = async (type: 'neo4j' | 'ai_service') => {
@@ -696,9 +717,9 @@ const ConfigPage: React.FC = () => {
             return next;
           });
           await loadConfigs({ showLoading: false });
-          setMessage(result.message || 'Neo4j 连接成功，配置已保存');
+          notifySuccess(result.message || 'Neo4j 连接成功，配置已保存');
         } else {
-          setError(result.message || 'Neo4j 连接测试失败，配置未保存');
+          notifyError(result.message || 'Neo4j 连接测试失败，配置未保存');
         }
         return;
       }
@@ -707,13 +728,13 @@ const ConfigPage: React.FC = () => {
       }
       const result = await configApi.testConnection(type);
       if (result.success) {
-        setMessage(result.message || `${type === 'ai_service' ? 'AI 服务' : type} 连接测试成功`);
+        notifySuccess(result.message || `${type === 'ai_service' ? 'AI 服务' : type} 连接测试成功`);
       } else {
-        setError(result.message || `${type === 'ai_service' ? 'AI 服务' : type} 连接测试失败`);
+        notifyError(result.message || `${type === 'ai_service' ? 'AI 服务' : type} 连接测试失败`);
       }
     } catch (err: unknown) {
       console.error('Test connection error:', err);
-      setError(getErrorMessage(err, '测试失败'));
+      notifyError(getErrorMessage(err, '测试失败'));
     } finally {
       if (type === 'neo4j') {
         setTestingNeo4j(false);
@@ -761,10 +782,10 @@ const ConfigPage: React.FC = () => {
     try {
       setSaving(true);
       const savedCount = await saveDirtyAiServiceFields();
-      setMessage(savedCount > 0 ? `模型与检索配置已保存 ${savedCount} 项` : '模型与检索配置没有需要保存的更改');
+      notifySuccess(savedCount > 0 ? `模型与检索配置已保存 ${savedCount} 项` : '模型与检索配置没有需要保存的更改');
     } catch (err: unknown) {
       console.error('Save AI service config error:', getErrorDebugInfo(err));
-      setError(getErrorMessage(err, '保存模型与检索配置失败'));
+      notifyError(getErrorMessage(err, '保存模型与检索配置失败'));
     } finally {
       setSaving(false);
     }
@@ -772,18 +793,17 @@ const ConfigPage: React.FC = () => {
 
   const handleEmbeddingConnectionTest = async () => {
     setTestingEmbedding(true);
-    setError('');
     try {
       await saveDirtyAiServiceFields();
       const result = await configApi.testConnection('embedding');
       if (result.success) {
-        setMessage(result.message || '嵌入模型连通性测试成功');
+        notifySuccess(result.message || '嵌入模型连通性测试成功');
       } else {
-        setError(result.message || '嵌入模型连通性测试失败');
+        notifyError(result.message || '嵌入模型连通性测试失败');
       }
     } catch (err: unknown) {
       console.error('Embedding connection test error:', err);
-      setError(getErrorMessage(err, '嵌入模型连通性测试失败'));
+      notifyError(getErrorMessage(err, '嵌入模型连通性测试失败'));
     } finally {
       setTestingEmbedding(false);
     }
@@ -791,19 +811,18 @@ const ConfigPage: React.FC = () => {
 
   const handleVectorStoreConnectionTest = async () => {
     setTestingVectorStore(true);
-    setError('');
     try {
       await saveDirtyAiServiceFields();
       const result = await configApi.testConnection('vector_store');
       setVectorStoreTestResult(result);
       if (result.success) {
-        setMessage(result.message || 'Milvus 连通性测试成功');
+        notifySuccess(result.message || 'Milvus 连通性测试成功');
       } else {
-        setError(result.message || 'Milvus 连通性测试失败');
+        notifyError(result.message || 'Milvus 连通性测试失败');
       }
     } catch (err: unknown) {
       console.error('Vector store connection test error:', err);
-      setError(getErrorMessage(err, 'Milvus 连通性测试失败'));
+      notifyError(getErrorMessage(err, 'Milvus 连通性测试失败'));
     } finally {
       setTestingVectorStore(false);
     }
@@ -811,18 +830,17 @@ const ConfigPage: React.FC = () => {
 
   const handleDocumentParserConnectionTest = async () => {
     setTestingDocumentParser(true);
-    setError('');
     try {
       await saveDirtyAiServiceFields();
       const result = await configApi.testConnection('document_parser');
       if (result.success) {
-        setMessage(result.message || '文档解析器连通性测试成功');
+        notifySuccess(result.message || '文档解析器连通性测试成功');
       } else {
-        setError(result.message || '文档解析器连通性测试失败');
+        notifyError(result.message || '文档解析器连通性测试失败');
       }
     } catch (err: unknown) {
       console.error('Document parser connection test error:', err);
-      setError(getErrorMessage(err, '文档解析器连通性测试失败'));
+      notifyError(getErrorMessage(err, '文档解析器连通性测试失败'));
     } finally {
       setTestingDocumentParser(false);
     }
@@ -830,19 +848,18 @@ const ConfigPage: React.FC = () => {
 
   const handleModelConnectionTest = async () => {
     setTestingModel(true);
-    setError('');
     try {
       await saveDirtyAiServiceFields();
       const result = await configApi.testConnection('model');
       setModelTestResult(result);
       if (result.success) {
-        setMessage(result.message || '模型连通性测试成功');
+        notifySuccess(result.message || '模型连通性测试成功');
       } else {
-        setError(result.message || '模型连通性测试失败');
+        notifyError(result.message || '模型连通性测试失败');
       }
     } catch (err: unknown) {
       console.error('Model connection test error:', err);
-      setError(getErrorMessage(err, '模型连通性测试失败'));
+      notifyError(getErrorMessage(err, '模型连通性测试失败'));
     } finally {
       setTestingModel(false);
     }
@@ -868,20 +885,22 @@ const ConfigPage: React.FC = () => {
       setModelSourceMessage(modelResponse.source_message || '');
       if (models.length > 0) {
         (document.activeElement as HTMLElement | null)?.blur?.();
+        setModelPickerSearch('');
+        setModelPickerOnlyMatched(true);
         setModelPickerOpen(true);
         const sourceLabel = modelResponse.source === 'remote' ? '服务商' : modelResponse.source === 'configured' ? '配置' : '当前配置';
-        setMessage(`成功获取 ${models.length} 个${target === 'embedding' ? '嵌入' : '问答'}模型候选（来源：${sourceLabel}）`);
+        notifySuccess(`成功获取 ${models.length} 个${target === 'embedding' ? '嵌入' : '问答'}模型候选（来源：${sourceLabel}）`);
         if (target === 'ai_service' && !formValues.ai_service_model) {
           handleFormChange('ai_service_model', models[0]);
         } else if (target === 'embedding' && !formValues.embedding_model) {
           handleFormChange('embedding_model', models[0]);
         }
       } else {
-        setError('未获取到模型列表，请检查 AI 服务网关配置');
+        notifyError('未获取到模型列表，请检查 AI 服务网关配置');
       }
     } catch (err: unknown) {
       console.error('Fetch models error:', getErrorDebugInfo(err));
-      setError(getErrorMessage(err, '获取模型列表失败'));
+      notifyError(getErrorMessage(err, '获取模型列表失败'));
     } finally {
       setLoadingModels(false);
     }
@@ -2190,15 +2209,6 @@ const ConfigPage: React.FC = () => {
         </Card>
       </Container>
 
-	      <Snackbar
-	        open={!!message}
-	        autoHideDuration={3000}
-	        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-	        onClose={() => setMessage('')}
-	      >
-	        <Alert severity="success">{message}</Alert>
-	      </Snackbar>
-
       <Dialog open={discardUnknownDialogOpen} onClose={() => setDiscardUnknownDialogOpen(false)}>
         <DialogTitle>丢弃检索模式草稿</DialogTitle>
         <DialogContent>
@@ -2220,97 +2230,153 @@ const ConfigPage: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-	      <Dialog
-	        open={modelPickerOpen}
-	        onClose={() => setModelPickerOpen(false)}
-	        fullWidth
-	        maxWidth="md"
-	      >
-	        <DialogTitle>
-	          <Stack spacing={0.5}>
-	            <Typography variant="h6">{modelPickerTarget === 'embedding' ? '选择嵌入模型' : '选择问答模型'}</Typography>
-	            <Typography variant="body2" color="text.secondary">
-	              {modelSource === 'remote'
-	                ? `来自服务商模型接口，共 ${modelOptions.length} 个`
-	                : modelOptions.length > 0
-	                  ? `当前可选 ${modelOptions.length} 个${modelPickerTarget === 'embedding' ? '嵌入' : '问答'}模型候选`
-	                  : '还没有模型列表，请先点击“获取模型”'}
-	            </Typography>
-	          </Stack>
-	        </DialogTitle>
-	        <DialogContent dividers>
-	          {modelSourceMessage && modelSource !== 'remote' && (
-	            <Alert severity="info" sx={{ mb: 2 }}>
-	              {modelSourceMessage}
-	            </Alert>
-	          )}
-	          {modelOptions.length === 0 ? (
-	            <Alert severity="info">
-	              还没有加载到模型。请关闭窗口后点击“获取模型”，或直接在模型输入框中手动填写模型名。
-	            </Alert>
-	          ) : (
-	            <Box
-	              sx={{
-	                display: 'grid',
-	                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
-	                gap: 1,
-	              }}
-	            >
-	              {modelOptions.map((model) => {
-	                const selected = model.toLowerCase() === selectedModelKey;
-	                return (
-	                  <Button
-	                    key={model}
-	                    variant={selected ? 'contained' : 'outlined'}
-	                    color={selected ? 'primary' : 'inherit'}
-	                    onClick={() => handleSelectModel(model)}
-	                    sx={{
-	                      justifyContent: 'space-between',
-	                      minHeight: 46,
-	                      px: 1.5,
-	                      textTransform: 'none',
-	                      overflow: 'hidden',
-	                    }}
-	                  >
-	                    <Typography
-	                      component="span"
-	                      variant="body2"
-	                      sx={{
-	                        minWidth: 0,
-	                        overflow: 'hidden',
-	                        textOverflow: 'ellipsis',
-	                        whiteSpace: 'nowrap',
-	                      }}
-	                    >
-	                      {model}
-	                    </Typography>
-	                    {selected && <CheckCircle fontSize="small" />}
-	                  </Button>
-	                );
-	              })}
-	            </Box>
-	          )}
-	        </DialogContent>
-	        <DialogActions>
-	          <AdminRefreshButton
-	            onClick={() => handleFetchModels(modelPickerTarget)}
-	            loading={loadingModels}
-	            disabled={saving}
-	            label="重新获取"
-	            loadingLabel="获取中..."
-	          />
-	          <Button onClick={() => setModelPickerOpen(false)}>关闭</Button>
-	        </DialogActions>
-	      </Dialog>
-
-	      <Snackbar
-	        open={!!error}
-	        autoHideDuration={3000}
-	        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-        onClose={() => setError('')}
+      <Dialog
+        open={modelPickerOpen}
+        onClose={() => setModelPickerOpen(false)}
+        fullWidth
+        maxWidth="md"
       >
-        <Alert severity="error">{error}</Alert>
-      </Snackbar>
+        <DialogTitle>
+          <Stack spacing={0.5}>
+            <Typography variant="h6">{modelPickerTarget === 'embedding' ? '选择嵌入模型' : '选择问答模型'}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {modelOptions.length > 0
+                ? `匹配 ${pickerFilterResult.matchedCount} 个${modelPickerTarget === 'embedding' ? '嵌入' : '问答'}模型 / 共 ${pickerFilterResult.totalCount} 个候选${modelSource === 'remote' ? '（来自服务商模型接口）' : ''}`
+                : '还没有模型列表，请先点击“获取模型”'}
+            </Typography>
+          </Stack>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            {modelSourceMessage && modelSource !== 'remote' && (
+              <Alert severity="info">
+                {modelSourceMessage}
+              </Alert>
+            )}
+            {modelOptions.length === 0 ? (
+              <Alert severity="info">
+                还没有加载到模型。请关闭窗口后点击“获取模型”，或直接在模型输入框中手动填写模型名。
+              </Alert>
+            ) : (
+              <>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.25}
+                  alignItems={{ sm: 'center' }}
+                  justifyContent="space-between"
+                >
+                  <TextField
+                    size="small"
+                    value={modelPickerSearch}
+                    onChange={(e) => setModelPickerSearch(e.target.value)}
+                    placeholder="搜索模型 ID..."
+                    sx={{ flex: 1 }}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchOutlined fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                    }}
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        size="small"
+                        checked={modelPickerOnlyMatched}
+                        onChange={(e) => setModelPickerOnlyMatched(e.target.checked)}
+                      />
+                    }
+                    label={
+                      <Typography variant="caption">
+                        仅显示{modelPickerTarget === 'embedding' ? '嵌入' : '对话'}模型
+                      </Typography>
+                    }
+                    sx={{ mr: 0 }}
+                  />
+                </Stack>
+
+                {pickerFilterResult.filtered.length === 0 ? (
+                  <Box
+                    sx={{
+                      py: 3,
+                      px: 2,
+                      textAlign: 'center',
+                      border: '1px dashed',
+                      borderColor: 'divider',
+                      borderRadius: 1.5,
+                    }}
+                  >
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                      当前筛选条件下没有匹配的模型（共有 {pickerFilterResult.totalCount} 个候选）
+                    </Typography>
+                    {modelPickerOnlyMatched && (
+                      <Button size="small" variant="outlined" onClick={() => setModelPickerOnlyMatched(false)}>
+                        显示全部 {pickerFilterResult.totalCount} 个模型
+                      </Button>
+                    )}
+                  </Box>
+                ) : (
+                  <List
+                    dense
+                    sx={{
+                      maxHeight: 340,
+                      overflowY: 'auto',
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      borderRadius: 1.5,
+                      p: 0.5,
+                    }}
+                  >
+                    {pickerFilterResult.filtered.map((model) => {
+                      const selected = model.toLowerCase() === selectedModelKey;
+                      const inferred = inferModelCategory(model);
+                      return (
+                        <ListItemButton
+                          key={model}
+                          selected={selected}
+                          onClick={() => handleSelectModel(model)}
+                          sx={{ borderRadius: 1, mb: 0.25, py: 0.6 }}
+                        >
+                          <ListItemText
+                            primary={model}
+                            primaryTypographyProps={{
+                              variant: 'body2',
+                              fontFamily: 'monospace',
+                              fontWeight: selected ? 600 : 400,
+                              noWrap: true,
+                            }}
+                          />
+                          <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1.5, flexShrink: 0 }}>
+                            <Chip
+                              size="small"
+                              label={formatModelCategoryTag(inferred)}
+                              variant={inferred === pickerCategory ? 'filled' : 'outlined'}
+                              color={inferred === pickerCategory ? 'primary' : 'default'}
+                              sx={{ height: 20 }}
+                            />
+                            {selected && <CheckCircle fontSize="small" color="primary" />}
+                          </Stack>
+                        </ListItemButton>
+                      );
+                    })}
+                  </List>
+                )}
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <AdminRefreshButton
+            onClick={() => handleFetchModels(modelPickerTarget)}
+            loading={loadingModels}
+            disabled={saving}
+            label="重新获取"
+            loadingLabel="获取中..."
+          />
+          <Button onClick={() => setModelPickerOpen(false)}>关闭</Button>
+        </DialogActions>
+      </Dialog>
     </AdminLayout>
   );
 };

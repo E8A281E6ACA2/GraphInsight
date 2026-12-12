@@ -65,10 +65,12 @@ import {
   type ParserMatrixPreset,
 } from '../../services/parserEngineUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const PROVIDERS = ['native', 'markitdown', 'paddleocr_vl', 'mineru', 'doc2x', 'docreader', 'vlm_ocr', 'asr'] as const;
 
 export default function ParserEnginesPage() {
+  const { notifySuccess } = useNotification();
   const [tab, setTab] = useState<'engines' | 'compare' | 'deploy'>('engines');
   const [engines, setEngines] = useState<ParserEngineItem[]>([]);
   const [guide, setGuide] = useState<ParserDeployGuideResponse | null>(null);
@@ -78,7 +80,6 @@ export default function ParserEnginesPage() {
   const [saving, setSaving] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Add/Edit dialog
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -177,7 +178,7 @@ export default function ParserEnginesPage() {
         (e) => e.provider === preset.provider && e.deployment_mode === 'builtin'
       );
       if (existing) {
-        setNotice(`「${existing.name}」已在解析矩阵中就绪`);
+        notifySuccess(`「${existing.name}」已在解析矩阵中就绪`);
         return;
       }
       setSaving(true);
@@ -192,7 +193,7 @@ export default function ParserEnginesPage() {
           fallback_policy: 'fallback_native',
           timeout_seconds: 60,
         });
-        setNotice(`已启用轻量内置引擎「${preset.name}」`);
+        notifySuccess(`已启用轻量内置引擎「${preset.name}」`);
         await loadData();
       } catch (err) {
         setError(getErrorMessage(err, '启用内置解析引擎失败'));
@@ -264,7 +265,7 @@ export default function ParserEnginesPage() {
           fallback_policy: fallbackInput,
           timeout_seconds: timeoutInput,
         });
-        setNotice('解析引擎已更新');
+        notifySuccess('解析引擎已更新');
       } else {
         await createParserEngine({
           name: nameInput.trim(),
@@ -277,7 +278,7 @@ export default function ParserEnginesPage() {
           fallback_policy: fallbackInput,
           timeout_seconds: timeoutInput,
         });
-        setNotice('已新增解析引擎');
+        notifySuccess('已新增解析引擎');
       }
       setDialogOpen(false);
       await loadData();
@@ -294,7 +295,7 @@ export default function ParserEnginesPage() {
     try {
       const updated = await probeParserEngine(uid);
       const avail = getParserAvailability(updated);
-      setNotice(`探测完成: ${updated.name} -> ${avail.label}`);
+      notifySuccess(`探测完成: ${updated.name} -> ${avail.label}`);
       await loadData();
     } catch (err) {
       setError(getErrorMessage(err, '连通性探测失败'));
@@ -309,7 +310,7 @@ export default function ParserEnginesPage() {
     try {
       const res = await probeAllParserEngines();
       setEngines(res.items || []);
-      setNotice(
+      notifySuccess(
         `实时状态探测完成：共 ${res.summary.total} 个引擎，可用 ${res.summary.available} 个，不可用 ${res.summary.unavailable} 个`
       );
     } catch (err) {
@@ -323,7 +324,7 @@ export default function ParserEnginesPage() {
     setError(null);
     try {
       const updated = await setDefaultParserEngine(uid);
-      setNotice(`已将「${updated.name}」设为默认解析引擎`);
+      notifySuccess(`已将「${updated.name}」设为默认解析引擎`);
       await loadData();
     } catch (err) {
       setError(getErrorMessage(err, '设置默认引擎失败'));
@@ -334,7 +335,7 @@ export default function ParserEnginesPage() {
     setError(null);
     try {
       await deleteParserEngine(item.engine_uid);
-      setNotice(`已移除引擎「${item.name}」`);
+      notifySuccess(`已移除引擎「${item.name}」`);
       await loadData();
     } catch (err) {
       setError(getErrorMessage(err, '删除引擎失败'));
@@ -365,7 +366,7 @@ export default function ParserEnginesPage() {
   const copyText = async (text: string, label: string) => {
     if (text && navigator.clipboard) {
       await navigator.clipboard.writeText(text);
-      setNotice(`${label}已复制到剪贴板`);
+      notifySuccess(`${label}已复制到剪贴板`);
     }
   };
 
@@ -400,7 +401,6 @@ export default function ParserEnginesPage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
           <Tabs value={tab} onChange={(_, val) => setTab(val)}>
             <Tab value="engines" label="解析引擎矩阵" />

@@ -55,6 +55,7 @@ import AdminLoadingButton from '../../components/Admin/AdminLoadingButton';
 import AdminRefreshButton from '../../components/Admin/AdminRefreshButton';
 import { LoadingState } from '../../components/Loading/AppleSpinner';
 import { useI18n } from '../../i18n';
+import { useNotification } from '../../contexts/NotificationContext';
 import { jobsApi } from '../../services/adminService';
 import {
   clearDocuments,
@@ -162,6 +163,7 @@ function buildVerificationSummary(verification?: DocumentVerificationSnapshot) {
 const KnowledgeBasePage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { notifySuccess } = useNotification();
   const storeKbId = useGraphStore((s) => s.activeKbId);
   const setStoreKbId = useGraphStore((s) => s.setActiveKbId);
 
@@ -184,14 +186,12 @@ const KnowledgeBasePage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState('');
   const [clearing, setClearing] = useState(false);
   const [creatingBuildGraphJob, setCreatingBuildGraphJob] = useState(false);
-  const [latestBuildGraphJobId, setLatestBuildGraphJobId] = useState<number | null>(null);
   const [clearPreview, setClearPreview] = useState<{
     candidate_files?: number;
     candidate_names_preview?: string[];
@@ -368,7 +368,6 @@ const KnowledgeBasePage: React.FC = () => {
     setSavingKbMeta(true);
     setKbDialogError('');
     setError('');
-    setMessage('');
     try {
       const retrievalProfile = {
         ...(kbDialogMode === 'edit' ? (currentKbDetail?.retrieval_profile || {}) : {}),
@@ -389,7 +388,7 @@ const KnowledgeBasePage: React.FC = () => {
         setStoreKbId(created.id);
         setCurrentKbDetail(created);
         setKbDialogMode(null);
-        setMessage(`已创建知识库「${created.name}」（${created.id}）`);
+        notifySuccess(`已创建知识库「${created.name}」（${created.id}）`);
       } else if (kbDialogMode === 'edit' && selectedKbId) {
         const updated = await updateAdminKnowledgeBase(selectedKbId, {
           name: cleanName,
@@ -400,7 +399,7 @@ const KnowledgeBasePage: React.FC = () => {
         setCurrentKbDetail(updated);
         await Promise.all([loadKbCatalog(), loadData(false)]);
         setKbDialogMode(null);
-        setMessage(`已更新知识库「${updated.name}」`);
+        notifySuccess(`已更新知识库「${updated.name}」`);
       }
     } catch (err: unknown) {
       setKbDialogError(getErrorMessage(err, '保存知识库失败'));
@@ -427,7 +426,6 @@ const KnowledgeBasePage: React.FC = () => {
   const handleSaveChunkOverride = async (chunkId: string) => {
     if (!selectedKbId || !inspectorDoc) return;
     setError('');
-    setMessage('');
     const check = validateChunkOverrideInput({
       overrideContent: editChunkContent,
       isEnabled: editChunkEnabled,
@@ -444,7 +442,7 @@ const KnowledgeBasePage: React.FC = () => {
         is_enabled: editChunkEnabled,
         qa_hints: check.normalizedHints,
       });
-      setMessage(`分块 ${chunkId} 覆盖配置已保存`);
+      notifySuccess(`分块 ${chunkId} 覆盖配置已保存`);
       setEditingChunkId(null);
       await openChunkInspector(inspectorDoc, inspectorOffset);
     } catch (err: unknown) {
@@ -457,11 +455,10 @@ const KnowledgeBasePage: React.FC = () => {
   const handleResetChunkOverride = async (chunkId: string) => {
     if (!selectedKbId || !inspectorDoc) return;
     setError('');
-    setMessage('');
     setSavingChunkId(chunkId);
     try {
       await resetDocumentChunkOverride(selectedKbId, inspectorDoc.id, chunkId);
-      setMessage(`分块 ${chunkId} 已恢复原始解析内容`);
+      notifySuccess(`分块 ${chunkId} 已恢复原始解析内容`);
       if (editingChunkId === chunkId) {
         setEditingChunkId(null);
       }
@@ -574,7 +571,6 @@ const KnowledgeBasePage: React.FC = () => {
     }
     setSavingProfile(true);
     setError('');
-    setMessage('');
     try {
       const baseChunk = buildParserProfilePayload({
         strategy,
@@ -596,7 +592,7 @@ const KnowledgeBasePage: React.FC = () => {
       );
       await updateKBParserProfile(selectedKbId, payload);
       setExistingParserProfile(payload);
-      setMessage(t('kbGov.profileSaved'));
+      notifySuccess(t('kbGov.profileSaved'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('kbGov.profileSaveFailed')));
     } finally {
@@ -607,7 +603,6 @@ const KnowledgeBasePage: React.FC = () => {
   const handleDeleteOne = async (item: DocumentItem) => {
     setDeletingId(item.id);
     setError('');
-    setMessage('');
     try {
       const preview = await deleteDocument(item.id, {
         purgeGraph: true,
@@ -627,7 +622,7 @@ const KnowledgeBasePage: React.FC = () => {
         dryRun: false,
         verifyAfter: true,
       });
-      setMessage(
+      notifySuccess(
         [`已移入回收站：${item.name}`, buildGraphSummary(result.graph), buildVerificationSummary(result.verification)]
           .filter(Boolean)
           .join('。')
@@ -645,10 +640,9 @@ const KnowledgeBasePage: React.FC = () => {
     if (!confirmed) return;
     setRestoringId(item.doc_id);
     setError('');
-    setMessage('');
     try {
       const result = await restoreDocument(item.doc_id);
-      setMessage(
+      notifySuccess(
         [`已恢复：${result.restored_name}`, buildVerificationSummary(result.verification), result.note]
           .filter(Boolean)
           .join('。')
@@ -682,7 +676,6 @@ const KnowledgeBasePage: React.FC = () => {
   const handleClearAll = async () => {
     setClearing(true);
     setError('');
-    setMessage('');
     try {
       const result = await clearDocuments({
         purgeGraph: true,
@@ -690,7 +683,7 @@ const KnowledgeBasePage: React.FC = () => {
         dryRun: false,
         verifyAfter: true,
       });
-      setMessage(
+      notifySuccess(
         [`已软删除 ${result.removed_files || 0} 个文档`, buildGraphSummary(result.graph), buildVerificationSummary(result.verification)]
           .filter(Boolean)
           .join('。')
@@ -709,14 +702,12 @@ const KnowledgeBasePage: React.FC = () => {
   const handleCreateBuildGraphJob = async () => {
     setCreatingBuildGraphJob(true);
     setError('');
-    setMessage('');
     try {
       const job = await jobsApi.createBuildGraph({
         payload: { source: 'admin_knowledge_base_page', force: false },
         max_retries: 3,
       });
-      setLatestBuildGraphJobId(job.id);
-      setMessage(`建图任务 #${job.id} 已创建，可在任务中心查看进度。`);
+      notifySuccess(`建图任务 #${job.id} 已创建，可在任务中心查看进度。`);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '创建建图任务失败'));
     } finally {
@@ -780,22 +771,6 @@ const KnowledgeBasePage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert
-            severity="success"
-            sx={{ mb: 3 }}
-            onClose={() => setMessage('')}
-            action={
-              latestBuildGraphJobId ? (
-                <Button color="inherit" size="small" onClick={() => navigate('/admin/jobs?job_type=build_graph')}>
-                  去任务中心
-                </Button>
-              ) : undefined
-            }
-          >
-            {message}
           </Alert>
         )}
 

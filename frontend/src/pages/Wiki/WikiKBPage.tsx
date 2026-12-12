@@ -49,8 +49,10 @@ import {
 } from '../../services/stage21WorkspaceUtils';
 import type { WorkspaceKnowledgeBase } from '../../types/api';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 export default function WikiKBPage() {
+  const { notifySuccess } = useNotification();
   const [kbs, setKbs] = useState<WorkspaceKnowledgeBase[]>([]);
   const [selectedKbId, setSelectedKbId] = useState<string>('');
   const [pages, setPages] = useState<WikiPageItem[]>([]);
@@ -60,7 +62,6 @@ export default function WikiKBPage() {
   const [compiling, setCompiling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editPageUid, setEditPageUid] = useState<string | undefined>(undefined);
@@ -131,12 +132,11 @@ export default function WikiKBPage() {
     if (!selectedKbId) return;
     setCompiling(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await compileWikiSnapshot(selectedKbId);
       setSnapshotId(res.read_snapshot_id || '');
       await loadPages(selectedKbId);
-      setNotice(`已基于只读快照编译 ${res.items.length} 个百科词条`);
+      notifySuccess(`已基于只读快照编译 ${res.items.length} 个百科词条`);
     } catch (err) {
       setError(getErrorMessage(err, '编译百科快照失败'));
     } finally {
@@ -177,7 +177,7 @@ export default function WikiKBPage() {
       setEditorOpen(false);
       await loadPages(selectedKbId);
       setSelectedPageUid(saved.page_uid);
-      setNotice('百科词条已保存');
+      notifySuccess('百科词条已保存');
     } catch (err) {
       setError(getErrorMessage(err, '保存百科词条失败'));
     } finally {
@@ -191,7 +191,7 @@ export default function WikiKBPage() {
     try {
       await deleteWikiPage(selectedKbId, page.page_uid);
       await loadPages(selectedKbId);
-      setNotice(`已移除词条「${page.title}」`);
+      notifySuccess(`已移除词条「${page.title}」`);
     } catch (err) {
       setError(getErrorMessage(err, '删除词条失败'));
     }
@@ -244,7 +244,6 @@ export default function WikiKBPage() {
       <Container maxWidth="xl" sx={{ py: 2 }}>
         <Stack spacing={2}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
           {snapshotId && (
             <Typography variant="caption" color="text.secondary">
               当前只读快照编号: {snapshotId}

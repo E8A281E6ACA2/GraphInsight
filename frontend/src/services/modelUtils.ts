@@ -313,6 +313,99 @@ export function inferOllamaModelCategory(modelName: string, family = ''): ModelC
   return 'llm';
 }
 
+export type InferredModelCategory = ModelCategory | 'other';
+
+export function inferModelCategory(modelId: string): InferredModelCategory {
+  const id = modelId.trim().toLowerCase();
+  if (!id) {
+    return 'llm';
+  }
+  if (/(rerank|bge-reranker|gte-rerank|jina-reranker|cohere-rerank)/.test(id)) {
+    return 'rerank';
+  }
+  if (
+    /(embed|embedding|text-embedding|bge[-_]|e5[-_]|gte[-_]|text2vec|m3e|nomic-embed|mxbai-embed|snowflake-arctic-embed|jina-embeddings|multimodal-embedding)/.test(
+      id
+    )
+  ) {
+    return 'embedding';
+  }
+  if (
+    /(^|[-_/])asr($|[-_/:0-9])|whisper|paraformer|sensevoice|fun-asr|speech|audio|realtime|cosyvoice|(^|[-_/])tts($|[-_/:0-9])|sambert|voice/.test(
+      id
+    )
+  ) {
+    return 'asr';
+  }
+  if (
+    /(^|[-_/])vl($|[-_/:0-9])|vision|omni|(^|[-_/])qvq($|[-_/:0-9])|pixtral|llava|internvl|minicpm-v|moondream|bakllava|glm-4(\.[0-9]+)?v|qwen[0-9.]*-vl|step-1v|yi-vision/.test(
+      id
+    )
+  ) {
+    return 'vlm';
+  }
+  if (
+    /(wanx|flux|stable-diffusion|dall-e|cogview|midjourney|imagen|kolors|sdxl|(^|[-_/])(t2i|i2i|t2v|i2v)($|[-_/])|video|image-gen|text-to-image|animate|wordart|facechain|portrait|emo[-_]|liveportrait|suno|music)/.test(
+      id
+    )
+  ) {
+    return 'other';
+  }
+  return 'llm';
+}
+
+export function doesModelMatchCategory(modelId: string, category: ModelCategory): boolean {
+  return inferModelCategory(modelId) === category;
+}
+
+export function formatModelCategoryTag(category: InferredModelCategory): string {
+  switch (category) {
+    case 'llm':
+      return 'LLM';
+    case 'embedding':
+      return 'Embedding';
+    case 'rerank':
+      return 'Rerank';
+    case 'vlm':
+      return 'VLM';
+    case 'asr':
+      return 'ASR';
+    default:
+      return '其他';
+  }
+}
+
+export function filterAvailableModelsByCategory(
+  models: string[],
+  category: ModelCategory,
+  options?: { onlyMatched?: boolean; search?: string }
+): { filtered: string[]; matchedCount: number; totalCount: number } {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of models || []) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    unique.push(trimmed);
+  }
+
+  const matchedModels = unique.filter((id) => doesModelMatchCategory(id, category));
+  const onlyMatched = options?.onlyMatched !== false;
+  const baseList = onlyMatched ? matchedModels : unique;
+  const searchKey = (options?.search || '').trim().toLowerCase();
+  const filtered = searchKey
+    ? baseList.filter((id) => id.toLowerCase().includes(searchKey))
+    : baseList;
+
+  return {
+    filtered,
+    matchedCount: matchedModels.length,
+    totalCount: unique.length,
+  };
+}
+
 export function formatModelSizeBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '-';

@@ -35,15 +35,16 @@ import {
   type OpsControlStatusResponse,
 } from '../../services/auditOpsUtils';
 import { getErrorMessage } from '../../utils/errorMessage';
+import { useNotification } from '../../contexts/NotificationContext';
 
 const OpsControlPage: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { notifySuccess } = useNotification();
 
   const [statusData, setStatusData] = useState<OpsControlStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [targetFreeze, setTargetFreeze] = useState(true);
@@ -84,7 +85,6 @@ const OpsControlPage: React.FC = () => {
     }
     setSubmitting(true);
     setError('');
-    setMessage('');
     try {
       const res = await auditOpsService.setOpsWriteFreeze({
         write_freeze: targetFreeze,
@@ -92,7 +92,7 @@ const OpsControlPage: React.FC = () => {
       });
       setStatusData(res);
       setDialogOpen(false);
-      setMessage(targetFreeze ? t('opsControl.freezeActivated') : t('opsControl.freezeLifted'));
+      notifySuccess(targetFreeze ? t('opsControl.freezeActivated') : t('opsControl.freezeLifted'));
     } catch (err: unknown) {
       setError(getErrorMessage(err, t('opsControl.toggleFailed')));
     } finally {
@@ -127,11 +127,6 @@ const OpsControlPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setError('')}>
             {error}
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="success" sx={{ mb: 2.5 }} onClose={() => setMessage('')}>
-            {message}
           </Alert>
         )}
 

@@ -91,7 +91,7 @@ export const modelService = {
   },
 
   async updateModel(modelUid: string, payload: ModelConfigUpdatePayload): Promise<ModelConfigItem> {
-    const resp = await modelAdminApiClient.put<ApiEnvelope<ModelConfigItem>>(
+    const resp = await modelAdminApiClient.patch<ApiEnvelope<ModelConfigItem>>(
       `/api/v1/admin/models/${encodeURIComponent(modelUid)}`,
       payload
     );
