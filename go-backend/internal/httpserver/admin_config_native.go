@@ -719,29 +719,46 @@ func fetchAdminAvailableModels(ctx context.Context, provider string, baseURL str
 	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	client := &http.Client{Timeout: 12 * time.Second}
+	var lastStatus int
+	var lastErr error
 	for _, url := range urls {
 		req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, url, nil)
 		if err != nil {
+			lastErr = err
 			continue
 		}
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
+			lastErr = err
 			continue
 		}
-		defer resp.Body.Close()
+		lastStatus = resp.StatusCode
 		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
 			continue
 		}
 		var payload map[string]interface{}
-		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		decodeErr := json.NewDecoder(resp.Body).Decode(&payload)
+		resp.Body.Close()
+		if decodeErr != nil {
+			lastErr = decodeErr
 			continue
 		}
 		models, limits := parseModelCatalog(payload)
 		if len(models) > 0 {
 			return models, limits, fmt.Sprintf("来自 %s", url)
 		}
+	}
+	if lastStatus == http.StatusUnauthorized || lastStatus == http.StatusForbidden {
+		return nil, nil, fmt.Sprintf("服务商模型接口鉴权失败（HTTP %d），请检查 API Key 是否有效", lastStatus)
+	}
+	if lastStatus >= 400 {
+		return nil, nil, fmt.Sprintf("服务商模型接口返回 HTTP %d，仅显示当前模型或手动候选", lastStatus)
+	}
+	if lastErr != nil {
+		return nil, nil, fmt.Sprintf("连接服务商模型接口失败（%s），仅显示当前模型或手动候选", lastErr.Error())
 	}
 	return nil, nil, "未能从服务商模型接口解析到模型，仅显示当前模型或手动候选"
 }

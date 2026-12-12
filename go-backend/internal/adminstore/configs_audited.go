@@ -285,7 +285,19 @@ func (c *Client) BatchUpdateConfigsWithAudit(ctx context.Context, req ConfigBatc
 		}
 		if affected > 0 {
 			updatedCount++
+			continue
 		}
+		isSensitive := isSensitiveConfigKeyName(key)
+		if _, err := createConfigInTransaction(ctx, tx, ConfigMutationRequest{
+			Category:    category,
+			Key:         key,
+			Value:       item.Value,
+			IsSensitive: &isSensitive,
+			OperatorID:  req.OperatorID,
+		}); err != nil {
+			return 0, err
+		}
+		updatedCount++
 	}
 	details := map[string]interface{}{
 		"count": updatedCount,

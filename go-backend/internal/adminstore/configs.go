@@ -444,7 +444,19 @@ func (c *Client) BatchUpdateConfigs(ctx context.Context, req ConfigBatchUpdateRe
 		}
 		if affected > 0 {
 			updatedCount++
+			continue
 		}
+		isSensitive := isSensitiveConfigKeyName(key)
+		if _, err := createConfigInTransaction(ctx, tx, ConfigMutationRequest{
+			Category:    category,
+			Key:         key,
+			Value:       item.Value,
+			IsSensitive: &isSensitive,
+			OperatorID:  req.OperatorID,
+		}); err != nil {
+			return 0, err
+		}
+		updatedCount++
 	}
 	if err := insertConfigAuditLog(ctx, tx, "batch_update", 0, ConfigMutationRequest{
 		OperatorID: req.OperatorID,
