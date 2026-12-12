@@ -791,7 +791,32 @@ export const configApi = {
   },
 
   /**
-   * 更新配置
+   * 批量更新配置（走 POST /api/v1/admin/config/batch，避免部分网关拦截 PUT 导致 ERR_EMPTY_RESPONSE）
+   */
+  async batchUpdate(
+    configs: Array<{ category: ConfigCategory; key: string; value: string }>
+  ): Promise<{ updated_count: number; total: number }> {
+    for (const item of configs) {
+      const normCat = String(item.category ?? '').trim().toLowerCase();
+      const normKey = String(item.key ?? '').trim().toLowerCase();
+      if (normCat === 'retrieval' && normKey === 'mode') {
+        throw safeApiError(409, 'CONFIG_CAS_REQUIRED');
+      }
+    }
+    try {
+      const response = await apiClient.post<ApiResponse<{ updated_count: number; total: number }>>(
+        '/api/v1/admin/config/batch',
+        { configs }
+      );
+      clearAdminReadCache();
+      return extractApiData(response);
+    } catch (error) {
+      handleApiError(error);
+    }
+  },
+
+  /**
+   * 更新配置（优先 PUT，若无响应/被中间网关阻断 PUT 则自动降级 POST /batch）
    */
   async update(category: ConfigCategory, key: string, value: string): Promise<ConfigItem> {
     const normCat = String(category ?? '').trim().toLowerCase();
@@ -806,6 +831,29 @@ export const configApi = {
       );
       return extractApiData(response);
     } catch (error) {
+      if (axios.isAxiosError(error) && !error.response) {
+        try {
+          const response = await apiClient.post<ApiResponse<{ updated_count: number; total: number }>>(
+            '/api/v1/admin/config/batch',
+            { configs: [{ category, key, value }] }
+          );
+          extractApiData(response);
+          clearAdminReadCache();
+          const sensitive = isSensitiveConfigResponseKey(String(key));
+          return {
+            id: 0,
+            category: String(category),
+            key: String(key),
+            value,
+            is_sensitive: sensitive,
+            is_encrypted: sensitive,
+            updated_at: new Date().toISOString(),
+            version: 1,
+          };
+        } catch (fallbackError) {
+          handleApiError(fallbackError);
+        }
+      }
       handleApiError(error);
     }
   },

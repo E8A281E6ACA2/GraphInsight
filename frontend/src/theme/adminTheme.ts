@@ -52,24 +52,24 @@ export const adminTheme = createTheme({
     },
   },
   shape: {
-    borderRadius: 16,
+    borderRadius: 10,
   },
   components: {
     MuiPaper: {
       styleOverrides: {
         root: {
-          borderRadius: 16,
+          borderRadius: 12,
           border: '1px solid rgba(15, 31, 45, 0.08)',
-          boxShadow: '0 12px 40px rgba(15, 31, 45, 0.08)',
+          boxShadow: '0 1px 3px rgba(15, 31, 45, 0.05), 0 4px 14px rgba(15, 31, 45, 0.04)',
         },
       },
     },
     MuiCard: {
       styleOverrides: {
         root: {
-          borderRadius: 18,
+          borderRadius: 12,
           border: '1px solid rgba(15, 31, 45, 0.08)',
-          boxShadow: '0 16px 40px rgba(15, 31, 45, 0.08)',
+          boxShadow: '0 1px 3px rgba(15, 31, 45, 0.05), 0 4px 14px rgba(15, 31, 45, 0.04)',
         },
       },
     },
@@ -78,7 +78,23 @@ export const adminTheme = createTheme({
         root: {
           textTransform: 'none',
           fontWeight: 600,
-          borderRadius: 12,
+          borderRadius: 8,
+        },
+      },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          borderRadius: 8,
+          backgroundColor: '#ffffff',
+        },
+      },
+    },
+    MuiFormHelperText: {
+      styleOverrides: {
+        root: {
+          marginTop: 5,
+          lineHeight: 1.4,
         },
       },
     },

@@ -14,33 +14,11 @@
 
 .admin-root {
   height: 100vh;
-  background: linear-gradient(180deg, #f8fbfd 0%, #eff3f6 60%, #eef2f5 100%);
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
   color: var(--admin-ink);
   position: relative;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-}
-
-.admin-root::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: repeating-linear-gradient(
-      0deg,
-      rgba(15, 31, 45, 0.035),
-      rgba(15, 31, 45, 0.035) 1px,
-      transparent 1px,
-      transparent 32px
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(15, 31, 45, 0.03),
-      rgba(15, 31, 45, 0.03) 1px,
-      transparent 1px,
-      transparent 32px
-    );
-  opacity: 0.5;
-  pointer-events: none;
 }

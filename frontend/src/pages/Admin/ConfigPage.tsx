@@ -418,9 +418,12 @@ const ConfigPage: React.FC = () => {
     return items;
   }, [modelCatalog]);
   const selectedModelKey = currentPickerModel.trim().toLowerCase();
-  const apiKeyDisplayValue = editingApiKey ? formValues.ai_service_api_key : apiKeyPreview;
-  const embeddingApiKeyDisplayValue = editingEmbeddingApiKey ? formValues.embedding_api_key : embeddingApiKeyPreview;
-  const vectorStoreTokenDisplayValue = editingVectorStoreToken ? formValues.vector_store_token : vectorStoreTokenPreview;
+  const canEditApiKey = editingApiKey || !apiKeyConfigured;
+  const canEditEmbeddingApiKey = editingEmbeddingApiKey || !embeddingApiKeyConfigured;
+  const canEditVectorStoreToken = editingVectorStoreToken || !vectorStoreTokenConfigured;
+  const apiKeyDisplayValue = canEditApiKey ? formValues.ai_service_api_key : apiKeyPreview;
+  const embeddingApiKeyDisplayValue = canEditEmbeddingApiKey ? formValues.embedding_api_key : embeddingApiKeyPreview;
+  const vectorStoreTokenDisplayValue = canEditVectorStoreToken ? formValues.vector_store_token : vectorStoreTokenPreview;
 
   useEffect(() => {
     loadConfigs();
@@ -513,6 +516,26 @@ const ConfigPage: React.FC = () => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
+  const applySavedSecretState = useCallback((field: string, rawValue: string) => {
+    const preview = maskSecretPreview(rawValue);
+    if (field === 'ai_service_api_key') {
+      setApiKeyConfigured(Boolean(preview));
+      setApiKeyPreview(preview);
+      setEditingApiKey(false);
+      setFormValues(prev => ({ ...prev, ai_service_api_key: '' }));
+    } else if (field === 'embedding_api_key') {
+      setEmbeddingApiKeyConfigured(Boolean(preview));
+      setEmbeddingApiKeyPreview(preview);
+      setEditingEmbeddingApiKey(false);
+      setFormValues(prev => ({ ...prev, embedding_api_key: '' }));
+    } else if (field === 'vector_store_token') {
+      setVectorStoreTokenConfigured(Boolean(preview));
+      setVectorStoreTokenPreview(preview);
+      setEditingVectorStoreToken(false);
+      setFormValues(prev => ({ ...prev, vector_store_token: '' }));
+    }
+  }, []);
+
   // 保存单个配置（失焦时触发）
   const handleSaveField = useCallback(async (category: ConfigCategory, key: string, field: keyof FormValues) => {
     // 只有修改过的字段才保存
@@ -523,27 +546,7 @@ const ConfigPage: React.FC = () => {
     try {
       setSaving(true);
       await configApi.update(category, key, value);
-      if (category === 'ai_service' && key === 'api_key') {
-        const preview = maskSecretPreview(value);
-        setApiKeyConfigured(Boolean(preview));
-        setApiKeyPreview(preview);
-        setEditingApiKey(false);
-        setFormValues(prev => ({ ...prev, ai_service_api_key: '' }));
-      }
-      if (category === 'embedding' && key === 'api_key') {
-        const preview = maskSecretPreview(value);
-        setEmbeddingApiKeyConfigured(Boolean(preview));
-        setEmbeddingApiKeyPreview(preview);
-        setEditingEmbeddingApiKey(false);
-        setFormValues(prev => ({ ...prev, embedding_api_key: '' }));
-      }
-      if (category === 'vector_store' && key === 'token') {
-        const preview = maskSecretPreview(value);
-        setVectorStoreTokenConfigured(Boolean(preview));
-        setVectorStoreTokenPreview(preview);
-        setEditingVectorStoreToken(false);
-        setFormValues(prev => ({ ...prev, vector_store_token: '' }));
-      }
+      applySavedSecretState(field, value);
       setDirtyFields(prev => {
         const newSet = new Set(prev);
         newSet.delete(field);
@@ -556,7 +559,7 @@ const ConfigPage: React.FC = () => {
     } finally {
       setSaving(false);
     }
-  }, [formValues, dirtyFields]);
+  }, [applySavedSecretState, formValues, dirtyFields]);
 
   // 保存所有修改过的字段
   const handleSaveAll = async () => {
@@ -614,37 +617,31 @@ const ConfigPage: React.FC = () => {
         nl2cypher_max_limit: { category: 'nl2cypher', key: 'max_limit' },
       };
 
-      let savedCount = 0;
-      const savedFields = new Set<string>();
+      const batchItems: Array<{ field: string; category: ConfigCategory; key: string; value: string }> = [];
       for (const field of manualSaveDirtyFields) {
         const config = fieldToConfig[field];
         if (config) {
-          await configApi.update(config.category, config.key, formValues[field as keyof FormValues]);
-          if (field === 'ai_service_api_key') {
-            const preview = maskSecretPreview(formValues.ai_service_api_key);
-            setApiKeyConfigured(Boolean(preview));
-            setApiKeyPreview(preview);
-            setEditingApiKey(false);
-            setFormValues(prev => ({ ...prev, ai_service_api_key: '' }));
-          }
-          if (field === 'embedding_api_key') {
-            const preview = maskSecretPreview(formValues.embedding_api_key);
-            setEmbeddingApiKeyConfigured(Boolean(preview));
-            setEmbeddingApiKeyPreview(preview);
-            setEditingEmbeddingApiKey(false);
-            setFormValues(prev => ({ ...prev, embedding_api_key: '' }));
-          }
-          if (field === 'vector_store_token') {
-            const preview = maskSecretPreview(formValues.vector_store_token);
-            setVectorStoreTokenConfigured(Boolean(preview));
-            setVectorStoreTokenPreview(preview);
-            setEditingVectorStoreToken(false);
-            setFormValues(prev => ({ ...prev, vector_store_token: '' }));
-          }
-          savedFields.add(field);
-          savedCount++;
+          batchItems.push({
+            field,
+            category: config.category,
+            key: config.key,
+            value: formValues[field as keyof FormValues],
+          });
         }
       }
+
+      if (batchItems.length > 0) {
+        await configApi.batchUpdate(
+          batchItems.map(({ category, key, value }) => ({ category, key, value }))
+        );
+      }
+
+      const savedFields = new Set<string>();
+      for (const item of batchItems) {
+        applySavedSecretState(item.field, item.value);
+        savedFields.add(item.field);
+      }
+      const savedCount = savedFields.size;
 
       setDirtyFields(prev => {
         const next = new Set(prev);
@@ -729,44 +726,34 @@ const ConfigPage: React.FC = () => {
   };
 
   const saveDirtyAiServiceFields = async () => {
-    const savedFields = new Set<string>();
-    for (const item of [
+    const batchItems = [
       ...AI_SERVICE_FIELD_CONFIGS.map((config) => ({ ...config, category: 'ai_service' as ConfigCategory })),
       ...RETRIEVAL_FIELD_CONFIGS,
       ...DOCUMENT_PARSER_FIELD_CONFIGS,
-    ]) {
-      if (!dirtyFields.has(item.field)) continue;
-      await configApi.update(item.category, item.key, formValues[item.field]);
-      if (item.field === 'ai_service_api_key') {
-        const preview = maskSecretPreview(formValues.ai_service_api_key);
-        setApiKeyConfigured(Boolean(preview));
-        setApiKeyPreview(preview);
-        setEditingApiKey(false);
-        setFormValues(prev => ({ ...prev, ai_service_api_key: '' }));
-      }
-      if (item.field === 'embedding_api_key') {
-        const preview = maskSecretPreview(formValues.embedding_api_key);
-        setEmbeddingApiKeyConfigured(Boolean(preview));
-        setEmbeddingApiKeyPreview(preview);
-        setEditingEmbeddingApiKey(false);
-        setFormValues(prev => ({ ...prev, embedding_api_key: '' }));
-      }
-      if (item.field === 'vector_store_token') {
-        const preview = maskSecretPreview(formValues.vector_store_token);
-        setVectorStoreTokenConfigured(Boolean(preview));
-        setVectorStoreTokenPreview(preview);
-        setEditingVectorStoreToken(false);
-        setFormValues(prev => ({ ...prev, vector_store_token: '' }));
-      }
+    ]
+      .filter((item) => dirtyFields.has(item.field))
+      .map((item) => ({
+        field: item.field,
+        category: item.category,
+        key: item.key,
+        value: formValues[item.field],
+      }));
+    if (batchItems.length === 0) return 0;
+
+    await configApi.batchUpdate(
+      batchItems.map(({ category, key, value }) => ({ category, key, value }))
+    );
+
+    const savedFields = new Set<string>();
+    for (const item of batchItems) {
+      applySavedSecretState(item.field, item.value);
       savedFields.add(item.field);
     }
-    if (savedFields.size > 0) {
-      setDirtyFields(prev => {
-        const next = new Set(prev);
-        savedFields.forEach((field) => next.delete(field));
-        return next;
-      });
-    }
+    setDirtyFields(prev => {
+      const next = new Set(prev);
+      savedFields.forEach((field) => next.delete(field));
+      return next;
+    });
     return savedFields.size;
   };
 
@@ -880,6 +867,7 @@ const ConfigPage: React.FC = () => {
       setModelSource(modelResponse.source || '');
       setModelSourceMessage(modelResponse.source_message || '');
       if (models.length > 0) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
         setModelPickerOpen(true);
         const sourceLabel = modelResponse.source === 'remote' ? '服务商' : modelResponse.source === 'configured' ? '配置' : '当前配置';
         setMessage(`成功获取 ${models.length} 个${target === 'embedding' ? '嵌入' : '问答'}模型候选（来源：${sourceLabel}）`);
@@ -1155,7 +1143,7 @@ const ConfigPage: React.FC = () => {
                     回到配置分区
                   </Button>
                 </Stack>
-                <Box id="ai-service-basic" sx={{ scrollMarginTop: 120 }}>
+                <Box id="ai-service-basic" sx={{ display: 'grid', gap: 2.5, scrollMarginTop: 120 }}>
 	                <TextField
 	                  fullWidth
 	                  select
@@ -1195,27 +1183,26 @@ const ConfigPage: React.FC = () => {
                 <TextField
                   fullWidth
                   label="API Key"
-                  type={editingApiKey && !showPassword['ai_service_key'] ? 'password' : 'text'}
+                  type={canEditApiKey && !showPassword['ai_service_key'] ? 'password' : 'text'}
                   value={apiKeyDisplayValue}
                   onChange={(e) => {
-                    if (!editingApiKey) return;
+                    if (!canEditApiKey) return;
+                    if (!editingApiKey) setEditingApiKey(true);
                     handleFormChange('ai_service_api_key', e.target.value);
                   }}
                   onBlur={() => {
-                    if (editingApiKey) {
+                    if (canEditApiKey && dirtyFields.has('ai_service_api_key')) {
                       handleSaveField('ai_service' as ConfigCategory, 'api_key', 'ai_service_api_key');
                     }
                   }}
-                  placeholder={apiKeyConfigured ? '已保存 API Key' : '请输入 API Key'}
+                  placeholder={apiKeyConfigured ? '已保存 API Key' : '可直接粘贴或输入 API Key'}
                   helperText={
-                    editingApiKey
-                      ? '输入新的 API Key，保存后会替换当前密钥'
-                      : apiKeyConfigured
-                        ? 'API Key 已保存；页面只显示安全预览'
-                        : '尚未保存 API Key'
+                    canEditApiKey
+                      ? '输入新的 API Key，失焦或保存后会加密存储'
+                      : 'API Key 已保存；页面只显示安全预览，点击“更换”可修改'
                   }
                   InputProps={{
-                    readOnly: !editingApiKey,
+                    readOnly: !canEditApiKey,
                     endAdornment: (
                       <InputAdornment position="end">
                         {apiKeyConfigured && !editingApiKey && (
@@ -1249,7 +1236,7 @@ const ConfigPage: React.FC = () => {
                         >
                           {editingApiKey ? '取消' : apiKeyConfigured ? '更换' : '填写'}
                         </Button>
-                        {editingApiKey && (
+                        {canEditApiKey && (
                           <IconButton
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => togglePasswordVisibility('ai_service_key')}
@@ -1263,7 +1250,7 @@ const ConfigPage: React.FC = () => {
                   }}
                 />
                 </Box>
-	                <Box id="model-strategy" sx={{ display: 'grid', gap: 1, scrollMarginTop: 120 }}>
+	                <Box id="model-strategy" sx={{ display: 'grid', gap: 2.5, scrollMarginTop: 120 }}>
                     <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                       <Typography variant="subtitle2">问答模型</Typography>
                       <Chip size="small" variant="outlined" label="用于生成回答" />
@@ -1288,6 +1275,7 @@ const ConfigPage: React.FC = () => {
 	                            startIcon={<FormatListBulletedOutlined />}
 	                            onMouseDown={(event) => event.preventDefault()}
 	                            onClick={() => {
+                                (document.activeElement as HTMLElement | null)?.blur?.();
                                 setModelPickerTarget('ai_service');
                                 setModelPickerOpen(true);
                               }}
@@ -1325,7 +1313,7 @@ const ConfigPage: React.FC = () => {
 	                    )}
 	                  </Stack>
 	                </Box>
-                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2 }}>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" }, rowGap: 2.5, columnGap: 2 }}>
                   <TextField
                     fullWidth
                     select
@@ -1691,20 +1679,22 @@ const ConfigPage: React.FC = () => {
                     <TextField
                       fullWidth
                       label="嵌入 API Key"
-                      type={editingEmbeddingApiKey && !showPassword['embedding_api_key'] ? 'password' : 'text'}
+                      type={canEditEmbeddingApiKey && !showPassword['embedding_api_key'] ? 'password' : 'text'}
                       value={embeddingApiKeyDisplayValue}
+                      placeholder={embeddingApiKeyConfigured ? '已保存嵌入 API Key' : '可直接粘贴（留空默认复用 AI 服务 API Key）'}
                       onChange={(e) => {
-                        if (!editingEmbeddingApiKey) return;
+                        if (!canEditEmbeddingApiKey) return;
+                        if (!editingEmbeddingApiKey) setEditingEmbeddingApiKey(true);
                         handleFormChange('embedding_api_key', e.target.value);
                       }}
                       onBlur={() => {
-                        if (editingEmbeddingApiKey) {
+                        if (canEditEmbeddingApiKey && dirtyFields.has('embedding_api_key')) {
                           handleSaveField('embedding', 'api_key', 'embedding_api_key');
                         }
                       }}
-                      helperText={editingEmbeddingApiKey ? '可单独配置；留空时后端会复用 AI 服务 API Key' : embeddingApiKeyConfigured ? '嵌入 API Key 已保存' : '未单独保存，默认复用 AI 服务 API Key'}
+                      helperText={canEditEmbeddingApiKey ? '可单独配置；留空时后端会复用 AI 服务 API Key' : '嵌入 API Key 已保存，点击“更换”可修改'}
                       InputProps={{
-                        readOnly: !editingEmbeddingApiKey,
+                        readOnly: !canEditEmbeddingApiKey,
                         endAdornment: (
                           <InputAdornment position="end">
                             {embeddingApiKeyConfigured && !editingEmbeddingApiKey && (
@@ -1732,7 +1722,7 @@ const ConfigPage: React.FC = () => {
                             >
                               {editingEmbeddingApiKey ? '取消' : embeddingApiKeyConfigured ? '更换' : '填写'}
                             </Button>
-                            {editingEmbeddingApiKey && (
+                            {canEditEmbeddingApiKey && (
                               <IconButton
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => togglePasswordVisibility('embedding_api_key')}
@@ -1785,20 +1775,22 @@ const ConfigPage: React.FC = () => {
                     <TextField
                       fullWidth
                       label="Milvus Token"
-                      type={editingVectorStoreToken && !showPassword['vector_store_token'] ? 'password' : 'text'}
+                      type={canEditVectorStoreToken && !showPassword['vector_store_token'] ? 'password' : 'text'}
                       value={vectorStoreTokenDisplayValue}
+                      placeholder={vectorStoreTokenConfigured ? '已保存 Token' : '本地 Milvus 通常留空'}
                       onChange={(e) => {
-                        if (!editingVectorStoreToken) return;
+                        if (!canEditVectorStoreToken) return;
+                        if (!editingVectorStoreToken) setEditingVectorStoreToken(true);
                         handleFormChange('vector_store_token', e.target.value);
                       }}
                       onBlur={() => {
-                        if (editingVectorStoreToken) {
+                        if (canEditVectorStoreToken && dirtyFields.has('vector_store_token')) {
                           handleSaveField('vector_store', 'token', 'vector_store_token');
                         }
                       }}
-                      helperText={editingVectorStoreToken ? '云端 Milvus/Zilliz 可填写 token；本地通常留空' : vectorStoreTokenConfigured ? 'Token 已保存' : '本地 Milvus 通常不需要 Token'}
+                      helperText={canEditVectorStoreToken ? '云端 Milvus/Zilliz 可填写 token；本地通常留空' : 'Token 已保存，点击“更换”可修改'}
                       InputProps={{
-                        readOnly: !editingVectorStoreToken,
+                        readOnly: !canEditVectorStoreToken,
                         endAdornment: (
                           <InputAdornment position="end">
                             {vectorStoreTokenConfigured && !editingVectorStoreToken && (
@@ -1826,7 +1818,7 @@ const ConfigPage: React.FC = () => {
                             >
                               {editingVectorStoreToken ? '取消' : vectorStoreTokenConfigured ? '更换' : '填写'}
                             </Button>
-                            {editingVectorStoreToken && (
+                            {canEditVectorStoreToken && (
                               <IconButton
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => togglePasswordVisibility('vector_store_token')}
@@ -2143,7 +2135,7 @@ const ConfigPage: React.FC = () => {
                   <option value="true">启用</option>
                   <option value="false">禁用</option>
                 </TextField>
-                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 2 }}>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" }, rowGap: 2.5, columnGap: 2 }}>
                   <TextField
                     fullWidth
                     label="缓存大小"
@@ -2247,6 +2239,11 @@ const ConfigPage: React.FC = () => {
 	          </Stack>
 	        </DialogTitle>
 	        <DialogContent dividers>
+	          {modelSourceMessage && modelSource !== 'remote' && (
+	            <Alert severity="info" sx={{ mb: 2 }}>
+	              {modelSourceMessage}
+	            </Alert>
+	          )}
 	          {modelOptions.length === 0 ? (
 	            <Alert severity="info">
 	              还没有加载到模型。请关闭窗口后点击“获取模型”，或直接在模型输入框中手动填写模型名。
